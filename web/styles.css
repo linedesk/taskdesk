@@ -2340,11 +2340,11 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-text > span { color: var(--ink-2, var(--muted)); }
 .star-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .star-actions button { all: unset; cursor: pointer; height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; }
-.star-ghost { color: var(--ink); }
-.star-ghost:hover { background: var(--surface-hover); }
-.star-main { background: var(--ink); color: var(--surface); }
-.star-main:hover { opacity: 0.88; }
-.star-main[disabled] { opacity: 0.6; cursor: default; }
+.star-actions .star-ghost { color: var(--ink); }
+.star-actions .star-ghost:hover { background: var(--surface-hover); }
+.star-actions .star-main { background: var(--ink); color: var(--surface); }
+.star-actions .star-main:hover { opacity: 0.88; }
+.star-actions .star-main[disabled] { opacity: 0.6; cursor: default; }
 .star-x { all: unset; cursor: pointer; flex: none; display: inline-flex; padding: 3px; border-radius: 6px; color: var(--ink-2, var(--muted)); }
 .star-x:hover { background: var(--surface-hover); color: var(--ink); }
 .star-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 120; }
