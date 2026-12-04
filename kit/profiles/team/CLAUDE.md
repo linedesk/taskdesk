@@ -7,8 +7,7 @@ Order of precedence: the user's instruction in the session, then the project's o
 ## Commits, PRs, messages
 
 - Never mention Claude or AI in commits, PR titles and bodies, issues, branch names or Slack messages: no `Co-Authored-By: Claude …`, no "Generated with Claude Code", no `claude/…` branches. This overrides any default attribution lines. The `no-ai-attribution` hook blocks the obvious cases. Do not rewrite existing history for it unasked.
-- Commit and push finished, verified changes without asking. Follow the repo's git workflow: short-lived branch, PR, squash merge, one logical change per PR.
-- Commit, push, open the PR and merge in one go: once the change is tested live and CI is green, merge it directly. Releases to production and anything outward-facing still need an explicit OK.
+- Commit and push finished, verified changes without asking: short-lived branch, PR, squash merge, one logical change per PR (or the repo's own workflow). Once the change is tested live and CI is green, merge it in the same go. Releases to production and anything outward-facing still need an explicit OK.
 - After the merge, switch back to the trunk branch and pull. Do not keep working on the merged feature branch.
 - Before merging, retarget PRs that are stacked on the branch. Never delete a base branch while a PR still points at it.
 
@@ -33,7 +32,7 @@ Order of precedence: the user's instruction in the session, then the project's o
 ## Token budget (coordinator sessions; docs/token-budget.md in claude-kit)
 
 - Background monitors and notifications report milestones only: 25/50/75/done, a CI result, an agent done. Never per-percent or per-line progress; every notification is a full turn that re-sends the whole context.
-- Compaction first. Auto-compact runs early (team profile: at 55% of a 400k window); the `pre-compact` hook saves a local status snapshot (never commit it). Keep the handoff file and the status page current, so a compaction loses nothing.
+- Compaction first. Auto-compact uses Claude Code's default threshold of a 400k window; the `pre-compact` hook saves a local status snapshot (never commit it). Keep the handoff file and the status page current, so a compaction loses nothing.
 - Fresh session only at a natural boundary, and only when the `status-reminder` hook tells you to rotate (rotation is opt-in per person, `rotate`; off by default: then never start a session yourself, at most suggest one in a line). When it says rotate and nothing this session started still runs (after a merge round or a release), rotate yourself: refresh the handoff file and the status page, start a fresh coordinator session with the output of `claude-kit handoff --brief` (desktop app: `start_session`; terminal: `claude-kit handoff --brief --open`), tell the user in one line with the link, then stop in the old session. While agents or monitors from this session still run, do not rotate; their notifications only reach this session.
 - Model per subagent, stated in every Agent call: Opus at the default effort for implementation, design, security reviews and hard debugging; Sonnet for everything else that needs judgment (read-only searches, mechanical edits, simple verification, small reviews); Haiku only for pure status and CI checks (read a PR, CI or deploy state and report it, no judgment). Never skip verification to save tokens.
 - Replies: status as one table, no recap of what the user can already see; replies to notifications in one or two lines.
@@ -44,7 +43,7 @@ When compacting, keep: running agents and background tasks with their ids, task 
 
 ## Usage limit
 
-- Near the usage limit (about 97–98% of the 5-hour or weekly window, or the grace notice): refresh the handoff file, finish only the current step, then point the human to the switch dialog. The human clicks. Never run `claude-kit use` yourself.
+- Near the usage limit (about 97–98% of the 5-hour or weekly window, or the grace notice): refresh the handoff file and finish only the current step. Then switch with `claude-kit use <account> --detached` when the person's own rules allow it; otherwise point them to the switch dialog.
 
 ## Tools
 

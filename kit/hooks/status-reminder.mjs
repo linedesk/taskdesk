@@ -11,7 +11,7 @@
 //
 // Context (docs/token-budget.md, "compaction first, fresh session at a natural boundary"): the latest
 // main-session context size from the transcript, against the auto-compact window (lib/context.mjs).
-// From contextThreshold (default 50%, below the 55% auto-compact of the team profile) on, once per 10%
+// From contextThreshold (default 50% of the auto-compact window) on, once per 10%
 // step, compaction and session. Rotation is opt-in per person (rotationOn in lib/context.mjs: config
 // `rotate`, else `"rotate": true` in an active profile; off by default):
 //   - rotation on, nothing this session started still runs (no subagent, no background task): a

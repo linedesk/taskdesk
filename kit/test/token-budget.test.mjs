@@ -147,9 +147,9 @@ test('rotation off: no rotation, only a note on the next prompt at a natural bou
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('team profile: auto-compact at 55% of a 400k window (Opus would otherwise compact near 550k)', () => {
-  assert.deepEqual(wantedAutoCompact(['team']), { pct: 55, window: 400000 })
-  assert.deepEqual(wantedAutoCompact(['team', 'not-here']), { pct: 55, window: 400000 }, 'a missing profile adds nothing')
+test("team profile: a 400k auto-compact window at Claude Code's own threshold (no earlier percentage)", () => {
+  assert.deepEqual(wantedAutoCompact(['team']), { pct: undefined, window: 400000 })
+  assert.deepEqual(wantedAutoCompact(['team', 'not-here']), { pct: undefined, window: 400000 }, 'a missing profile adds nothing')
   const settings = { autoCompactWindow: 400000 }
   assert.equal(compactWindow({ model: 'claude-opus-5-5', settings, env: {} }), 400000, 'the kit reads the same window')
 })
