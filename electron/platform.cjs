@@ -13,10 +13,10 @@ function chromeCandidates(env = process.env) {
 function findChrome(platform = process.platform, env = process.env, exists = require('node:fs').existsSync) {
   if (platform === 'win32') return chromeCandidates(env).find((p) => exists(p)) || null;
   if (platform === 'linux') {
-    const dirs = String(env.PATH || '').split(path.delimiter).filter(Boolean);
+    const dirs = String(env.PATH || '').split(path.posix.delimiter).filter(Boolean);
     for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
       for (const dir of dirs) {
-        const p = path.join(dir, name);
+        const p = path.posix.join(dir, name);
         if (exists(p)) return p;
       }
     }
