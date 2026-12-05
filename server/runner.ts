@@ -114,6 +114,12 @@ const providerLimits = new LimitBook();
  * first). `flatOnly` (Claude itself is out): only providers not paid per use (fallback.ts `flatRate`). Null when none
  * fits; the task then waits as before.
  */
+/** Can a new turn of this person run on Claude now? Server: a usable account. Mac: a login whose limit is not hit. */
+function claudeReadyFor(person: string | null): boolean {
+  if (isServer()) return isMultiplayer() ? !!person && accountReadyFor(person) : serverAccountReady();
+  return claudeConfigured(person) && !providerLimits.limited(person, 'claude');
+}
+
 function limitFallback(task: Task, flatOnly = false): Provider | null {
   if (task.incognito) return null;
   const person = task.owner ?? null;
@@ -122,8 +128,11 @@ function limitFallback(task: Task, flatOnly = false): Provider | null {
   const ready = (p: Provider) => {
     if (away && elsewhereProblem(p, place.name, '')) return false;
     if (isMultiplayer() && engineOf(p) === 'codex') return false;
-    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person))) return false;
-    if (p.kind === 'claude') return isServer() ? (isMultiplayer() ? !!person && accountReadyFor(person) : serverAccountReady()) : claudeConfigured(person);
+    // Codex bills an API key from the service's env too (codexClient passes OPENAI_API_KEY through).
+    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person) || (p.kind === 'codex' && !!process.env.OPENAI_API_KEY))) return false;
+    // A local model server without a model set would only fail: never picked by itself.
+    if ((p.kind === 'ollama' || p.kind === 'lmstudio') && !p.models[0]) return false;
+    if (p.kind === 'claude') return claudeReadyFor(person);
     return looksReady(p, person);
   };
   const id = pickFallback(task.provider || 'claude', listProviders().map((p) => ({ id: p.id, kind: p.kind, ready: ready(p) })), (id) => providerLimits.limited(person, id));
@@ -1945,16 +1954,18 @@ async function settleTurn(taskId: string, run: Run) {
     // over, and the task goes back to Claude when an account has room again (limitFrom, returnFromLimit).
     const from = getProvider(task.provider);
     const owner = task.owner ?? null;
-    const claudeOut =
-      from.kind === 'claude' && !outcome.limit.partial && !loginFailed && !(isServer() && (isMultiplayer() ? !!owner && accountReadyFor(owner) : serverAccountReady()));
-    if (from.kind !== 'claude' || claudeOut) {
-      if (from.kind !== 'claude') providerLimits.mark(owner, from.id, outcome.limit.resetsAt ?? Date.now() + 3_600_000);
-      // A task that already left Claude for its limit stays on providers not paid per use.
-      const to = limitFallback(task, from.kind === 'claude' || !!(getTask(taskId) ?? task).limitFrom);
+    const claudeHit = from.kind === 'claude' && !outcome.limit.partial && !loginFailed;
+    const until = outcome.limit.resetsAt ?? Date.now() + 3_600_000;
+    // The Mac has one Claude login: it is out until the reset.
+    if (claudeHit && !isServer()) providerLimits.mark(owner, 'claude', until);
+    if (from.kind !== 'claude' || (claudeHit && !claudeReadyFor(owner))) {
+      if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
+      // While Claude is out, only providers not paid per use (also on a second hop).
+      const to = limitFallback(task, !claudeReadyFor(owner));
       if (to) {
         const cur = getTask(taskId) ?? task;
         const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
-        const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model }) : to.kind === 'claude' ? null : cur.limitFrom;
+        const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model, ...(isServer() ? {} : { until }) }) : to.kind === 'claude' ? null : cur.limitFrom;
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
         activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} is out of quota${from.kind === 'claude' ? '; back to Claude when an account has room' : ''}`);
         const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
@@ -2852,7 +2863,8 @@ export function returnFromLimit(): number {
       updateTask(t.id, { limitFrom: null });
       continue;
     }
-    if (isMultiplayer() ? !(t.owner && accountReadyFor(t.owner)) : !serverAccountReady()) continue;
+    // The Mac goes back after the reset it was told (`until`); a move by hand there (no `until`) stays.
+    if (isServer() ? !claudeReadyFor(t.owner ?? null) : !(t.limitFrom.until && Date.now() >= t.limitFrom.until)) continue;
     updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model: t.limitFrom.model, limitFrom: null });
     activity(t.id, 'provider', `Back on ${back.name} (${t.limitFrom.model}): a Claude account has room again`);
     // It waited for a limit on the other provider too: it goes on now.
@@ -2950,6 +2962,7 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
 export function tick() {
   const now = Date.now();
   resumeOnServerAccount();
+  if (!isServer()) returnFromLimit();
   fireReminders(now);
   for (const t of listTasks()) {
     const jobs = t.workflow?.jobs;
