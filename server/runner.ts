@@ -42,8 +42,8 @@ import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
-import { type Provider, KINDS, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey } from './providers.ts';
-import { LimitBook, pickFallback, quotaText, resetsIn } from './fallback.ts';
+import { type Provider, KINDS, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { LimitBook, flatRate, pickFallback, quotaText, resetsIn } from './fallback.ts';
 import { looksReady } from './modelready.ts';
 import {
   type ChatEvent,
@@ -110,10 +110,11 @@ const transientTries = new Map<string, number>();
 const providerLimits = new LimitBook();
 
 /**
- * A task on a provider other than Claude hit its quota: the next best provider that is ready for its owner and can run
- * where the task runs (Claude first). Null when none fits; the task then waits as before.
+ * A task hit its quota: the next best provider that is ready for its owner and can run where the task runs (Claude
+ * first). `flatOnly` (Claude itself is out): only providers not paid per use (fallback.ts `flatRate`). Null when none
+ * fits; the task then waits as before.
  */
-function limitFallback(task: Task): Provider | null {
+function limitFallback(task: Task, flatOnly = false): Provider | null {
   if (task.incognito) return null;
   const person = task.owner ?? null;
   const place = placeOf(task);
@@ -121,6 +122,7 @@ function limitFallback(task: Task): Provider | null {
   const ready = (p: Provider) => {
     if (away && elsewhereProblem(p, place.name, '')) return false;
     if (isMultiplayer() && engineOf(p) === 'codex') return false;
+    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person))) return false;
     if (p.kind === 'claude') return isServer() ? (isMultiplayer() ? !!person && accountReadyFor(person) : serverAccountReady()) : claudeConfigured(person);
     return looksReady(p, person);
   };
@@ -1939,15 +1941,22 @@ async function settleTurn(taskId: string, run: Run) {
     if (onServerClaude && !outcome.limit.partial) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
     // Another provider is out of quota: like a switch between Claude accounts, the task moves to the next best provider
     // (Claude first) and goes on by itself. Its old provider is skipped until its reset (or an hour).
+    // Claude itself is out (no other Claude account of the owner is usable): only a provider not paid per use takes
+    // over, and the task goes back to Claude when an account has room again (limitFrom, returnFromLimit).
     const from = getProvider(task.provider);
-    if (from.kind !== 'claude') {
-      providerLimits.mark(task.owner ?? null, from.id, outcome.limit.resetsAt ?? Date.now() + 3_600_000);
-      const to = limitFallback(task);
+    const owner = task.owner ?? null;
+    const claudeOut =
+      from.kind === 'claude' && !outcome.limit.partial && !loginFailed && !(isServer() && (isMultiplayer() ? !!owner && accountReadyFor(owner) : serverAccountReady()));
+    if (from.kind !== 'claude' || claudeOut) {
+      if (from.kind !== 'claude') providerLimits.mark(owner, from.id, outcome.limit.resetsAt ?? Date.now() + 3_600_000);
+      // A task that already left Claude for its limit stays on providers not paid per use.
+      const to = limitFallback(task, from.kind === 'claude' || !!(getTask(taskId) ?? task).limitFrom);
       if (to) {
         const cur = getTask(taskId) ?? task;
         const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
-        updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, ...(to.kind === 'claude' ? { limitFrom: null } : {}) });
-        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} is out of quota`);
+        const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model }) : to.kind === 'claude' ? null : cur.limitFrom;
+        updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} is out of quota${from.kind === 'claude' ? '; back to Claude when an account has room' : ''}`);
         const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
         await runTurn(getTask(taskId) ?? cur, text, 'continue', 'system');
