@@ -178,6 +178,13 @@ async function personServerNames(person: KitPerson): Promise<string[] | null> {
     return null;
   });
 }
+/** Every registered connector of the person's gateway (what their Claude Code reads from ~/.claude.json without a
+ *  folder rule), for engines that do not read that file (Codex, Antigravity). */
+export async function personAllServers(person: Pick<Person, 'id' | 'linuxUser' | 'gateway'>): Promise<Record<string, McpServerConfig>> {
+  const out: Record<string, McpServerConfig> = {};
+  for (const name of (await personServerNames(person)) ?? []) if (NAME.test(name)) out[name] = gatewayServer(person, name);
+  return out;
+}
 /** After an add or remove: ask the kit again next time. */
 export const forgetPersonServers = (person: string) => void known.delete(person);
 

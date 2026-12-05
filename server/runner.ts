@@ -20,7 +20,7 @@ import { asPerson, currentPerson, getSettings, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, runAs, stopRunAs, unitForTask } from './runas.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
-import { personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
+import { personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
@@ -34,7 +34,8 @@ import { privateMacServers, privateMode, privateServers, privateSettings } from 
 import { CHAT_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
-import { kitHome } from './kit.ts';
+import { kitHome, kitText } from './kit.ts';
+import { dropEngineServers, registerEngineServers, type SdkServer } from './enginemcp.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
@@ -975,38 +976,14 @@ async function shareUploads(owner: Person, cwd: string, taskId: string, message:
 }
 
 
-/** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
-async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = []) {
-  const owner = isMultiplayer() ? taskOwner(task) : null;
-  // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
+type TaskServers = { servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>>; mcp: McpPick; personMcp: Awaited<ReturnType<typeof personSessionMcp>> | null; only: string[] | null; priv: boolean };
+/**
+ * The connectors of a task's session, the same for every engine: the folder's (or the person's kit) connectors, the
+ * server browser, the Mac's Taskdesk Chrome, Cua Driver on the person's Mac. Claude Code takes them as they are; Codex
+ * and Antigravity get them through Taskdesk's /mcp/<task>/<server> endpoint (engineServers, enginemcp.ts).
+ */
+async function taskServers(task: Task, run: Run, owner: Person | null, remote: boolean, onMac: boolean): Promise<TaskServers> {
   const incog = !!task.incognito;
-  // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
-  // Multiplayer: an account of the owner (or one shared with them), recorded on the task.
-  const login = provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
-  run.account = login.account;
-  if (owner) updateTask(task.id, { account: login.account });
-  // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
-  // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) };
-  // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
-  // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
-  const place = placeOf(task);
-  const own = sessionOn(provider, task.model, owner, place);
-  const settings = own ? own.settings : claudeSettings(provider);
-  if (own) Object.assign(login.env, own.secrets);
-  // A resumed session goes on from its last entry, or from the point the person rewound to.
-  const resumeAt = task.sessionId && !run.fresh ? (getTask(task.id)?.resumeAt ?? null) : null;
-  // undefined: a session from before Taskdesk tracked this (the parent of the next message is not known).
-  run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
-  run.inbox.push(owner ? await shareUploads(owner, task.cwd, task.id, message, incog) : message, evIds, false);
-  const toolEvents = new Map<string, string>();
-  // Only the connectors the folder's rule allows; without a rule every connector Claude Code has here. Local ones
-  // run once in this service for all sessions (mcpproxy.ts), not as a set of processes per session. On another place
-  // every connector runs on this Mac (same logins, keys stay here; chrome-devtools is this Mac's Chrome). Claude in
-  // Chrome comes from --chrome and stays in every session.
-  const remote = isRemote(place);
-  // The person's own Mac (macplace.ts): its own Claude setup and MCP servers, so none from here but the Taskdesk tools.
-  const onMac = isMacPlace(place);
   // Multiplayer: the owner's connectors through their claude-kit gateway, never the service's own.
   const personMcp = owner && !onMac && !incog ? await personSessionMcp(owner, task.cwd) : null;
   const mcp: McpPick = incog ? { rule: null, servers: {} } : onMac ? { rule: null, servers: null } : personMcp ? personMcp.pick : pickServers(task.cwd);
@@ -1055,6 +1032,42 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
   updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: mcp.servers ? Object.keys(mcp.servers).map((name) => ({ name, status: 'pending' })) : [] } });
+  return { servers, mcp, personMcp, only, priv };
+}
+
+/** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
+async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = []) {
+  const owner = isMultiplayer() ? taskOwner(task) : null;
+  // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
+  const incog = !!task.incognito;
+  // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
+  // Multiplayer: an account of the owner (or one shared with them), recorded on the task.
+  const login = provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
+  run.account = login.account;
+  if (owner) updateTask(task.id, { account: login.account });
+  // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
+  // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) };
+  // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
+  // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
+  const place = placeOf(task);
+  const own = sessionOn(provider, task.model, owner, place);
+  const settings = own ? own.settings : claudeSettings(provider);
+  if (own) Object.assign(login.env, own.secrets);
+  // A resumed session goes on from its last entry, or from the point the person rewound to.
+  const resumeAt = task.sessionId && !run.fresh ? (getTask(task.id)?.resumeAt ?? null) : null;
+  // undefined: a session from before Taskdesk tracked this (the parent of the next message is not known).
+  run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
+  run.inbox.push(owner ? await shareUploads(owner, task.cwd, task.id, message, incog) : message, evIds, false);
+  const toolEvents = new Map<string, string>();
+  // Only the connectors the folder's rule allows; without a rule every connector Claude Code has here. Local ones
+  // run once in this service for all sessions (mcpproxy.ts), not as a set of processes per session. On another place
+  // every connector runs on this Mac (same logins, keys stay here; chrome-devtools is this Mac's Chrome). Claude in
+  // Chrome comes from --chrome and stays in every session.
+  const remote = isRemote(place);
+  // The person's own Mac (macplace.ts): its own Claude setup and MCP servers, so none from here but the Taskdesk tools.
+  const onMac = isMacPlace(place);
+  const { servers, mcp, personMcp, only, priv } = await taskServers(task, run, owner, remote, onMac);
   const log = (text: string) => addEvent(task.id, { kind: 'status', text });
   let cwd = task.cwd;
   let secrets: PlaceSecrets = { claude: null, gh: null };
@@ -1166,8 +1179,57 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
 const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
 const CODEX_NOTE = `
 ## In this session (OpenAI Codex)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. Skills, subagents, TaskCreate and the browser tools (chrome-devtools, Claude in Chrome) may not exist here: skip what you do not have and say so in your summary.
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
+
+/** The gateway's headers of a person's connector (`claude-kit headers <name>`, run as them), kept for 10 minutes. */
+const kitHeaders = new Map<string, { at: number; headers: Promise<Record<string, string>> }>();
+function personHeaders(owner: Person, name: string): Promise<Record<string, string>> {
+  const key = `${owner.id}:${name}`;
+  const hit = kitHeaders.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.headers;
+  const headers = kitText(owner, ['headers', name]).then((t) => JSON.parse(t) as Record<string, string>);
+  headers.catch(() => kitHeaders.delete(key));
+  kitHeaders.set(key, { at: Date.now(), headers });
+  return headers;
+}
+
+/**
+ * The same connectors as a Claude Code session of this task (taskServers, plus the protected ones), for an engine that
+ * is not the Claude Agent SDK: each one becomes an SDK server here, served at /mcp/<task>/<name> (enginemcp.ts).
+ * Returns their names. Incognito tasks get none.
+ */
+async function engineServers(task: Task, run: Run): Promise<string[]> {
+  if (task.incognito) {
+    dropEngineServers(task.id);
+    return [];
+  }
+  const owner = isMultiplayer() ? taskOwner(task) : null;
+  const { servers, personMcp, only } = await taskServers(task, run, owner, false, false);
+  const raw: Record<string, unknown> = { ...servers };
+  // Without a folder rule Claude Code reads the person's connectors from their ~/.claude.json; these engines get the
+  // same list from the person's kit.
+  if (owner && personMcp && !personMcp.strict && !only) for (const [n, c] of Object.entries(await personAllServers(owner).catch(() => ({})))) if (!(n in raw)) raw[n] = c;
+  Object.assign(raw, limitServers(vaultServers(task), only));
+  const out: Record<string, SdkServer> = {};
+  for (const [name, cfg] of Object.entries(raw)) {
+    const c = cfg as { type?: string; instance?: unknown; url?: string; headers?: Record<string, string>; headersHelper?: string };
+    try {
+      if (c.type === 'sdk' && c.instance) out[name] = c as SdkServer;
+      else if (owner && c.headersHelper) {
+        // The helper is the person's kit: run as them, never as the service.
+        const { headersHelper: _, ...rest } = c;
+        out[name] = proxyServer(`${name}@${owner.id}`, { ...rest, headers: { ...(c.headers ?? {}), ...(await personHeaders(owner, name)) } } as McpServerConfig, os.homedir()) as unknown as SdkServer;
+      } else out[name] = proxyServer(owner ? `${name}@${owner.id}` : name, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
+    } catch (e) {
+      console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
+    }
+  }
+  return registerEngineServers(task.id, out);
+}
+
+/** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
+const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
 function codexClient(p: Provider, extra: Record<string, unknown> = {}) {
   const key = readKey(p.key);
@@ -1184,12 +1246,15 @@ function codexClient(p: Provider, extra: Record<string, unknown> = {}) {
 
 async function runCodex(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
-  // Codex reads its own connector list (~/.codex/config.toml); the folder rules are for Claude sessions.
-  updateTask(task.id, { mcp: null });
+  // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint.
+  const names = await engineServers(task, run);
+  const headers = { 'x-taskdesk': '1', ...(isMultiplayer() ? { [MCP_TOKEN_HEADER]: mcpTokenFor(task.id) } : {}) };
+  const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   const codex = codexClient(provider, {
     developer_instructions: agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE,
     mcp_servers: {
-      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: { 'x-taskdesk': '1', ...(isMultiplayer() ? { [MCP_TOKEN_HEADER]: mcpTokenFor(task.id) } : {}) }, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
+      ...connectors,
+      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
   });
   const opts: ThreadOptions = {
@@ -1202,9 +1267,13 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     webSearchMode: 'live',
   };
   const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
-  const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
-  const toolEvents = new Map<string, string>();
-  for await (const e of events) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+  try {
+    const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
+    const toolEvents = new Map<string, string>();
+    for await (const e of events) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+  } finally {
+    dropEngineServers(task.id);
+  }
 }
 
 function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, outcome: TurnOutcome, toolEvents: Map<string, string>) {
@@ -1287,7 +1356,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
 
 const AGY_NOTE = `
 ## In this session (Google Antigravity)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. Skills, subagents, TaskCreate and the browser tools (chrome-devtools, Claude in Chrome) may not exist here: skip what you do not have and say so in your summary.
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. */
@@ -1310,7 +1379,8 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): C
  */
 async function runAntigravity(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
-  updateTask(task.id, { mcp: null });
+  // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
+  const names = await engineServers(task, run);
   const child = agyProcess(task, run);
   const toolEvents = new Map<string, string>();
   const updates = new Updates({
@@ -1321,7 +1391,7 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
       else toolEvents.set(id, addEvent(task.id, ev).id);
     },
     context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
-  });
+  }, ['taskdesk', ...names]);
   const acp = new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
   let sessionId: string | null = null;
   const stop = () => {
@@ -1334,7 +1404,8 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
   run.abort.signal.addEventListener('abort', stop, { once: true });
   try {
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
-    const mcpServers = [bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, isMultiplayer() ? mcpTokenFor(task.id) : null)];
+    const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
+    const mcpServers = [bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.map((n) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n))];
     const append = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + AGY_NOTE;
     const meta = { antigravity: { systemPrompt: { append } } };
     let resumed = false;
@@ -1379,6 +1450,7 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
     else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) run.outcome.limit = { text: text.slice(0, 300), resetsAt: null };
     else run.outcome.error = (e as Error).message;
   } finally {
+    dropEngineServers(task.id);
     run.abort.signal.removeEventListener('abort', stop);
     child.stdin?.end();
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
