@@ -3,16 +3,26 @@
 # Update.exe updates it from build B's RELEASES and .nupkg, the files the app's updater downloads (electron/updater.cjs).
 #
 #   pwsh scripts/windows-install-check.ps1 -A dist-desktop/a/installer -VersionA 0.0.1 -B dist-desktop/b/installer -VersionB 0.0.2
+#   -B https://github.com/<owner>/<repo>/releases/download/desktop-v0.1.12   (update from a published release)
+#   -Clean   removes an earlier install first
 param(
   [Parameter(Mandatory)] [string] $A,
   [Parameter(Mandatory)] [string] $VersionA,
   [string] $B,
-  [string] $VersionB
+  [string] $VersionB,
+  [switch] $Clean
 )
 $ErrorActionPreference = 'Stop'
 $env:TASKDESK_SMOKE = '1'
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
 $root = Join-Path $env:LOCALAPPDATA 'taskdesk'
+if ($Clean -and (Test-Path $root)) {
+  Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
+  if (Test-Path (Join-Path $root 'Update.exe')) { Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall' -Wait }
+  Start-Sleep -Seconds 3
+  Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+  Write-Host 'ok: earlier install removed'
+}
 
 function Wait-For([string] $what, [scriptblock] $ok, [int] $seconds = 180) {
   for ($i = 0; $i -lt $seconds; $i += 2) {
@@ -40,9 +50,10 @@ $p = Start-Process -FilePath (Join-Path $root "app-$VersionA\Taskdesk.exe") -Pas
 if ($p.ExitCode -ne 0) { throw "The installed app exited with $($p.ExitCode)" }
 Write-Host 'ok: installed app starts'
 
-# 4. Update to B from its release files (a folder instead of GitHub: the same RELEASES + .nupkg).
+# 4. Update to B from its release files: a folder, or a GitHub release's download address (what the app's updater uses).
 if ($B) {
-  & (Join-Path $root 'Update.exe') "--update=$((Resolve-Path $B).Path)" | Out-Host
+  $feed = if ($B -match '^https://') { $B } else { (Resolve-Path $B).Path }
+  & (Join-Path $root 'Update.exe') "--update=$feed" | Out-Host
   Wait-For "updated to app-$VersionB" { Test-Path (Join-Path $root "app-$VersionB\Taskdesk.exe") }
   $p = Start-Process -FilePath (Join-Path $root "app-$VersionB\Taskdesk.exe") -PassThru -Wait
   if ($p.ExitCode -ne 0) { throw "The updated app exited with $($p.ExitCode)" }

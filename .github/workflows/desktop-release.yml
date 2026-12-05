@@ -69,6 +69,7 @@ jobs:
           if [ "$fp" = "$prev" ] && [ "${{ inputs.force }}" != "true" ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           version="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${GITHUB_RUN_NUMBER}"
           echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "previous=$last" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
       - name: Signing certificate
@@ -110,6 +111,20 @@ jobs:
           fi
           gh release upload desktop installer/TaskdeskSetup.exe Taskdesk-win32-x64.zip --clobber
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
+      # The real path of an update: the previous release, installed from GitHub, updates itself from this one's
+      # download address (the same RELEASES + .nupkg the app's updater fetches).
+      - name: Update from the previous release
+        if: steps.decide.outputs.publish == 'true' && steps.decide.outputs.previous != ''
+        shell: pwsh
+        run: |
+          $prev = '${{ steps.decide.outputs.previous }}'
+          gh release download $prev --pattern TaskdeskSetup.exe --dir previous
+          ./scripts/windows-install-check.ps1 -Clean -A previous -VersionA $prev.Substring('desktop-v'.Length) `
+            -B "https://github.com/${{ github.repository }}/releases/download/desktop-v${{ steps.decide.outputs.version }}" -VersionB ${{ steps.decide.outputs.version }}
+      - name: Download link answers
+        if: steps.decide.outputs.publish == 'true'
+        shell: bash
+        run: curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/TaskdeskSetup.exe" | grep -i '^content-length' | tail -1
       - name: Unchanged
         if: steps.decide.outputs.publish != 'true'
         shell: bash
