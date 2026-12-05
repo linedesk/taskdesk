@@ -884,6 +884,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     // (chatlog.ts) and the open threads carry over; a session that runs for days only gets slower and dearer.
     activity(task.id, 'provider', 'New chat day: new session (the chat log and open threads carry over)');
     task = { ...task, sessionId: null };
+  } else if (task.ownerFrom) {
+    // Handed over to another person (Bot settings › Owner): a session belongs to the old owner's user.
+    const from = getPerson(task.ownerFrom)?.name ?? task.ownerFrom;
+    message = `[Taskdesk: ${from} handed this task over to ${ownerName(task)}. It now runs as ${ownerName(task)}'s own user on this server, with ${ownerName(task)}'s accounts, connectors and logins; ${from}'s home folder and logins are no longer yours. Your cards, approvals and to-dos go to ${ownerName(task)}. This is a new session. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    task = { ...task, sessionId: null };
+    updateTask(task.id, { ownerFrom: null });
   } else if (isMultiplayer() && task.sessionId && serviceSession(task.sessionId)) {
     // Sessions from before multiplayer belong to the service user; the owner's user starts a new one with a handover.
     message = `[Taskdesk: this task now runs as ${ownerName(task)}'s own user on this server. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;

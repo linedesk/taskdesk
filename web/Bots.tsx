@@ -356,6 +356,29 @@ function Faces({ face, setFace }: { face: string; setFace: (f: string) => void }
   );
 }
 
+/** Multiplayer: whose Bot it is. Another person here hands it over on Save: it runs as their user with their accounts
+ *  and logins, its cards, approvals and to-dos go to them, and the old owner leaves it. */
+function Owner({ was, owner, setOwner }: { was: string; owner: string; setOwner: (o: string) => void }) {
+  const people = getMe().people ?? [];
+  return (
+    <div className="bot-team">
+      <span className="bot-team-label">Owner</span>
+      <div className="bot-levels" role="radiogroup" aria-label="Owner">
+        {people.map((p) => (
+          <button type="button" key={p.id} role="radio" aria-checked={owner === p.id} className={owner === p.id ? "on" : ""} onClick={() => setOwner(p.id)}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+      {owner !== was && (
+        <span className="bot-hint">
+          Save hands it over to {personName(owner)}: it runs as {personName(owner)} with their accounts and logins, its cards, approvals and to-dos go to them, and {personName(was)} leaves it. Files in {personName(was)}'s home stay there.
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Multiplayer: who works with the Bot (they see it and write in its thread like a group chat), who it asks, and
  *  whether it asks only the manager (default) or everyone on the team. */
 function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: { owner?: string; team: string[]; setTeam: (t: string[]) => void; manager: string; setManager: (m: string) => void; notify: "manager" | "team"; setNotify: (n: "manager" | "team") => void }) {
@@ -595,6 +618,7 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
   const [budget, setBudget] = useState(bot.budget);
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(bot.level);
   const [team, setTeam] = useState<string[]>(bot.team ?? []);
+  const [owner, setOwner] = useState<string>(task.owner ?? "");
   const [manager, setManager] = useState<string>(bot.manager ?? task.owner ?? "");
   const [notify, setNotify] = useState<"manager" | "team">(bot.notify ?? "manager");
   const [ending, setEnding] = useState(false);
@@ -602,8 +626,9 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
   const save = async () => {
     setBusy(true);
     try {
-      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}) });
-      flash(`${face} ${name.trim()} saved.`);
+      const handover = isMultiplayer() && !!owner && owner !== task.owner;
+      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== owner && team.includes(manager) ? manager : null, notify } : {}), ...(handover ? { owner } : {}) });
+      flash(handover ? `${face} ${name.trim()} is ${personName(owner)}'s now.` : `${face} ${name.trim()} saved.`);
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -658,7 +683,8 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
             </span>
           </label>
           <Levels level={level} setLevel={setLevel} />
-          {isMultiplayer() && <Team owner={task.owner} team={team} setTeam={setTeam} manager={manager} setManager={setManager} notify={notify} setNotify={setNotify} />}
+          {isMultiplayer() && task.owner && <Owner was={task.owner} owner={owner} setOwner={(o) => { setOwner(o); setTeam(team.filter((p) => p !== o && p !== task.owner)); if (manager === task.owner || manager === o) setManager(o); }} />}
+          {isMultiplayer() && <Team owner={owner || task.owner} team={team} setTeam={setTeam} manager={manager} setManager={setManager} notify={notify} setNotify={setNotify} />}
           <Routines task={task} />
           <div className="bot-actions">
             {ending ? (

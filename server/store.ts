@@ -55,6 +55,9 @@ export type Task = {
   contextUsedAt?: number;
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
+  /** Multiplayer: the person who handed this task over to its owner (Bot settings › Owner). Its next turn starts a new
+   *  session as the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
+  ownerFrom?: string | null;
   status: Status;
   busy: boolean;
   pending: Pending;
