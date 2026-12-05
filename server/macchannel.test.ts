@@ -454,6 +454,10 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   mc.unpair('ann', 'nAir');
   assert.deepEqual(mc.macStatus('ann').macs.map((m) => m.id), ['nMac']);
   assert.equal(mc.macStatus('ann').primaryId, 'nMac');
+  // Forgetting the last Mac alone leaves none (it must not come back from the old single-Mac field).
+  mc.unpair('ann', 'nMac');
+  assert.deepEqual(mc.macStatus('ann').macs, []);
+  assert.equal(mc.macStatus('ann').paired, null);
   // Forget all starts over: the Mac may ask again.
   agent.stopMacAgent();
   mc.unpair('ann');

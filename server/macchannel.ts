@@ -98,7 +98,8 @@ function save(d: Saved) {
 /** All paired Macs of `key`, migrating a legacy single-Mac entry on read. */
 function pairedList(d: Saved, key: string): PairedMac[] {
   const list = d.all?.[key];
-  if (Array.isArray(list) && list.length > 0) return list;
+  // An empty list is "no Mac" (after Forget); only a file from before several Macs falls back to `macs`.
+  if (Array.isArray(list)) return list;
   const legacy = d.macs[key];
   return legacy ? [legacy] : [];
 }
@@ -290,7 +291,7 @@ const connsOf = (key: string) => {
   return m;
 };
 /** Live ready connection for a specific Mac, else the primary Mac if ready, else the first ready Mac. */
-function connFor(person: string | null, macId?: string | null, fallbackAny = true): Conn | undefined {
+function connFor(person: string | null, macId?: string | null, fallbackAny = false): Conn | undefined {
   const key = keyOf(person);
   const map = conns.get(key);
   if (!map?.size) return undefined;
@@ -566,7 +567,11 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       guardEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;
     }
+    // Website logins and item vaults answer only from the default Mac: its guard and logins key are the ones the
+    // server uses; another paired Mac (maybe without a guard) must not approve them.
+    const isDefault = () => primaryIdOf(load(), key) === node.id;
     if (typeof m.t === 'string' && ITEMS_EVENTS.includes(m.t) && conn.ready) {
+      if (!isDefault()) return;
       itemsEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;
     }
@@ -577,6 +582,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       return;
     }
     if (m.t === 'logins-local' && conn.ready) {
+      if (!isDefault()) return;
       loginsEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;
     }
@@ -966,7 +972,8 @@ export function setMacAuto(person: string | null, on: boolean): { on: boolean } 
 
 /** The card for a Mac command that asks first: Run on my Mac / Always run on my Mac / Don't run (routes/tasks.ts). */
 export function askMacCard(taskId: string, why: string, cmd: Command, offline: boolean): AskEv {
-  const pinned = cmd.mac ? resolveMac(getTask(taskId)?.owner ?? null, cmd.mac) : null;
+  const owner = getTask(taskId)?.owner ?? null;
+  const pinned = cmd.mac && macStatus(owner).macs.length > 1 ? resolveMac(owner, cmd.mac) : null;
   const which = pinned?.ok ? ` (${pinned.name})` : '';
   return addEvent(taskId, {
     kind: 'ask',

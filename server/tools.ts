@@ -754,11 +754,11 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
         ...(args.cwd ? { cwd: args.cwd } : {}),
         ...(args.secret ? { secret: true } : {}),
         where: 'mac',
-        // Pin the Mac only when the person has several: the card and the queue then wait for that one.
-        ...(target.ok && macStatus(person).macs.length > 1 ? { mac: target.id } : {}),
+        // Pin the Mac: the card and the queue wait for that one, also when the default changes meanwhile.
+        ...(target.ok ? { mac: target.id } : {}),
         ...(action ? { action } : {}),
       };
-      const on = target.ok && cmd.mac ? ` (${target.name})` : '';
+      const on = target.ok && macStatus(person).macs.length > 1 ? ` (${target.name})` : '';
       // The owner's setting decides: without asking (macAuto), or a card with Run / Always / Don't run.
       const online = target.ok && target.online;
       if (!macAutoRuns(person, cmd)) {

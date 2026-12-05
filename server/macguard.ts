@@ -11,7 +11,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
-import { guardCall, guardNotify, macGuardOf, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
+import { guardCall, guardNotify, macGuardOf, macStatus, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
 export type MacGrant = {
   id: string;
@@ -82,7 +82,7 @@ function fire(g: MacGrant) {
   for (const fn of waiters.get(g.id) ?? []) fn();
   waiters.delete(g.id);
   // Over (answered on the phone, covered, denied, expired): the Mac closes its dialog for it.
-  if (g.state !== 'pending') guardNotify(g.person || null, { t: 'guard-dismiss', id: g.id });
+  if (g.state !== 'pending') guardNotify(g.person || null, { t: 'guard-dismiss', id: g.id }, 'guard-ask', g.mac);
   listener?.(g);
 }
 
@@ -175,8 +175,8 @@ setGrantProvider(grantForJob);
 /** The Mac refused this grant (it does not have it): over here too, so the next job asks again. */
 export function grantRefused(person: string | null, id: string, macId?: string) {
   // '*': the Mac refused a job without saying which grant (a session or tool): all of the person's live grants on that Mac.
-  const guardMac = macId ? macGuardOf(person, macId)?.mac : undefined;
-  const gs = load().filter((x) => (id === '*' || x.id === id) && x.person === key(person) && x.state === 'active' && (!guardMac || x.mac === guardMac));
+  const guardMac = macId ? (macGuardOf(person, macId)?.mac ?? null) : undefined;
+  const gs = load().filter((x) => (id === '*' || x.id === id) && x.person === key(person) && x.state === 'active' && (guardMac === undefined || x.mac === guardMac));
   if (!gs.length) return;
   for (const g of gs) Object.assign(g, { state: 'ended', endedBy: 'mac' }), fire(g);
   save();
@@ -376,7 +376,8 @@ export async function deliverQueuedUnpair(person: string | null) {
   console.log(`[mac guard] the iPhone's unpair that waited ${r.ok ? 'is done on the Mac' : `was refused by the Mac: ${r.error}`}`);
   if (r.ok) endAllOf(person, 'phone', !keepsGuard(q.text));
 }
-setGuardHello((person) => void deliverQueuedUnpair(person).catch((e) => console.log(`[mac guard] queued unpair: ${(e as Error).message}`)));
+// The iPhone pairs with the default Mac: a queued unpair waits for that Mac's hello, never another one's.
+setGuardHello((person, macId) => (macId && macId !== macStatus(person).primaryId) ? undefined : void deliverQueuedUnpair(person).catch((e) => console.log(`[mac guard] queued unpair: ${(e as Error).message}`)));
 
 /**
  * The person turns the guard on or off on their Mac (the app's switch, ⌘K): the Mac shows its own dialog and asks for
