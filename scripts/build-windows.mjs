@@ -147,6 +147,15 @@ if (args.includes('--installer')) {
     console.error('The installer is built on Windows.');
     process.exit(1);
   }
+  // electron-winstaller picks its 7-Zip for this machine in its install script, which `--ignore-scripts` skips.
+  const winstaller = path.dirname(require.resolve('electron-winstaller/package.json'));
+  if (!fs.existsSync(path.join(winstaller, 'vendor', '7z.exe'))) {
+    const r = spawnSync(process.execPath, [path.join(winstaller, 'script', 'select-7z-arch.js')], { cwd: winstaller, stdio: 'inherit' });
+    if (r.status !== 0) {
+      console.error('Could not set up 7-Zip for the installer.');
+      process.exit(1);
+    }
+  }
   const { createWindowsInstaller } = await import('electron-winstaller');
   const installer = path.join(outRoot, 'installer');
   fs.rmSync(installer, { recursive: true, force: true });

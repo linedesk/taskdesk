@@ -51,6 +51,7 @@
     "onlyBuiltDependencies": [
       "node-pty",
       "electron",
+      "electron-winstaller",
       "esbuild"
     ]
   },
