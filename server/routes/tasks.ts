@@ -28,10 +28,10 @@ import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../str
 import { MAC_PLACE } from '../macplace.ts';
 import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
-import path from 'node:path';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
 
@@ -162,6 +162,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
       return 'schedule';
+    case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
+      return 'reply';
     default:
       return null;
   }
@@ -810,6 +812,11 @@ export function register(router: Router) {
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
+        if (action === 'take-bot') {
+          // The person a Bot was offered to (Bot settings › Owner) takes it over, or says no (`no: true`).
+          const r = body.no === true ? declineHandover(ctx, task) : takeHandover(ctx, task);
+          return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
+        }
         if (action === 'bot') {
           // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
           // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings; a higher
@@ -821,20 +828,13 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
-          // Hand the Bot over to another person (`owner`): it then runs as their user with their accounts and logins,
-          // its cards, approvals and to-dos go to them, and the old owner leaves it. Only the owner (the rights of
-          // 'schedule'), never the Bot itself.
-          const from = task.owner ?? null;
-          const to = typeof body.owner === 'string' && body.owner && body.owner !== from ? getPerson(body.owner) : null;
-          if (typeof body.owner === 'string' && body.owner && body.owner !== from) {
-            if (!isMultiplayer() || !from) return json(res, 400, { error: 'Only a shared Taskdesk has owners to hand a Bot over to.' });
-            if (!to) return json(res, 400, { error: `No person "${body.owner}" on this Taskdesk.` });
-            if (ctx.actor.kind === 'agent' && ctx.actor.taskId === task.id) return json(res, 403, { error: 'A Bot cannot hand itself over; its owner does that in Bot settings.' });
-            if (ctx.person !== from) return json(res, 403, { error: 'Only the owner hands a Bot over.' });
-            if (task.busy || isRunning(task.id)) return json(res, 409, { error: 'It is working now. Hand it over when it is idle, or stop it first.' });
-          }
-          const owner = to ? to.id : task.owner;
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
+          // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
+          // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
+          if (typeof body.owner === 'string' && body.owner) {
+            const offer = handoverOffer(ctx, task, body.owner);
+            if ('error' in offer) return json(res, offer.status, { error: offer.error });
+          }
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
@@ -847,21 +847,12 @@ export function register(router: Router) {
           // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
           const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
           if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
-          if (bot.team?.length) bot.team = bot.team.filter((p) => p !== owner && !(to && p === from));
-          if (to && bot.manager === from) delete bot.manager;
-          if (bot.manager && bot.manager !== owner && !bot.team?.includes(bot.manager)) return json(res, 400, { error: 'The manager is the owner or someone on the team.' });
-          if (bot.manager === owner) delete bot.manager;
+          if (bot.team?.length) bot.team = bot.team.filter((p) => p !== task.owner);
+          if (bot.manager && bot.manager !== task.owner && !bot.team?.includes(bot.manager)) return json(res, 400, { error: 'The manager is the owner or someone on the team.' });
+          if (bot.manager === task.owner) delete bot.manager;
           if (!bot.team?.length) {
             delete bot.team;
             delete bot.notify;
-          }
-          if (to && from) {
-            // Its folder moves to the same place in the new owner's home; a session belongs to the old owner's user.
-            const old = getPerson(from);
-            const cwd = old && insideHome(old, task.cwd) ? path.join(personHome(to), path.relative(personHome(old), task.cwd)) : task.cwd;
-            const place = task.place && !listPlaces(to.id).some((p) => p.id === task.place) ? undefined : task.place;
-            updateTask(task.id, { owner: to.id, cwd, place, sessionId: null, freshRun: null, ownerFrom: from });
-            activity(task.id, 'schedule', `Handed over from ${old?.name ?? from} to ${to.name}`, { by: byOf(ctx, task.id) });
           }
           const was = task.bot;
           // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).

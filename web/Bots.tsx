@@ -8,7 +8,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
-import { getMe, isMultiplayer, personName } from "./team.ts";
+import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 import { JobButtons, pausedTip } from "./jobs.tsx";
 
 export const LEVELS = ["Watch and tell", "Propose", "Merge on green", "Deploy"] as const;
@@ -356,10 +356,11 @@ function Faces({ face, setFace }: { face: string; setFace: (f: string) => void }
   );
 }
 
-/** Multiplayer: whose Bot it is. Another person here hands it over on Save: it runs as their user with their accounts
- *  and logins, its cards, approvals and to-dos go to them, and the old owner leaves it. */
-function Owner({ was, owner, setOwner }: { was: string; owner: string; setOwner: (o: string) => void }) {
-  const people = getMe().people ?? [];
+/** Multiplayer: whose Bot it is. Picking someone on its team offers it to them on Save; it is theirs once they take
+ *  it over (server/handover.ts): it then runs as their user with their accounts and logins, its cards, approvals and
+ *  to-dos go to them, and the old owner leaves it. */
+function Owner({ was, owner, setOwner, team }: { was: string; owner: string; setOwner: (o: string) => void; team: string[] }) {
+  const people = (getMe().people ?? []).filter((p) => p.id === was || team.includes(p.id));
   return (
     <div className="bot-team">
       <span className="bot-team-label">Owner</span>
@@ -370,11 +371,43 @@ function Owner({ was, owner, setOwner }: { was: string; owner: string; setOwner:
           </button>
         ))}
       </div>
-      {owner !== was && (
-        <span className="bot-hint">
-          Save hands it over to {personName(owner)}: it runs as {personName(owner)} with their accounts and logins, its cards, approvals and to-dos go to them, and {personName(was)} leaves it. Files in {personName(was)}'s home stay there.
-        </span>
-      )}
+      <span className="bot-hint">
+        {owner !== was
+          ? `Save offers it to ${personName(owner)}. Once ${personName(owner)} takes it over, it runs as ${personName(owner)} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.`
+          : people.length > 1
+            ? "To hand it over, pick someone on its team."
+            : "To hand it over, put the person on its team first."}
+      </span>
+    </div>
+  );
+}
+
+/** The person a Bot was offered to: take it over, or say no. */
+function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const act = async (no: boolean) => {
+    setBusy(true);
+    try {
+      await api.takeBot(task.id, no);
+      flash(no ? `Said no: it stays with ${personName(task.owner)}.` : `${task.bot!.face} ${task.bot!.name} is yours now.`);
+      onClose();
+    } catch (e) {
+      flash((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bot-team">
+      <span className="bot-team-label">{personName(task.owner)} hands this Bot over to you</span>
+      <span className="bot-hint">It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {personName(task.owner)} leaves it. The open tasks it started for {personName(task.owner)} come along.</span>
+      <div className="bot-levels">
+        <button type="button" className="on" disabled={busy} onClick={() => void act(false)}>
+          Take it over
+        </button>
+        <button type="button" disabled={busy} onClick={() => void act(true)}>
+          No
+        </button>
+      </div>
     </div>
   );
 }
@@ -618,7 +651,7 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
   const [budget, setBudget] = useState(bot.budget);
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(bot.level);
   const [team, setTeam] = useState<string[]>(bot.team ?? []);
-  const [owner, setOwner] = useState<string>(task.owner ?? "");
+  const [owner, setOwner] = useState<string>(task.ownerOffer?.to ?? task.owner ?? "");
   const [manager, setManager] = useState<string>(bot.manager ?? task.owner ?? "");
   const [notify, setNotify] = useState<"manager" | "team">(bot.notify ?? "manager");
   const [ending, setEnding] = useState(false);
@@ -626,9 +659,10 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
   const save = async () => {
     setBusy(true);
     try {
-      const handover = isMultiplayer() && !!owner && owner !== task.owner;
-      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== owner && team.includes(manager) ? manager : null, notify } : {}), ...(handover ? { owner } : {}) });
-      flash(handover ? `${face} ${name.trim()} is ${personName(owner)}'s now.` : `${face} ${name.trim()} saved.`);
+      // Another owner: an offer, theirs once they take it over. Back to the owner: the offer is taken back.
+      const offer = isMultiplayer() && !!owner && owner !== (task.ownerOffer?.to ?? task.owner);
+      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
+      flash(offer && owner !== task.owner ? `${face} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${face} ${name.trim()} saved.`);
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -683,8 +717,9 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
             </span>
           </label>
           <Levels level={level} setLevel={setLevel} />
-          {isMultiplayer() && task.owner && <Owner was={task.owner} owner={owner} setOwner={(o) => { setOwner(o); setTeam(team.filter((p) => p !== o && p !== task.owner)); if (manager === task.owner || manager === o) setManager(o); }} />}
-          {isMultiplayer() && <Team owner={owner || task.owner} team={team} setTeam={setTeam} manager={manager} setManager={setManager} notify={notify} setNotify={setNotify} />}
+          {isMultiplayer() && task.owner && task.ownerOffer?.to === myId() && <TakeOver task={task} flash={flash} onClose={onClose} />}
+          {isMultiplayer() && task.owner && task.owner === myId() && <Owner was={task.owner} owner={owner} setOwner={setOwner} team={team} />}
+          {isMultiplayer() && <Team owner={task.owner} team={team} setTeam={setTeam} manager={manager} setManager={setManager} notify={notify} setNotify={setNotify} />}
           <Routines task={task} />
           <div className="bot-actions">
             {ending ? (

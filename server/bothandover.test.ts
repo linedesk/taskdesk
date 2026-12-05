@@ -1,5 +1,5 @@
-// Bot settings › Owner: a Bot handed over to another person runs as their user (folder in their home, a new session),
-// its cards go to them, and the old owner leaves its team. Only the owner, never the Bot itself.
+// Bot settings › Owner (handover.ts): the owner offers a Bot to someone on its team; only their own click takes it.
+// Then it runs as their user (folder in their home, a new session), its cards go to them, the old owner leaves it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,33 +22,98 @@ const { callApi } = await import('./tools.ts');
 const { needsPerson } = await import('../web/view.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 
-function bot() {
-  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
-  store.updateTask(t.id, { sessionId: 'old-session', bot: { name: 'Credits', face: '💳', job: 'Get credits.', budget: 0, level: 3, dir: '~/.claude/bots/c', since: 1, metric: null, spends: [], team: ['bob'], manager: 'bob' } as never });
+const agentOf = (p: string, taskId: string) => ({ person: p, actor: { kind: 'agent' as const, taskId, person: p } });
+const offer = (c: Parameters<typeof callApi>[0], id: string, owner: string) => callApi(c, 'POST', `/api/tasks/${id}/bot`, { owner });
+const take = (c: Parameters<typeof callApi>[0], id: string, no = false) => callApi(c, 'POST', `/api/tasks/${id}/take-bot`, no ? { no: true } : {});
+fs.mkdirSync(path.join(dir, 'home', 'td-bob', 'Source'), { recursive: true });
+
+function bot(cwd = path.join(dir, 'home', 'td-ann', 'Source')) {
+  const t = store.createTask({ prompt: 'x', cwd, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { sessionId: 'old-session', accountPin: 'acc1', bot: { name: 'Credits', face: '💳', job: 'Get credits.', budget: 0, level: 3, dir: '~/.claude/bots/c', since: 1, metric: null, spends: [], team: ['bob'], manager: 'bob' } as never });
   return t;
 }
 
-test('the owner hands a Bot over: new owner, folder in their home, new session, old owner out of it', async () => {
+test('the owner offers, the new owner takes it: new owner, folder in their home, new session, old owner out', async () => {
   const t = bot();
-  const res = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { owner: 'bob' });
-  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const o = await offer(ctx('ann'), t.id, 'bob');
+  assert.equal(o.status, 200, JSON.stringify(o.body));
+  assert.equal(store.getTask(t.id)!.owner, 'ann', 'an offer changes nothing yet');
+  assert.deepEqual(store.getTask(t.id)!.ownerOffer?.to, 'bob');
+  const r = await take(ctx('bob'), t.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
   const now = store.getTask(t.id)!;
   assert.equal(now.owner, 'bob');
   assert.equal(now.cwd, path.join(dir, 'home', 'td-bob', 'Source'));
   assert.equal(now.sessionId, null);
-  assert.equal(now.ownerFrom, 'ann');
+  assert.equal(now.accountPin, null);
+  assert.equal(now.ownerOffer, null);
+  assert.deepEqual(now.ownerFrom, { person: 'ann', cwd: path.join(dir, 'home', 'td-ann', 'Source') });
   assert.equal(now.bot!.team, undefined, 'bob is the owner now, ann is out');
   assert.equal(now.bot!.manager, undefined, 'the manager is the owner');
   assert.equal(needsPerson(now, 'bob'), true);
   assert.equal(needsPerson(now, 'ann'), false);
 });
 
-test('only the owner hands over, never the Bot itself', async () => {
+test('a folder the new owner does not have: their home', async () => {
+  const t = bot(path.join(dir, 'home', 'td-ann', 'only-ann'));
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.equal(store.getTask(t.id)!.cwd, path.join(dir, 'home', 'td-bob'));
+});
+
+test('no agent offers or takes, only someone on the team gets it, only they take it', async () => {
   const t = bot();
-  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/bot`, { owner: 'bob' })).status, 403);
-  const self = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' } };
-  assert.equal((await callApi(self, 'POST', `/api/tasks/${t.id}/bot`, { owner: 'bob' })).status, 403);
-  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { owner: 'zed' })).status, 400);
-  assert.equal((await callApi(ctx('cid'), 'POST', `/api/tasks/${t.id}/bot`, { owner: 'bob' })).status, 403, 'an admin of another person’s Bot');
+  assert.equal((await offer(agentOf('ann', t.id), t.id, 'bob')).status, 403, 'the Bot itself');
+  assert.equal((await offer(agentOf('ann', 'other-task'), t.id, 'bob')).status, 403, 'another agent of the owner');
+  assert.equal((await offer({ ...ctx('ann'), via: 'other-task' }, t.id, 'bob')).status, 403, 'an agent acting for the owner');
+  assert.equal((await offer(ctx('bob'), t.id, 'bob')).status, 403, 'a team member');
+  assert.equal((await offer(ctx('cid'), t.id, 'cid')).status, 403, 'an admin of another person’s Bot');
+  assert.equal((await offer(ctx('ann'), t.id, 'cid')).status, 400, 'not on the team');
+  assert.equal((await offer(ctx('ann'), t.id, 'zed')).status, 400);
+  assert.equal(store.getTask(t.id)!.ownerOffer ?? null, null);
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(agentOf('bob', 'bobs-task'), t.id)).status, 403, 'an agent of the new owner');
+  assert.equal((await take(ctx('ann'), t.id)).status, 403, 'the old owner');
   assert.equal(store.getTask(t.id)!.owner, 'ann');
+  assert.equal((await take(ctx('bob'), t.id, true)).status, 200, 'bob says no');
+  assert.equal(store.getTask(t.id)!.ownerOffer, null);
+  assert.equal((await take(ctx('bob'), t.id)).status, 400, 'nothing to take');
+  assert.equal(store.getTask(t.id)!.owner, 'ann');
+});
+
+test('the owner takes an offer back', async () => {
+  const t = bot();
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  const back = await offer(ctx('ann'), t.id, 'ann');
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(store.getTask(t.id)!.ownerOffer, null);
+  assert.equal((await take(ctx('bob'), t.id)).status, 400);
+});
+
+test('the open tasks the Bot started go along; archived ones and other people’s stay', async () => {
+  const t = bot();
+  const child = (extra: Partial<Parameters<typeof store.updateTask>[1]> = {}) => {
+    const c = store.createTask({ prompt: 'child', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
+    store.updateTask(c.id, { sessionId: 's', ...extra });
+    return c;
+  };
+  const open = child();
+  const busy = child({ busy: true });
+  const done = child({ status: 'archived' });
+  const mine = store.createTask({ prompt: 'ann’s own', cwd: dir, model: 'opus', owner: 'ann' });
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  const r = await take(ctx('bob'), t.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((r.body as { tasks: number; later: number }).tasks, 1);
+  assert.equal((r.body as { tasks: number; later: number }).later, 1);
+  assert.equal(store.getTask(open.id)!.owner, 'bob');
+  assert.equal(store.getTask(open.id)!.sessionId, null);
+  assert.equal(store.getTask(done.id)!.owner, 'ann');
+  assert.equal(store.getTask(mine.id)!.owner, 'ann');
+  assert.equal(store.getTask(busy.id)!.owner, 'ann', 'it works: it moves when its turn ends');
+  store.updateTask(busy.id, { busy: false });
+  const { afterTurnHandover } = await import('./handover.ts');
+  afterTurnHandover(busy.id);
+  assert.equal(store.getTask(busy.id)!.owner, 'bob');
+  assert.equal(store.getTask(busy.id)!.ownerOffer, null);
 });

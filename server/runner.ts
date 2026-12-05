@@ -26,6 +26,7 @@ import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady }
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
 import { protectedConnectors } from './vaultmcp.ts';
+import { afterTurnHandover } from './handover.ts';
 import { accountProblemHit, accountReadyFor, accountWorked, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { caps, hubName, isServer } from './mode.ts';
@@ -885,9 +886,10 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     activity(task.id, 'provider', 'New chat day: new session (the chat log and open threads carry over)');
     task = { ...task, sessionId: null };
   } else if (task.ownerFrom) {
-    // Handed over to another person (Bot settings › Owner): a session belongs to the old owner's user.
-    const from = getPerson(task.ownerFrom)?.name ?? task.ownerFrom;
-    message = `[Taskdesk: ${from} handed this task over to ${ownerName(task)}. It now runs as ${ownerName(task)}'s own user on this server, with ${ownerName(task)}'s accounts, connectors and logins; ${from}'s home folder and logins are no longer yours. Your cards, approvals and to-dos go to ${ownerName(task)}. This is a new session. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    // Handed over to another person (handover.ts): a session belongs to the old owner's user.
+    const from = getPerson(task.ownerFrom.person)?.name ?? task.ownerFrom.person;
+    const moved = task.ownerFrom.cwd !== task.cwd ? ` Your folder is now ${task.cwd} (it was ${task.ownerFrom.cwd}).` : '';
+    message = `[Taskdesk: ${from} handed this task over to ${ownerName(task)}. It now runs as ${ownerName(task)}'s own user on this server, with ${ownerName(task)}'s accounts, connectors and logins; ${from}'s home folder, logins and approvals are no longer yours.${moved} Notes and state files in ${from}'s home stay there: if one is missing here, ask ${ownerName(task)} to copy it. Your cards, approvals and to-dos go to ${ownerName(task)}. This is a new session. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
     task = { ...task, sessionId: null };
     updateTask(task.id, { ownerFrom: null });
   } else if (isMultiplayer() && task.sessionId && serviceSession(task.sessionId)) {
@@ -1866,7 +1868,8 @@ async function afterTurn(taskId: string, run: Run) {
     // Its card still waits: the answer goes on in this session.
     const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
     updateTask(taskId, { freshRun: null, ...(card ? { freshCards: fr } : {}) });
-  }
+  }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
+  afterTurnHandover(taskId);
 }
 
 async function settleTurn(taskId: string, run: Run) {
