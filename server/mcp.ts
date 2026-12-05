@@ -98,7 +98,7 @@ export function allServers(cwd: string): Record<string, McpServerConfig> {
 }
 
 /** Local connectors that keep state per client and so stay one process per session. */
-const PER_SESSION = new Set(['cua-driver']);
+export const PER_SESSION = new Set(['cua-driver']);
 
 /**
  * How a session gets each connector. shared(name, cfg, cwd) turns a connector into the shared one of this service.

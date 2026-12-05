@@ -20,7 +20,7 @@ import { asPerson, currentPerson, getSettings, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, runAs, stopRunAs, unitForTask } from './runas.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
-import { personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
+import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
@@ -1220,12 +1220,21 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
         // The helper is the person's kit: run as them, never as the service.
         const { headersHelper: _, ...rest } = c;
         out[name] = proxyServer(`${name}@${owner.id}`, { ...rest, headers: { ...(c.headers ?? {}), ...(await personHeaders(owner, name)) } } as McpServerConfig, os.homedir()) as unknown as SdkServer;
-      } else out[name] = proxyServer(owner ? `${name}@${owner.id}` : name, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
+      } else {
+        // Claude Code starts these itself, one per session (PER_SESSION in mcp.ts: Cua Driver keeps state per client):
+        // here one process per task instead of one shared by every task.
+        const own = PER_SESSION.has(name) ? `#${task.id}` : '';
+        out[name] = proxyServer(`${owner ? `${name}@${owner.id}` : name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
+      }
     } catch (e) {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
     }
   }
-  return registerEngineServers(task.id, out);
+  const names = registerEngineServers(task.id, out);
+  // Only Claude Code reports how its connectors started; here they are ready when registered.
+  const shown = getTask(task.id)?.mcp;
+  if (shown?.servers.length) updateTask(task.id, { mcp: { ...shown, servers: shown.servers.map((x) => ({ ...x, status: names.includes(x.name) ? 'connected' : 'failed' })) } });
+  return names;
 }
 
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
@@ -1244,7 +1253,7 @@ function codexClient(p: Provider, extra: Record<string, unknown> = {}) {
 
 /** Codex engine: one `codex exec` per turn, resumed by thread id. Messages that come while it works start the next turn. */
 
-async function runCodex(task: Task, run: Run, provider: Provider, message: string) {
+async function codexTurn(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint.
   const names = await engineServers(task, run);
@@ -1267,12 +1276,31 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     webSearchMode: 'live',
   };
   const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
+  const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
+  const toolEvents = new Map<string, string>();
+  for await (const e of events) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+}
+
+/** The end of a Codex or Antigravity turn: its connectors go, and sensitive sites lose their sign-ins as after a Claude
+ *  Code turn (sensitive.ts; the server browser is one of its connectors now). */
+function endEngineTurn(task: Task) {
+  dropEngineServers(task.id);
+  if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
+}
+
+async function runCodex(task: Task, run: Run, provider: Provider, message: string) {
   try {
-    const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
-    const toolEvents = new Map<string, string>();
-    for await (const e of events) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+    await codexTurn(task, run, provider, message);
   } finally {
-    dropEngineServers(task.id);
+    endEngineTurn(task);
+  }
+}
+
+async function runAntigravity(task: Task, run: Run, provider: Provider, message: string) {
+  try {
+    await agyTurn(task, run, provider, message);
+  } finally {
+    endEngineTurn(task);
   }
 }
 
@@ -1377,7 +1405,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): C
  * Antigravity engine: one `agy acp` per turn, the session resumed by id (agy keeps it). Like Codex, messages that come
  * while it works start the next turn. The taskdesk tools come in through the stdio bridge (antigravity.ts).
  */
-async function runAntigravity(task: Task, run: Run, provider: Provider, message: string) {
+async function agyTurn(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
   const names = await engineServers(task, run);
@@ -1450,7 +1478,6 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
     else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) run.outcome.limit = { text: text.slice(0, 300), resetsAt: null };
     else run.outcome.error = (e as Error).message;
   } finally {
-    dropEngineServers(task.id);
     run.abort.signal.removeEventListener('abort', stop);
     child.stdin?.end();
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
