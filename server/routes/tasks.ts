@@ -824,17 +824,14 @@ export function register(router: Router) {
           const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
-            updateTask(task.id, { bot: null });
+            updateTask(task.id, { bot: null, ownerOffer: null });
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
-          if (typeof body.owner === 'string' && body.owner) {
-            const offer = handoverOffer(ctx, task, body.owner);
-            if ('error' in offer) return json(res, offer.status, { error: offer.error });
-          }
+          const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
@@ -866,6 +863,13 @@ export function register(router: Router) {
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
+          }
+          // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
+          const offered = getTask(task.id)?.ownerOffer;
+          if (offered && !offered.taken && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
+          if (wantOwner) {
+            const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
+            if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });
           }
           return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
         }

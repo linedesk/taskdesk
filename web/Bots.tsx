@@ -399,7 +399,7 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   return (
     <div className="bot-team">
       <span className="bot-team-label">{personName(task.owner)} hands this Bot over to you</span>
-      <span className="bot-hint">It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {personName(task.owner)} leaves it. The open tasks it started for {personName(task.owner)} come along.</span>
+      <span className="bot-hint">It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {personName(task.owner)} leaves it. The open tasks it started for {personName(task.owner)} come along. Its routines pause: resume them after a look.</span>
       <div className="bot-levels">
         <button type="button" className="on" disabled={busy} onClick={() => void act(false)}>
           Take it over

@@ -117,3 +117,18 @@ test('the open tasks the Bot started go along; archived ones and other people’
   assert.equal(store.getTask(busy.id)!.owner, 'bob');
   assert.equal(store.getTask(busy.id)!.ownerOffer, null);
 });
+
+test('routines pause on take-over; an offer ends when its person leaves the team', async () => {
+  const t = bot();
+  store.updateTask(t.id, { workflow: { jobs: [{ id: 'j1', cron: '0 9 * * 1', prompt: 'x', nextRunAt: 0, gate: 'true' }] } });
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.ok(store.getTask(t.id)!.workflow!.jobs[0].paused, 'paused until bob resumes it');
+
+  const u = bot();
+  assert.equal((await offer(ctx('ann'), u.id, 'bob')).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${u.id}/bot`, { team: [], manager: null })).status, 200);
+  assert.equal(store.getTask(u.id)!.ownerOffer, null);
+  assert.equal((await take(ctx('bob'), u.id)).status, 400);
+  assert.equal(store.getTask(u.id)!.owner, 'ann');
+});

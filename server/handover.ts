@@ -81,6 +81,10 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
     updateTask(task.id, { ownerOffer: null });
     return fail(409, 'The offer is out of date: the Bot changed hands since.');
   }
+  if (!task.bot.team?.includes(o.to)) {
+    updateTask(task.id, { ownerOffer: null });
+    return fail(409, 'The offer is out of date: you are no longer on its team.');
+  }
   if (task.busy || isRunning(task.id)) return fail(409, 'It is working now. Take it over when it is idle.');
   const from = task.owner;
   const to = o.to;
@@ -124,6 +128,10 @@ export function afterTurnHandover(taskId: string): void {
 function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string {
   const oldCwd = task.cwd;
   const cwd = handoverCwd(oldCwd, from, to);
+  // Its routines pause: a job or gate set up before (or while the offer waited) never runs as the new owner unseen.
+  // They resume them after a look (Bot settings › Routines, or the task's schedule).
+  const at = Date.now();
+  const jobs = task.workflow?.jobs;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
   updateTask(task.id, {
@@ -140,6 +148,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     freshRun: null,
     freshCards: null,
     accountPin: null,
+    ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
   });
   // Open cards of a scheduled run point at its session: an answer goes to the task's new session instead.
   for (const e of getEvents(task.id)) if (e.kind === 'ask' && e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });
@@ -147,7 +156,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   endTaskLogins(task.id);
   endTaskGrants(task.id);
   endTaskSms(task.id);
-  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}`;
+  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${jobs?.some((j) => !j.paused) ? '; its routines are paused until they resume them' : ''}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
   return cwd;
