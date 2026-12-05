@@ -363,6 +363,7 @@ test('no expiry in the item: number and code only, the form says so; a billing a
       <input autocomplete="billing address-line1" role="combobox" aria-autocomplete="list" placeholder="Address" id="addr">
       <input autocomplete="billing postal-code" placeholder="ZIP">
       <input type="password" placeholder="Password" id="pw">
+      <input type="password" autocomplete="off" placeholder="Verification code" id="otp">
       <button type="submit">Subscribe</button>
     </form>
     <script>
@@ -397,7 +398,7 @@ test('no expiry in the item: number and code only, the form says so; a billing a
       assert.equal(r.unfilled, undefined, 'the combobox kept the retyped address');
       assert.equal(r.submitted, false, 'no pay on an incomplete form');
       const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
-      const v = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `JSON.stringify({ c: document.getElementById('country').value, a: document.getElementById('addr').value, s: window.shortcuts, p: document.getElementById('pw').value })`, returnByValue: true }, sessionId);
+      const v = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `JSON.stringify({ c: document.getElementById('country').value, a: document.getElementById('addr').value, s: window.shortcuts, p: document.getElementById('pw').value + document.getElementById('otp').value })`, returnByValue: true }, sessionId);
       assert.deepEqual(JSON.parse(v.result.value), { c: 'DE', a: 'Example Street 1', s: 0, p: '' }, 'a password-type security code is filled, a login password is not');
       await new Promise((res) => setTimeout(res, 200));
       assert.equal(paid, 0);

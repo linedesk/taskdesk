@@ -114,7 +114,9 @@ export const CARD_FN = `function (req) {
     return null;
   };
   const found = {};
-  for (const e of fields) { const k = kindOf(e); if (k && (e.type !== 'password' || k === 'cvc') && !found[k]) found[k] = e; }
+  // A password input that reads like a sign-in or 2FA code is never the card's code.
+  const pwOk = (e, k) => e.type !== 'password' || (k === 'cvc' && !/otp|authenticator|\\b2fa\\b|verification.?code|passcode|\\bpin\\b/.test(text(e)));
+  for (const e of fields) { const k = kindOf(e); if (k && pwOk(e, k) && !found[k]) found[k] = e; }
   const v = req.values || {};
   const digits = (s) => String(s || '').replace(/\\D/g, '');
   const yy = String(v.expYear || '').slice(-2);
