@@ -144,3 +144,17 @@ test('Voxtral too slow: the backup that started with it answers', async () => {
     delete process.env.TASKDESK_VOICE_STT_WAIT_MS;
   }
 });
+
+test('a server with only an OpenRouter key dictates through it too', async () => {
+  const oa = process.env.TASKDESK_SECRET_OPENAI_KEY;
+  delete process.env.TASKDESK_SECRET_OPENAI_KEY;
+  process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
+  try {
+    const calls = fakeOpenAI({ [VOX]: words(40) });
+    assert.equal(await transcribe(wav(12), 'auto'), words(40));
+    assert.deepEqual(calls, [VOX]);
+  } finally {
+    process.env.TASKDESK_SECRET_OPENAI_KEY = oa;
+    delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
+  }
+});

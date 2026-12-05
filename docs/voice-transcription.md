@@ -7,8 +7,8 @@ How Taskdesk turns voice messages and dictation into text on a server, and the t
 | Use | First engine | Backup |
 | --- | --- | --- |
 | Voice message (sent at once, transcribed afterwards) | Mistral Voxtral Small Transcribe 3.0 through the person's own OpenRouter key (`OPENROUTER_API_KEY` provider key, or `TASKDESK_SECRET_OPENROUTER_KEY` for the whole server) | OpenAI `gpt-transcribe`, started at the same time; used when Voxtral fails, takes more than 20 s, or its text is far too short |
-| Live dictation (text into the reply box) | OpenAI `gpt-transcribe` (about 1 s) | `whisper-1` when the text is far too short |
-| Mac | whisper.cpp large-v3-turbo on the Mac itself; nothing leaves the machine | |
+| Live dictation (text into the reply box) | OpenAI `gpt-transcribe` (about 1 s); Voxtral when the server has no OpenAI key | `whisper-1` when the text is far too short |
+| Mac | whisper.cpp large-v3-turbo on the Mac itself; nothing leaves the machine (never OpenRouter; OpenAI only with `TASKDESK_SECRET_OPENAI_KEY`) | |
 
 Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. Settings: `TASKDESK_VOICE_STT_MODEL` (an OpenRouter speech model, or `off`), `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL`, `TASKDESK_VOICE_STT_WAIT_MS`.
 

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { caps } from './mode.ts';
-import { readKeyFor } from './providers.ts';
+import { listProviders, readKeyFor } from './providers.ts';
 
 const MODELS = path.join(os.homedir(), '.taskdesk', 'models');
 const MODEL = path.join(MODELS, 'ggml-large-v3-turbo-q5_0.bin');
@@ -68,26 +68,29 @@ const CLOUD_STT = process.env.TASKDESK_STT_MODEL || 'gpt-transcribe';
 const CLOUD_STT_RETRY = process.env.TASKDESK_STT_RETRY_MODEL || 'whisper-1';
 /** Voice messages on OpenRouter ("off": never). */
 const VOICE_STT = process.env.TASKDESK_VOICE_STT_MODEL || 'mistralai/voxtral-small-transcribe-3-0';
-/** The OpenRouter key for a person's voice messages: the server's own, else the person's OpenRouter provider key. */
+/** The OpenRouter key for a person's transcriptions on a server: the server's own, else the key the person stored for
+ *  the OpenRouter provider (⇧A). Never on a Mac: its audio stays on the Mac (whisper.cpp) unless an OpenAI key is set. */
 function openRouterKey(person: string | null | undefined): string | null {
-  if (VOICE_STT === 'off') return null;
+  if (VOICE_STT === 'off' || caps.keychain) return null;
   const own = process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim();
   if (own) return own;
   try {
-    return readKeyFor('OPENROUTER_API_KEY', person ?? null);
+    const name = listProviders().find((p) => p.kind === 'openrouter' && p.key)?.key;
+    return name ? readKeyFor(name, person ?? null) : null;
   } catch {
     return null;
   }
 }
+const SERVER_OPENROUTER = () => !caps.keychain && VOICE_STT !== 'off' && !!process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim();
 const CLOUD_LLM = process.env.TASKDESK_CLEANUP_MODEL || 'gpt-4.1-mini';
-const cloudFirst = () => (!!CLOUD_KEY() || !!process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim()) && !caps.keychain; // server mode (no Keychain): the CPU is slow
+const cloudFirst = () => (!!CLOUD_KEY() || SERVER_OPENROUTER()) && !caps.keychain; // server mode (no Keychain): the CPU is slow
 
 export function dictationStatus() {
   // Server mode: off unless TASKDESK_DICTATION=1 (no microphone and no fn key there) or a cloud key is set.
   const local = caps.dictation && !!BIN && fs.existsSync(MODEL);
-  const cloud = !!CLOUD_KEY() || !!process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim();
+  const cloud = !!CLOUD_KEY() || SERVER_OPENROUTER();
   return {
-    engine: cloudFirst() ? `OpenAI ${CLOUD_STT}` : 'whisper.cpp large-v3-turbo',
+    engine: !cloudFirst() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}`,
     installed: local || cloud,
     running: !!proc,
     cleanup: cleanupInstalled() || cloud,
@@ -149,12 +152,13 @@ export function looksCut(text: string, speech: number | null): boolean {
 /** `ms`: how long to wait for it. Voxtral sometimes takes 10-50 s; after 20 s the next engine is faster. */
 type Engine = { name: string; url: string; key: string; model: string; ms: number };
 
-/** The cloud engines for one transcription, best first. `voice`: a voice message (quality over speed). */
+/** The cloud engines for one transcription, best first. `voice`: a voice message (quality over speed); live dictation
+ *  takes OpenRouter only when there is no OpenAI key. */
 function engines(person: string | null | undefined, voice: boolean): Engine[] {
   const out: Engine[] = [];
-  const or = voice ? openRouterKey(person) : null;
-  if (or) out.push({ name: `OpenRouter ${VOICE_STT}`, url: 'https://openrouter.ai/api/v1/audio/transcriptions', key: or, model: VOICE_STT, ms: Number(process.env.TASKDESK_VOICE_STT_WAIT_MS) || 20_000 });
   const oa = CLOUD_KEY();
+  const or = voice || !oa ? openRouterKey(person) : null;
+  if (or) out.push({ name: `OpenRouter ${VOICE_STT}`, url: 'https://openrouter.ai/api/v1/audio/transcriptions', key: or, model: VOICE_STT, ms: Number(process.env.TASKDESK_VOICE_STT_WAIT_MS) || 20_000 });
   const openai = (model: string): Engine => ({ name: `OpenAI ${model}`, url: 'https://api.openai.com/v1/audio/transcriptions', key: oa, model, ms: 60_000 });
   if (oa) out.push(openai(CLOUD_STT));
   if (oa && CLOUD_STT_RETRY !== CLOUD_STT && CLOUD_STT_RETRY !== 'off') out.push(openai(CLOUD_STT_RETRY));
