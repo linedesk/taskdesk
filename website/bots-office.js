@@ -44,16 +44,20 @@
       '<rect x="62" y="86" width="30" height="3.5" rx="1.7" fill="#e3dfd8"/><rect x="62" y="94" width="22" height="3.5" rx="1.7" fill="#e3dfd8"/><rect x="62" y="102" width="26" height="3.5" rx="1.7" fill="#e3dfd8"/>' +
       '<rect x="6" y="112" width="108" height="6" rx="3" fill="#8b857e"/><circle cx="30" cy="66" r="8" fill="' + d + '"/><circle cx="90" cy="66" r="8" fill="' + d + '"/>';
   }
+  // A clean grid: five columns, two tool rows, Taskdesk and Notion in the middle row, every lane straight.
+  var C = [140, 340, 540, 740, 940], R1 = 220, R2 = 380, RM = 300;
   var N = {
-    whatsapp: { x: 210, y: 222, l: ['whatsapp', '#25D366', 'WhatsApp'] }, zendesk: { x: 380, y: 222, l: ['zendesk', null, 'Zendesk'] },
-    gmail: { x: 210, y: 422, l: ['gmail', '#EA4335', 'Gmail'] }, notion: { x: 380, y: 322, l: ['notion', null, 'Notion'] }, instagram: { x: 380, y: 422, l: ['instagram', '#FF0069', 'Instagram'] },
-    calendar: { x: 540, y: 222, l: ['googlecalendar', '#4285F4', 'Calendar'] }, hub: { x: 540, y: 322, l: ['taskdesk', null, 'Taskdesk'] }, quickbooks: { x: 540, y: 422, l: ['quickbooks', '#2CA01C', 'QuickBooks'] },
-    linear: { x: 700, y: 222, l: ['linear', '#5E6AD2', 'Linear'] }, hubspot: { x: 700, y: 422, l: ['hubspot', '#FF7A59', 'HubSpot'] },
-    github: { x: 860, y: 222, l: ['github', null, 'GitHub'] }, stripe: { x: 860, y: 422, l: ['stripe', '#635BFF', 'Stripe'] }
+    whatsapp: { x: C[0], y: R1, l: ['whatsapp', '#25D366', 'WhatsApp'] }, zendesk: { x: C[1], y: R1, l: ['zendesk', null, 'Zendesk'] }, calendar: { x: C[2], y: R1, l: ['googlecalendar', '#4285F4', 'Calendar'] },
+    linear: { x: C[3], y: R1, l: ['linear', '#5E6AD2', 'Linear'] }, github: { x: C[4], y: R1, l: ['github', null, 'GitHub'] },
+    notion: { x: C[1], y: RM, l: ['notion', null, 'Notion'] }, hub: { x: C[2], y: RM, l: ['taskdesk', null, 'Taskdesk'] },
+    gmail: { x: C[0], y: R2, l: ['gmail', '#EA4335', 'Gmail'] }, instagram: { x: C[1], y: R2, l: ['instagram', '#FF0069', 'Instagram'] }, quickbooks: { x: C[2], y: R2, l: ['quickbooks', '#2CA01C', 'QuickBooks'] },
+    hubspot: { x: C[3], y: R2, l: ['hubspot', '#FF7A59', 'HubSpot'] }, stripe: { x: C[4], y: R2, l: ['stripe', '#635BFF', 'Stripe'] }
   };
-  var D = { sup: { x: 200, y: 98 }, ex: { x: 540, y: 98 }, rel: { x: 860, y: 98 }, bk: { x: 200, y: 560 }, soc: { x: 380, y: 560 }, sal: { x: 700, y: 560 } };
+  var D = { sup: { x: C[0], y: 92 }, ex: { x: C[2], y: 92 }, rel: { x: C[4], y: 92 }, bk: { x: C[0], y: 528 }, soc: { x: C[1], y: 528 }, sal: { x: C[3], y: 528 } };
   Object.keys(D).forEach(function (k) { N['d:' + k] = { x: D[k].x, y: D[k].y, desk: k }; });
-  var E = [['whatsapp', 'zendesk'], ['whatsapp', 'gmail'], ['zendesk', 'notion'], ['notion', 'instagram'], ['gmail', 'instagram'], ['notion', 'hub'], ['zendesk', 'calendar'], ['calendar', 'hub'], ['hub', 'quickbooks'], ['instagram', 'quickbooks'], ['calendar', 'linear'], ['quickbooks', 'hubspot'], ['linear', 'hubspot'], ['linear', 'github'], ['github', 'stripe'], ['hubspot', 'stripe'],
+  var E = [['whatsapp', 'zendesk'], ['zendesk', 'calendar'], ['calendar', 'linear'], ['linear', 'github'],
+    ['gmail', 'instagram'], ['instagram', 'quickbooks'], ['quickbooks', 'hubspot'], ['hubspot', 'stripe'],
+    ['whatsapp', 'gmail'], ['zendesk', 'notion'], ['notion', 'instagram'], ['calendar', 'hub'], ['hub', 'quickbooks'], ['linear', 'hubspot'], ['github', 'stripe'],
     ['d:sup', 'whatsapp'], ['d:ex', 'calendar'], ['d:rel', 'github'], ['d:bk', 'gmail'], ['d:soc', 'instagram'], ['d:sal', 'hubspot']];
   var adj = {}; Object.keys(N).forEach(function (k) { adj[k] = []; });
   E.forEach(function (e) { adj[e[0]].push(e[1]); adj[e[1]].push(e[0]); });
@@ -68,16 +72,15 @@
     }
     var p = [b]; while (p[0] !== a) p.unshift(prev[p[0]]); return p;
   }
-  var h = '<svg class="' + NS + 'floor" width="1000" height="600" aria-hidden="true">';
+  var h = '<svg class="' + NS + 'floor" width="1080" height="600" aria-hidden="true">';
   E.forEach(function (e) { h += '<line class="' + NS + 'lane" x1="' + N[e[0]].x + '" y1="' + N[e[0]].y + '" x2="' + N[e[1]].x + '" y2="' + N[e[1]].y + '"/>'; });
-  E.forEach(function (e) { h += '<line class="' + NS + 'dash" x1="' + N[e[0]].x + '" y1="' + N[e[0]].y + '" x2="' + N[e[1]].x + '" y2="' + N[e[1]].y + '"/>'; });
   h += '</svg>';
   Object.keys(N).forEach(function (k) {
     var n = N[k];
     if (n.desk) { h += '<div class="' + NS + 'desk" style="left:' + n.x + 'px;top:' + (n.y - 30) + 'px"></div><div class="' + NS + 'dn" style="left:' + n.x + 'px;top:' + (n.y + 8) + 'px">' + BOTS[n.desk].n + '</div>'; }
     else {
       var hub = k === 'hub';
-      h += '<div class="' + NS + 'chip' + (hub ? ' ' + NS + 'hub' : '') + '" id="' + NS + 'c_' + k + '" title="' + n.l[2] + '" style="left:' + (n.x + 34) + 'px;top:' + (n.y + 14) + 'px">' + (hub ? '<img src="icon.png" alt="">' : LG(n.l[0], n.l[1])) + '<span class="' + NS + 'ring"></span></div>';
+      h += '<div class="' + NS + 'chip' + (hub ? ' ' + NS + 'hub' : '') + '" id="' + NS + 'c_' + k + '" title="' + n.l[2] + '" style="left:' + n.x + 'px;top:' + n.y + 'px">' + (hub ? '<img src="icon.png" alt="">' : LG(n.l[0], n.l[1])) + '<span class="' + NS + 'ring"></span></div>';
     }
   });
   S.innerHTML = h;
@@ -107,7 +110,7 @@
     [{ b: 'bk', f: 'stripe', t: 'quickbooks', p: 'Payment in', d: 'Booked' }],
     [{ b: 'sal', f: 'gmail', t: 'hubspot', p: 'New lead', d: 'In the CRM' }]];
   var stories = ST.map(function (steps, i) { return { steps: steps, i: 0, state: 'wait', at: 1 + i * 2.4 }; });
-  var occ = {}, now = 0, SPEED = 135, BS = .72;
+  var occ = {}, now = 0, SPEED = 115, BS = .72;
   var seed = 7; function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
   function enq(s) { var st = s.steps[s.i]; bots[st.b].q.push({ s: s, st: st }); }
   function say(bt, t, d) { bt.say = t; bt.sayUntil = now + d; }
@@ -124,7 +127,7 @@
     var tgt = N[bt.path[0]], dx = tgt.x - bt.x, dy = tgt.y - bt.y, L = Math.hypot(dx, dy), m = SPEED * dt;
     var ux = dx / (L || 1), uy = dy / (L || 1), nx = bt.x + ux * Math.min(L, m), ny = bt.y + uy * Math.min(L, m);
     if (blocked(bt, nx, ny)) { bt.tox = 0; bt.toy = 0; return false; }
-    bt.tox = -uy * 15; bt.toy = ux * 15;              // keep to the right in a corridor, so two Bots pass each other
+    bt.tox = -uy * 9; bt.toy = ux * 9;              // keep to the right in a corridor, so two Bots pass each other
     if (bt.path.length === 1 && bt.path[0].indexOf('d:') === 0 && bt.path[0] !== 'd:' + bt.id) { bt.tox = 46; bt.toy = 0; }  // arrive beside a colleague's desk
     if (L <= m) { bt.x = tgt.x; bt.y = tgt.y; bt.place = bt.path.shift(); return bt.path.length === 0; }
     bt.x = nx; bt.y = ny; if (Math.abs(dx) > 6) bt.flip = dx > 0 ? 1 : -1; bt.phase += m / 9; return false;
@@ -176,7 +179,8 @@
     r.pk.style.display = bt.carry && !seated ? 'block' : 'none'; r.pk.style.transform = 'translateY(' + bob + 'px)';
     var sy = (bt.st === 'sit' || bt.st === 'stand') ? bt.y + 8 : bt.y, fx = seated ? 1 : bt.flip;
     var visit = (bt.st === 'pick' || bt.st === 'drop') && bt.place.indexOf('d:') === 0 && bt.place !== 'd:' + bt.id; // at a colleague's desk: stand beside it
-    bt.ox = (bt.ox || 0) + ((moving ? bt.tox || 0 : (visit ? 46 : 0)) - (bt.ox || 0)) * .12; bt.oy = (bt.oy || 0) + ((moving ? bt.toy || 0 : 0) - (bt.oy || 0)) * .12;
+    var atTool = (bt.st === 'pick' || bt.st === 'drop') && bt.place.indexOf('d:') !== 0;
+    bt.ox = (bt.ox || 0) + ((moving ? bt.tox || 0 : (visit ? 46 : atTool ? -36 : 0)) - (bt.ox || 0)) * .12; bt.oy = (bt.oy || 0) + ((moving ? bt.toy || 0 : 0) - (bt.oy || 0)) * .12;
     bt.el.style.transform = 'translate(' + (bt.x + bt.ox - 34) + 'px,' + (sy + bt.oy - 66) + 'px) scale(' + fx * BS + ',' + BS + ')';
     bt.el.style.zIndex = Math.round(sy + bt.oy);
     var talking = now < (bt.sayUntil || 0);
@@ -195,7 +199,7 @@
   function start() { if (running || matchMedia('(prefers-reduced-motion: reduce)').matches) return; running = true; last = performance.now(); requestAnimationFrame(frame); }
   function stop() { running = false; }
   Object.keys(bots).forEach(function (k) { render(bots[k], 0); });
-  function fit() { var s = Math.min(1, wrap.clientWidth / 1000); S.style.transform = 'scale(' + s + ')'; wrap.style.height = Math.round(600 * s) + 'px'; }
+  function fit() { var s = Math.min(1, wrap.clientWidth / 1080); S.style.transform = 'scale(' + s + ')'; wrap.style.height = Math.round(600 * s) + 'px'; }
   fit(); addEventListener('resize', fit);
   if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { visible = e[0].isIntersecting; if (visible && !document.hidden) start(); else stop(); }).observe(wrap); else start();
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (visible) start(); });
