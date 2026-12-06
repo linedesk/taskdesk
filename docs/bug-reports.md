@@ -3,6 +3,16 @@
 People report bugs and ideas to the Taskdesk team from every client, in a few seconds, and Taskdesk offers it by itself
 when it hits an error. Same feature on the web, the desktop app (Mac, Windows, Linux), the iPhone and Android.
 
+**GitHub is the preferred way.** Taskdesk is open source and built by agents, so a report works best as an issue in
+`linedesk/taskdesk-oss` (`TASKDESK_REPORT_REPO`) and, when the cause is in reach, a pull request with the fix: the
+project then improves itself. "Take it to GitHub" (the report sheet's main button) and "Fix it on GitHub" (the first
+option of an offer card, `bug-github`) start a new task of the person (`startGithubReport` in `routes/tasks.ts`,
+prompt `githubReportPrompt` in `prompts.ts`) with the masked report (no screenshot) and the person's words. Its agent
+signs the person in to GitHub when needed (a command card), follows CONTRIBUTING.md ("Report with your agent"):
+searches for the same issue, shows the issue text on a card before it posts, opens it with the template, and when it
+can, makes the fix in a fork or a worktree with a test and opens a signed-off pull request (`Fixes #…`); it never merges.
+The setup checklist's GitHub step says so too. Sending privately to the team (below) stays for what should not be public.
+
 ## What a person sees
 
 - **Report a bug** everywhere: ⌘K "Report a bug" and the key ⇧Q on the web and the desktop app (also its Help menu, "Report a Bug…"),
@@ -15,7 +25,7 @@ when it hits an error. Same feature on the web, the desktop app (Mac, Windows, L
   the team's server answers".
 - **Offers** (a card in the task): when a turn ends in an error (not limits, sign-ins, an offline computer), or the
   orchestrator sees Taskdesk itself misbehave (its JSON field `bug`), the task gets the card "Report this error to the
-  Taskdesk team?" with Send report / See it first / Not now / Never ask. It is an `ask` card with
+  Taskdesk team?" with Fix it on GitHub / Send privately (only while sending is on) / See it first / Not now / Never ask. It is an `ask` card with
   `proposal: {kind: 'bug', report: <id>}`, so every client already shows it. Text typed in the reply box goes into the
   report as the person's note (option + note). "See it first" (`bug-look`) leaves the card open and answers
   `{open: 'report', report, task}`: the client opens its report sheet for that offered report (prefilled from
@@ -28,13 +38,14 @@ when it hits an error. Same feature on the web, the desktop app (Mac, Windows, L
 
 | Call | Body / answer |
 | --- | --- |
-| `GET /api/bug-reports` | `{sending, offers, reports: [{id, at, kind, source, status, text, summary, task}]}` |
+| `GET /api/bug-reports` | `{sending, offers, repo, github (the person's GitHub login or null), reports: [{id, at, kind, source, status ('github' when taken there), text, summary, task, githubTask}]}` |
 | `POST /api/bug-reports/preview` | input below → `{report, sending}` (screenshot as `[image, N KB]`) |
 | `POST /api/bug-reports` | input below + `contact?`, `offer?` → `{id, status, error}`; the person only, 10 an hour |
+| `POST /api/bug-reports/github` | input below + `offer?` → `{ok, task}`: the new task that takes it to GitHub; the person only |
 | `GET /api/bug-reports/<id>` | an offered report of the person: `{id, status, task, report}` |
 | `POST /api/bug-reports/offer` | `{task ('self' for an agent), summary}`: puts the offer card up |
 | `POST /api/settings/bug-offers` | `{on: boolean}` |
-| `POST /api/tasks/<id>/reply` | answers an offer card: `{askId, text: 'bug-send'|'bug-look'|'bug-no'|'bug-never', note?, client?}` |
+| `POST /api/tasks/<id>/reply` | answers an offer card: `{askId, text: 'bug-github'|'bug-send'|'bug-look'|'bug-no'|'bug-never', note?, client?}`; `bug-github` answers `{ok, newTaskId}` |
 
 Input: `{kind: 'bug'|'idea', text, task?, include?: {system, errors, steps, screenshot}, client?: {platform, version,
 device, screen, userAgent}, clientErrors?: string[], screenshot?: <data:image/png|jpeg;base64,…> or the path an

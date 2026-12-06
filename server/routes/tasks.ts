@@ -3,7 +3,8 @@ import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields } from '../todos.ts';
 import fs from 'node:fs';
-import { answerOffer, type ClientInfo } from '../bugreport.ts';
+import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
+import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
@@ -328,6 +329,15 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'bug') {
     // A bug report leaves the machine: only the task's owner sends it, never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || notOwner) return { status: 403, body: { error: 'Only the owner of this task sends its bug report.' } };
+    if (choice === 'bug-github') {
+      const s = getStored(p.report);
+      if (!s) return { status: 410, body: { error: 'This report is gone (older than 7 days).' } };
+      const g = await startGithubReport(ctx, { ...s.report, text: reportNote.trim().slice(0, 5000) || s.report.text }, task, s.id);
+      if ('error' in g) return { status: g.status, body: { error: g.error } };
+      patchEvent(task.id, card.id, { answered: true });
+      activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
+      return { status: 200, body: { ok: true, newTaskId: g.task } };
+    }
     const r = await answerOffer(task.id, p.report, choice, reportNote, client && typeof client === 'object' ? (client as ClientInfo) : undefined);
     if (r.close) {
       patchEvent(task.id, card.id, { answered: true });
@@ -1121,3 +1131,30 @@ export function register(router: Router) {
     return false;
   });
 }
+
+/**
+ * Takes a report to GitHub (docs/bug-reports.md, "On GitHub"): a new task of the person whose agent opens the issue
+ * in the Taskdesk repo by its contribution guide and, when it can, a pull request with the fix. The report is the
+ * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
+ */
+export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string): Promise<{ task: string } | { error: string; status: number }> {
+  const owner = from?.owner ?? ctx.person ?? undefined;
+  const me = owner ? getPerson(owner) : undefined;
+  const home = me ? personHome(me) : os.homedir();
+  const want = defaultProvider(owner ?? currentPerson()).provider;
+  const model = await modelFor(getProvider(want), undefined);
+  if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.`, status: 400 };
+  const { screenshot: _shot, ...rest } = previewOf(report) as Report;
+  const json = JSON.stringify(rest, null, 2);
+  const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: report.text ?? '', report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id });
+  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
+  const next = createTask({ prompt, cwd: projectsRoot(home), provider: want, model, title, ...(from ? { parentTaskId: from.id } : {}), ...origin(ctx, owner) });
+  void sendAs(ctx, next.id, prompt, 'continue');
+  if (from) activity(next.id, 'report', 'Started from', { ref: refOf(from.id) });
+  const stored = storedId ? getStored(storedId) : null;
+  saveStored(stored ? { ...stored, report: { ...stored.report, text: report.text }, status: 'github', githubTask: next.id } : { id: report.report_id, person: owner ?? null, task: from?.id, status: 'github', at: Date.now(), tries: 0, report, githubTask: next.id });
+  return { task: next.id };
+}
+
+/** The report of a manual "Take it to GitHub" from the report dialog. */
+export const githubReportOf = (input: BuildInput) => buildReport({ ...input, include: { ...input.include, screenshot: false }, screenshot: null });

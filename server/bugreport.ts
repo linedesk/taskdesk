@@ -27,6 +27,8 @@ import { getProvider } from './providers.ts';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://linedesk.ai/api/taskdesk-reports';
+/** Where an agent takes a report on GitHub (the preferred way): issues and pull requests of the open-source repo. */
+export const reportRepo = (env: Record<string, string | undefined> = process.env) => env.TASKDESK_REPORT_REPO?.trim() || 'linedesk/taskdesk-oss';
 export const TEXT_MAX = 5000;
 export const SCREENSHOT_MAX_BYTES = 1_500_000;
 const PER_HOUR = 10;
@@ -60,7 +62,7 @@ export type Report = {
   screenshot?: string;
 };
 
-export type Stored = { id: string; person: string | null; task?: string; status: 'offered' | 'pending' | 'sent' | 'kept' | 'refused' | 'declined'; at: number; tries: number; triedAt?: number; sentAt?: number; lastError?: string; report: Report };
+export type Stored = { id: string; person: string | null; task?: string; status: 'offered' | 'pending' | 'sent' | 'kept' | 'refused' | 'declined' | 'github'; at: number; githubTask?: string; tries: number; triedAt?: number; sentAt?: number; lastError?: string; report: Report };
 
 // ---------- masking ----------
 
@@ -397,7 +399,7 @@ export const reportsOf = (person: string | null) =>
   listStored()
     .filter((s) => (s.person ?? null) === (person ?? null) && s.status !== 'offered' && s.status !== 'declined')
     .slice(0, 30)
-    .map((s) => ({ id: s.id, at: s.at, kind: s.report.kind, source: s.report.source, status: s.status, text: s.report.text.slice(0, 140), summary: s.report.summary?.slice(0, 140) ?? null, task: s.task ?? null }));
+    .map((s) => ({ id: s.id, at: s.at, kind: s.report.kind, source: s.report.source, status: s.status, text: s.report.text.slice(0, 140), summary: s.report.summary?.slice(0, 140) ?? null, task: s.task ?? null, githubTask: s.githubTask ?? null }));
 
 // ---------- sending ----------
 
@@ -497,7 +499,6 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   const task = getTask(taskId);
   if (!task || task.incognito) return { ok: false, why: 'no task' };
   const person = task.owner ?? null;
-  if (!reportUrl()) return { ok: false, why: 'sending is off' };
   if (!getSettings(person).bugOffers) return { ok: false, why: 'the person turned bug report offers off' };
   if (source === 'error' && notABug(summary)) return { ok: false, why: 'not a bug of Taskdesk' };
   const events = getEvents(taskId);
@@ -511,10 +512,11 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   addEvent(taskId, {
     kind: 'ask',
     question: 'Report this error to the Taskdesk team?',
-    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nThe report holds the error with its stack trace, the versions and this task's technical steps (tool names, failed steps, no chat text). Keys, emails, names, addresses and hosts are masked. See it first to add a note or a screenshot.`,
+    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nOn GitHub (the preferred way) an agent opens a public issue in ${reportRepo()} by its contribution guide and, when it can, a pull request with the fix; it asks you to sign in to GitHub first if needed and shows you the text before it posts. Or send the report privately to the Taskdesk team. Either way it holds the error with its stack trace, the versions and this task's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
     options: [
-      { label: 'Send report', reply: 'bug-send' },
-      { label: 'See it first', reply: 'bug-look', description: 'Opens the report: what is sent, a screenshot and your note' },
+      { label: 'Fix it on GitHub', reply: 'bug-github', description: `A new task opens an issue in ${reportRepo()} and, when it can, a pull request with the fix (public, shown to you first)` },
+      ...(reportUrl() ? [{ label: 'Send privately', reply: 'bug-send', description: 'Only to the Taskdesk team, not public' }] : []),
+      { label: 'See it first', reply: 'bug-look', description: 'Opens the report: what goes along, a screenshot and your note' },
       { label: 'Not now', reply: 'bug-no' },
       { label: 'Never ask', reply: 'bug-never', description: 'No more offers; Report a bug still works (⌘K)' },
     ],
@@ -534,6 +536,7 @@ export async function answerOffer(taskId: string, reportId: string, choice: stri
     if (s && s.status === 'offered') saveStored({ ...s, status: 'declined' });
     return { status: 200, body: { ok: true }, close: true };
   }
+  if (choice === 'bug-github') return { status: 200, body: { open: 'github', report: reportId, task: taskId }, close: false };
   if (choice !== 'bug-send') return { status: 400, body: { error: 'Unknown choice.' }, close: false };
   if (!s) return { status: 410, body: { error: 'This report is gone (older than 7 days).' }, close: true };
   if (overLimit(s.person)) return { status: 429, body: { error: `At most ${PER_HOUR} reports an hour. Try again later.` }, close: false };

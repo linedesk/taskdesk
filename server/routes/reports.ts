@@ -3,6 +3,7 @@
 //   POST /api/bug-reports/preview      the report exactly as it would leave (masked; the screenshot as its size)
 //   POST /api/bug-reports              send it (the person's own click only, never an agent)
 //   GET  /api/bug-reports/<id>         an offered report (from an offer card's "See it first"), as a preview
+//   POST /api/bug-reports/github       take it to GitHub instead (the preferred way): a new task opens the issue and the fix
 //   POST /api/bug-reports/offer        put an offer card into a task ({task, summary}); agents may (the card asks the person)
 //   POST /api/settings/bug-offers      {on}: Taskdesk's offers on errors, each person's own
 import type { Router } from './router.ts';
@@ -10,9 +11,12 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { can } from '../authz.ts';
 import { getEvents, getTask, patchEvent } from '../store.ts';
-import { activity } from '../activity.ts';
+import { activity, refOf } from '../activity.ts';
 import { getSettings, saveSettings } from '../settings.ts';
-import { buildReport, getStored, offerReport, overLimit, previewOf, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
+import { githubReportOf, startGithubReport } from './tasks.ts';
+import { githubLogin } from '../github.ts';
+import { getPerson } from '../people.ts';
+import { buildReport, getStored, offerReport, overLimit, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
 
 const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 
@@ -48,7 +52,7 @@ export function register(router: Router) {
       return json(res, 200, { on: saveSettings({ bugOffers: body.on }).bugOffers });
     }
     if (parts[1] !== 'bug-reports') return false;
-    if (parts.length === 2 && method === 'GET') return json(res, 200, { sending: reportUrl() !== null, offers: getSettings().bugOffers, reports: reportsOf(ctx.person) });
+    if (parts.length === 2 && method === 'GET') return json(res, 200, { sending: reportUrl() !== null, offers: getSettings().bugOffers, reports: reportsOf(ctx.person), repo: reportRepo(), github: githubLogin(ctx.person ? getPerson(ctx.person) : undefined) });
     if (parts.length === 3 && parts[2] === 'offer' && method === 'POST') {
       const body = await readBody(req);
       const raw = String(body.task ?? '');
@@ -59,6 +63,26 @@ export function register(router: Router) {
       if (!summary) return json(res, 400, { error: 'summary: one sentence about what went wrong' });
       const r = offerReport(task.id, 'orchestrator', summary);
       return json(res, 200, r.ok ? { ok: true, text: 'Shown to the person on a card. Go on with your work; do not ask again.' } : { ok: false, text: `Not shown: ${r.why}.` });
+    }
+    if (parts.length === 3 && parts[2] === 'github' && method === 'POST') {
+      // The person's click only: an agent posts in public in their name.
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person takes a report to GitHub.' });
+      const body = await readBody(req, BODY);
+      const input = inputOf(ctx, body);
+      if ('error' in input) return json(res, input.status, { error: input.error });
+      const offer = typeof body.offer === 'string' ? getStored(body.offer) : null;
+      const mine = offer && (offer.person ?? null) === (ctx.person ?? null) ? offer : null;
+      if (!input.text?.trim() && !input.task && !mine) return json(res, 400, { error: 'Say in a few words what happened.' });
+      const report = mine ? { ...mine.report, text: (input.text ?? '').trim() || mine.report.text } : githubReportOf(input);
+      const g = await startGithubReport(ctx, report, input.task ?? (mine?.task ? getTask(mine.task) : null), mine?.id);
+      if ('error' in g) return json(res, g.status, { error: g.error });
+      const from = input.task?.id ?? mine?.task;
+      if (mine && from) {
+        const card = getEvents(from).find((e) => e.kind === 'ask' && e.proposal?.kind === 'bug' && e.proposal.report === mine.id && !e.answered);
+        if (card) patchEvent(from, card.id, { answered: true });
+      }
+      if (from) activity(from, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
+      return json(res, 200, { ok: true, task: g.task });
     }
     if (parts.length === 3 && parts[2] === 'preview' && method === 'POST') {
       const body = await readBody(req, BODY);

@@ -102,7 +102,12 @@ test('offerReport: a card once per error, not for limits, not when off; Send car
   const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && e.proposal?.kind === 'bug') as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>;
   assert.ok(card);
   assert.equal(br.offerReport(t.id, 'error', 'TypeError: cannot read properties of undefined').ok, false, 'a card is open');
+  assert.equal(card.options[0].reply, 'bug-github', 'GitHub is the first, preferred option');
+  assert.ok(card.options.some((o) => o.reply === 'bug-send'));
   const id = (card.proposal as { report: string }).report;
+  const gh = await br.answerOffer(t.id, id, 'bug-github', '');
+  assert.equal(gh.close, false, 'the route starts the task and closes the card');
+  assert.equal(gh.body.open, 'github');
   assert.equal(br.getStored(id)?.status, 'offered');
   const look = await br.answerOffer(t.id, id, 'bug-look', '');
   assert.equal(look.close, false);
@@ -123,4 +128,19 @@ test('offerReport: a card once per error, not for limits, not when off; Send car
   const t3 = store.createTask({ prompt: 'z', cwd: dir, model: 'opus' });
   assert.equal(br.offerReport(t3.id, 'error', 'Another crash').ok, false);
   saveSettings({ bugOffers: true }, null);
+});
+
+test('githubReportPrompt: the repo, the guide, the masked report, a card before posting', async () => {
+  const { githubReportPrompt } = await import('./prompts.ts');
+  const p = githubReportPrompt({ n: 'Alice', repo: 'linedesk/taskdesk-oss', kind: 'bug', note: 'It broke\nafter Archive', report: '{"x":1}', fromTask: 'abc123' });
+  assert.match(p, /linedesk\/taskdesk-oss/);
+  assert.match(p, /CONTRIBUTING\.md/);
+  assert.match(p, /> It broke\n> after Archive/);
+  assert.match(p, /gh auth login/);
+  assert.match(p, /before you post/);
+  assert.match(p, /git commit -s/);
+  assert.match(p, /Do not merge/);
+  assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
+  assert.equal(br.reportRepo({}), 'linedesk/taskdesk-oss');
+  assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
 });
