@@ -75,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.FilterQuality
@@ -503,9 +504,11 @@ private fun TabStrip(tabs: List<dev.taskdesk.mobile.LiveTab>, active: String?, b
                 }
             }
         }
-        IconButton(onClick = { browser.send(mapOf("t" to "newtab")) }, Modifier.size(30.dp).background(p.bg, CircleShape)) {
-            Icon(Icons.Filled.Add, "New tab", Modifier.size(16.dp))
-        }
+        // A plain circle the height of a tab (IconButton would grow to 48 dp and stick out of the strip).
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(p.bg).clickable(onClickLabel = "New tab") { browser.send(mapOf("t" to "newtab")) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Add, "New tab", Modifier.size(16.dp)) }
     }
 }
 
