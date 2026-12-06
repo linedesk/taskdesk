@@ -56,4 +56,12 @@ class UsageRulesTest {
         assertFalse("a vendor no row uses is not named", notes.contains("one.google.com"))
         assertFalse(notes.contains("a month in total"))
     }
+
+    @Test fun theDemoHasAUsagePage() {
+        Demo.reset()
+        val d = json.decodeFromString(UsageSummary.serializer(), Demo.handle("/api/usage?days=7", "GET", null))
+        assertEquals(7, d.daily.size)
+        assertEquals(1, d.fees.size)
+        assertEquals("actually paid", UsageRules.paidNote(d))
+    }
 }
