@@ -66,7 +66,8 @@ import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
-import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, hirePrompt, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
+import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
+import { hirePrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -86,13 +87,15 @@ const desktopFront = () => {
   return w.taskdeskApp?.bringToFront ?? w.taskdeskFront;
 };
 const macUpdater = () => (window as Window & { taskdeskApp?: { updateNow?: () => Promise<boolean | string> } }).taskdeskApp?.updateNow;
-import { withNote } from "./dock.ts";
+import { sideQuestion, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
+type ChromeAtStartApp = { chromeAtStart?: () => Promise<boolean>; setChromeAtStart?: (on: boolean) => Promise<boolean> };
+const chromeAtStartApp = () => (window as Window & { taskdeskApp?: ChromeAtStartApp }).taskdeskApp;
 const tileWindows = () => {
   window.open("taskdesk://tile");
 };
@@ -430,6 +433,15 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
+  const [chromeAtStart, setChromeAtStart] = useState(true);
+  useEffect(() => {
+    void chromeAtStartApp()?.chromeAtStart?.().then(setChromeAtStart).catch(() => {});
+  }, []);
+  const toggleChromeAtStart = useCallback(() => {
+    const next = !chromeAtStart;
+    setChromeAtStart(next);
+    void chromeAtStartApp()?.setChromeAtStart?.(next).catch(() => setChromeAtStart(!next));
+  }, [chromeAtStart]);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -1826,8 +1838,10 @@ export function App() {
       }
       // The message and the answered card show now; the service gets them in the background.
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
+      // A side question keeps its card open (server runner.ts markAnswered): it does not show as answered meanwhile.
+      const keep = card?.kind === "ask" && sideQuestion(card, text);
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
+        sendNow(task.id, text, mode, keep ? undefined : askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, "Sent", false);
@@ -3095,6 +3109,7 @@ export function App() {
           <>
             <SetTitle title="Behavior" />
             <SetGroup>
+              {inElectron && chromeAtStartApp()?.setChromeAtStart && <SetSwitch label="Chrome on the right at start" tip="On: Taskdesk opens on the left and Chrome on the right at start; off: Taskdesk takes the whole screen" on={chromeAtStart} onChange={toggleChromeAtStart} />}
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
@@ -3265,6 +3280,7 @@ export function App() {
   // The to-dos (web/Todos.tsx): the sidebar's row and the page share these.
   const todoProps = {
     tasks: tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t))),
+    all: tasks,
     onOpen: (t: Task) => {
       const full = tasks.find((x) => x.id === t.id);
       if (!full) return flash("That task is gone.");

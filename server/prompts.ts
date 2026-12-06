@@ -152,3 +152,18 @@ Do it like this:
 5. Draft the issue with the matching template's fields (bug: what happened, steps, the error with its stack trace, versions; idea: the problem and the proposal). Show the title and text on one ask_user card (options: post it, change it, do not post) before you post; ${o.n} may also have you post right away.
 6. ${o.kind === 'idea' ? 'Small and clear (CONTRIBUTING.md: bigger changes get an issue first): build it' : 'Find the cause in the code. When you can fix it'}: use a checkout of ${o.repo} (an existing one under ~/Source whose \`origin\` is ${o.repo}: a new git worktree there, never its working tree; else \`gh repo fork ${o.repo} --clone\` into ~/Source when you cannot push to it), a branch, the change with a test, \`pnpm install\`, \`pnpm typecheck\`, \`pnpm test\`, commits signed off (\`git commit -s\`), push, and a pull request that says \`Fixes #<issue>\`, what changes for the person and how you checked it (CONTRIBUTING.md, "Pull requests"). Do not merge it. Not fixable from here (needs a decision of the team, or the cause is unclear): leave it at the issue with what you found.
 7. report_done with the links to the issue and the pull request.`;
+
+/** The first message of a task that does a to-do from the person's list (`POST /api/tasks` with `todo`): what it is,
+ *  where it came from and how to tick it when done. `tick`: the api call that ticks it. */
+export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; due?: string }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
+  const lines = [`${n} handed you this to-do from their to-do list: do it yourself, as far as an agent can.`, '', `To-do: ${todo.text}`];
+  if (todo.notes) lines.push(`Notes: ${todo.notes}`);
+  if (todo.due) lines.push(`Due: ${todo.due}`);
+  if (note) lines.push('', `${n} adds: ${note}`);
+  if (from) lines.push('', `It came from the Taskdesk task "${from.title}" (id ${from.id}). For its context, read that task's chat with the taskdesk \`api\` tool: GET /api/tasks/${from.id}/events.`);
+  lines.push(
+    '',
+    `When it is done, tick it on ${n}'s list with the taskdesk \`api\` tool: POST ${tick.path} with ${tick.body}, then report_done. A step only ${n} can do (a decision, a sign-in, a payment, a message to other people) goes on an ask_user card. If an agent cannot do it at all, say why on a card and leave the to-do open.`,
+  );
+  return lines.join('\n');
+}

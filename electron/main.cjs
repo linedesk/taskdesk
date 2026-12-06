@@ -25,8 +25,19 @@ const WIN = process.platform === 'win32';
 // The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
 // shortcuts and quit, before anything else (updater.cjs).
 if (WIN && updater.handleSquirrelEvent(app)) return;
-// Notifications and the taskbar group: the id Squirrel gives the installed app (com.squirrel.<name>.<exe>).
-if (WIN) app.setAppUserModelId('com.squirrel.taskdesk.Taskdesk');
+// Notifications and the taskbar button: the installed app claims the id of its Squirrel shortcuts
+// (com.squirrel.<name>.<exe>), the zip an id of its own; each window also names its icon and start command
+// (updater.windowsIdentity), so the taskbar never shows Windows' generic icon.
+const WIN_ID = WIN ? updater.windowsIdentity() : null;
+if (WIN_ID) app.setAppUserModelId(WIN_ID.appId);
+function taskbarDetails(w) {
+  if (!WIN_ID) return;
+  try {
+    w.setAppDetails(WIN_ID.details);
+  } catch (err) {
+    console.log('[taskbar]', err?.message || err);
+  }
+}
 
 app.setName('Taskdesk');
 const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
@@ -410,6 +421,17 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   return true;
 });
 
+// Behavior setting "Chrome on the right at start" (was in the Window menu).
+ipcMain.handle('chrome-at-start:get', () => readPrefs().chromeAtStart !== false);
+ipcMain.handle('chrome-at-start:set', (e, on) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  setPref('chromeAtStart', !!on);
+  // Turned off: Taskdesk takes the whole screen now; turned on: back to Taskdesk left, Chrome right.
+  if (on) void tile();
+  else win?.setBounds(halves().full);
+  return !!on;
+});
+
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 
 ipcMain.handle('dictation:toggle', (e) => {
@@ -554,6 +576,7 @@ function setServer(url) {
 
 function createWindow() {
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
+  taskbarDetails(win);
   win.once('ready-to-show', () => {
     win.setBounds(startBounds());
     win.show();
@@ -696,6 +719,7 @@ function openPrivate() {
   }
   const b = halves().left;
   privateWin = new BrowserWindow({ ...mainWindowOptions({ ...b, x: b.x + 40, y: b.y + 40 }, path.join(__dirname, 'activate-preload.cjs')), title: 'Taskdesk · Private' });
+  taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://tile') { void tile(); return { action: 'deny' }; }
@@ -881,17 +905,6 @@ function menu() {
       submenu: [
         { label: 'Taskdesk Left, Chrome Right', accelerator: platform.accel('Alt+Cmd+L'), click: () => tile() },
         ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
-        {
-          label: 'Open Chrome on the Right at Start',
-          type: 'checkbox',
-          checked: readPrefs().chromeAtStart !== false,
-          click: (mi) => {
-            setPref('chromeAtStart', mi.checked);
-            // Turned off: Taskdesk takes the whole screen now; turned on: back to Taskdesk left, Chrome right.
-            if (mi.checked) void tile();
-            else win?.setBounds(halves().full);
-          },
-        },
         { type: 'separator' },
         { role: 'minimize' },
         { role: 'close' },

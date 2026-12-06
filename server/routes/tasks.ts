@@ -1,7 +1,8 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
-import { cardTodoFields } from '../todos.ts';
+import { cardTodoFields, getTodo, updateTodo } from '../todos.ts';
+import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -121,7 +122,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 }
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
-  if (method === 'GET') return action === 'events' || action === 'info' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
       return 'command';
@@ -302,6 +303,24 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
 
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 
+/** A Bot's folder exists from the start (docs/bots.md): its agent writes bot.md there in its first turn. Made here only
+ *  when the task runs on this machine (as the owner in multiplayer: it is in their home); on another place the agent
+ *  makes it itself (the wake-up note says so). Never fails the save. */
+function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
+  if (task.place && task.place !== 'mac') return;
+  const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
+  try {
+    if (owner) {
+      const home = personHome(owner);
+      const abs = expandHome(dir, home);
+      if (!insideHome(owner, abs)) return;
+      runAs(owner, 'pty', ['-c', 'mkdir -p -- "$1"', 'taskdesk-bot-dir', abs], { cwd: home }).stdin?.end();
+    } else fs.mkdirSync(expandHome(dir), { recursive: true });
+  } catch (e) {
+    console.error(`[bot] folder ${dir}: ${(e as Error).message}`);
+  }
+}
+
 /** The person's click on a merge or split card. Merge and Split change tasks, so they need the owner's rights. */
 /** A Bot's agent asks for a higher budget: one card for the person (Approve / Keep); the budget changes only on Approve. */
 function proposeBudget(task: Task, bot: { name: string; face: string; budget: number }, usd: number, why: string): string {
@@ -450,6 +469,39 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   return { status: 200, body: { ok: true, newTaskId: next.id } };
 }
 
+type TodoSource = { todo: { text: string; notes?: string; due?: string }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
+
+/** The to-do a new task does (`todo` on `POST /api/tasks`): an own one (`{ id }`) or one of a done card
+ *  (`{ task, index }`, the task's newest done card). `link` marks it with the task that does it. */
+function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
+  const t = (raw ?? {}) as Record<string, unknown>;
+  if (typeof t.id === 'string') {
+    const own = getTodo(ctx.person, t.id);
+    if (!own) return { error: 'No such to-do.' };
+    if (own.done) return { error: 'This to-do is already done.' };
+    const from = own.taskId ? getTask(own.taskId) : undefined;
+    return {
+      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined },
+      tick: { path: `/api/todos/${own.id}`, body: '{"done": true}' },
+      from: from && can(ctx, from, 'read') ? from : undefined,
+      link: (taskId) => void updateTodo(ctx.person, own.id, { agentTask: taskId }),
+    };
+  }
+  const from = typeof t.task === 'string' ? getTask(t.task) : undefined;
+  const index = Number(t.index);
+  if (!from || !can(ctx, from, 'todo')) return { error: 'No such to-do.' };
+  const done = [...getEvents(from.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
+  const td = done?.todos?.[index];
+  if (!done || !td) return { error: 'No such to-do.' };
+  if (td.done) return { error: 'This to-do is already done.' };
+  return {
+    todo: { text: td.text, due: td.due },
+    tick: { path: `/api/tasks/${from.id}/todo`, body: `{"index": ${index}, "done": true}` },
+    from,
+    link: (taskId) => patchEvent(from.id, done.id, { todos: done.todos!.map((x, i) => (i === index ? { ...x, agentTask: taskId } : x)) }),
+  };
+}
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -459,9 +511,18 @@ export function register(router: Router) {
       if (method === 'GET') return json(res, 200, ctx.actor.kind === 'agent' ? listTasks() : tasksFor(ctx.person));
       if (method === 'POST') {
         const body = await readBody(req);
-        const prompt = String(body.prompt ?? '').trim();
         const me = ctxPerson(ctx);
         if (ctx.person !== null && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+        // A to-do handed to an agent (the to-do list's "Let an agent do it"): the prompt says what and how to tick it,
+        // the person's text (body.prompt) is a note; the folder is the one of the task it came from, else Auto.
+        const fromTodo = body.todo ? todoSource(ctx, body.todo) : null;
+        if (fromTodo && 'error' in fromTodo) return json(res, 400, { error: fromTodo.error });
+        if (fromTodo) {
+          if (body.incognito === true || body.voice !== undefined) return json(res, 400, { error: 'A to-do goes to a normal task.' });
+          body.prompt = todoTaskPrompt(userName(), fromTodo.todo, fromTodo.tick, fromTodo.from, String(body.prompt ?? '').trim() || undefined);
+          if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) ? fromTodo.from.cwd : AUTO_FOLDER;
+        }
+        const prompt = String(body.prompt ?? '').trim();
         // cwd "auto": Taskdesk picks the folder after the task exists (it starts in the home folder until then).
         const autoFolder = String(body.cwd ?? '').trim() === AUTO_FOLDER;
         const cwd = autoFolder ? (me ? personHome(me) : os.homedir()) : expandHome(String(body.cwd ?? '').trim(), me ? personHome(me) : undefined);
@@ -519,6 +580,10 @@ export function register(router: Router) {
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: 'WhatsApp' } as const) : {};
         const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...channel, ...origin(ctx) });
+        if (fromTodo) {
+          fromTodo.link(task.id);
+          if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
+        }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
         const told = voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve();
@@ -565,6 +630,8 @@ export function register(router: Router) {
       if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
       if (method === 'GET' && action === 'info') return json(res, 200, await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd));
       if (method === 'GET' && action === 'linear') return json(res, 200, await linearIssues(issueKeys(getEvents(task.id))));
+      // A Bot's settings with its folder (`dir`), for its agent (`api` GET /api/tasks/self/bot); null when it is no Bot.
+      if (method === 'GET' && action === 'bot') return json(res, 200, { bot: task.bot ?? null });
       if (method === 'POST') {
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
@@ -895,6 +962,7 @@ export function register(router: Router) {
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
           }
+          if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
           if (offered && !offered.taken && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
