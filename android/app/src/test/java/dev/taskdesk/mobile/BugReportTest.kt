@@ -127,4 +127,57 @@ class BugReportTest {
         assertEquals("It froze", page.reports.single().text)
         assertEquals("kept", page.reports.single().status)
     }
+
+    @Test fun gitHubNeverGetsTheScreenshot() {
+        val g = BugReports.githubBody(BugReports.Form(text = "It froze"), client, listOf("e1"), "t1", "r1")
+        assertFalse("screenshot" in g)
+        assertEquals(false, (g["include"] as Map<*, *>)["screenshot"])
+        assertEquals(true, (g["include"] as Map<*, *>)["steps"])
+        assertEquals("t1", g["task"])
+        assertEquals("r1", g["offer"])
+        assertEquals(listOf("e1"), g["clientErrors"])
+    }
+
+    @Test fun gitHubWords() {
+        val signedIn = BugReports.githubNote("example/repo", "td-alice")
+        assertTrue(signedIn.startsWith("Preferred: an agent opens a public issue in example/repo by its contribution guide"))
+        assertFalse(signedIn.contains("sign in"))
+        assertTrue(BugReports.githubNote(null, null).contains("in ${BugReports.REPO} "))
+        assertTrue(BugReports.githubNote("example/repo", null).endsWith("It asks you to sign in to GitHub first."))
+        assertEquals("Signed in as td-alice", BugReports.githubLine("td-alice"))
+        assertEquals("Not signed in (the agent asks when needed)", BugReports.githubLine(null))
+        assertEquals("Taken to GitHub", BugReports.statusLabel("github"))
+    }
+
+    @Test fun theNewTaskOfGitHub() {
+        assertEquals("t9", BugReports.newTaskOf("""{"ok":true,"newTaskId":"t9"}"""))
+        assertEquals("t8", BugReports.newTaskOf("""{"ok":true,"task":"t8"}"""))
+        assertNull(BugReports.newTaskOf("""{"ok":true}"""))
+        assertNull(BugReports.newTaskOf("nope"))
+    }
+
+    @Test fun pageAndRowsReadTheGitHubFields() {
+        val page = json.decodeFromString(BugReportsPage.serializer(), """{"sending":true,"offers":true,"repo":"example/repo","github":"td-alice",
+            "reports":[{"id":"r1","at":1,"status":"github","githubTask":"t5"}]}""")
+        assertEquals("example/repo", page.repo)
+        assertEquals("td-alice", page.github)
+        assertEquals("t5", page.reports.single().githubTask)
+        val old = json.decodeFromString(BugReportsPage.serializer(), """{"sending":true,"offers":true,"reports":[]}""")
+        assertNull(old.repo)
+        assertNull(old.github)
+    }
+
+    @Test fun theDemoTakesReportsToGitHub() {
+        val r = Demo.handle("/api/bug-reports/github", "POST", """{"kind":"bug","text":"It froze"}""")
+        val t = BugReports.newTaskOf(r)!!
+        val page = json.decodeFromString(BugReportsPage.serializer(), Demo.handle("/api/bug-reports", "GET", null))
+        assertEquals(BugReports.REPO, page.repo)
+        assertNull(page.github)
+        assertEquals("github", page.reports.first().status)
+        assertEquals(t, page.reports.first().githubTask)
+        assertTrue(Demo.handle("/api/tasks", "GET", null).contains("\"$t\""))
+        // An offer card's "Fix it on GitHub" starts one too.
+        val n = BugReports.newTaskOf(Demo.handle("/api/tasks/t1/reply", "POST", """{"text":"bug-github","askId":"a3"}"""))
+        assertTrue(n != null && n != t)
+    }
 }

@@ -112,6 +112,9 @@ class Api(private val pairing: Pairing) {
         json.parseToJsonElement(sendRaw("/api/bug-reports/preview", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject["report"] ?: JsonObject(emptyMap())
     suspend fun sendBugReport(body: Map<String, Any?>): BugSent =
         json.decodeFromString(BugSent.serializer(), sendRaw("/api/bug-reports", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** "Take it to GitHub": a new task opens the issue (and the fix); the answer's new task id. */
+    suspend fun bugToGithub(body: Map<String, Any?>): String? =
+        dev.taskdesk.mobile.BugReports.newTaskOf(sendRaw("/api/bug-reports/github", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
     suspend fun offeredReport(id: String): OfferedReport = json.decodeFromString(OfferedReport.serializer(), send("/api/bug-reports/" + java.net.URLEncoder.encode(id, "UTF-8")))
     suspend fun setBugOffers(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/bug-offers", "POST", mapOf("on" to on))).on
 
