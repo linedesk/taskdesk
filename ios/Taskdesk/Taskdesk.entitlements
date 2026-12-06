@@ -4,5 +4,10 @@
 <dict>
 	<key>aps-environment</key>
 	<string>development</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(TASKDESK_BUNDLE_ID)</string>
+		<string>$(AppIdentifierPrefix)$(TASKDESK_BUNDLE_ID).push</string>
+	</array>
 </dict>
 </plist>
