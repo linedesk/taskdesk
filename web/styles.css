@@ -1766,6 +1766,11 @@ input.switch:disabled { opacity: 0.5; }
   .phone .md, .phone .msg-user { font-size: var(--fs-base); }
   .phone .md { line-height: 24px; }
   .btn kbd { display: none; }
+  /* Usage: key figures and rows wrap instead of running out of the pane. */
+  .usum { flex-wrap: wrap; }
+  .usum > div { flex: 1 1 120px; min-width: 0; }
+  .ubar-row { flex-wrap: wrap; gap: 2px 12px; }
+  .ubar-row .ubar-val { flex: 1 1 auto; text-align: right; }
 }
 
 /* Setup checklist marks and steps (web/SetupChecklist.tsx) */
