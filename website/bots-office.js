@@ -5,7 +5,7 @@
   if (!S) return;
   var wrap = document.getElementById('office');
   var NS = 'of-';
-  function LG(n, c) { return '<svg style="color:' + (c || 'inherit') + '" role="img" aria-hidden="true"><use href="logos.svg#' + n + '"/></svg>'; }
+  function LG(n, c) { return '<svg style="fill:currentColor;color:' + (c || 'inherit') + '" role="img" aria-hidden="true"><use href="logos.svg#' + n + '"/></svg>'; }
   var BOTS = {
     bk: { n: 'Bookkeeper', c: '#5E9B6E', d: '#3F6E4E', a: '$', h: 'glasses' },
     sup: { n: 'Support', c: '#5B84B8', d: '#3C5F8C', a: 'chat', h: 'headset' },
