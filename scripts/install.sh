@@ -297,9 +297,8 @@ fi
 
 # 3. Taskdesk's command line (kit/): it updates with this checkout. `taskdesk` on the PATH points here (also when
 # Taskdesk moved to its own copy); a Mac with saved choices gets its setup again (launchd jobs, hooks, connectors).
-for n in taskdesk; do
-  if [ ! -e "$HOME/.local/bin/$n" ] || ours "$HOME/.local/bin/$n" kit/bin/taskdesk; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$HOME/.local/bin/$n"; fi
-done
+TD_LINK="$HOME/.local/bin/taskdesk"
+if [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$TD_LINK"; fi
 node "$ROOT/kit/bin/taskdesk" _migrate >"$HOME/.taskdesk/kit-migrate.log" 2>&1 || warn "Kit: moving the old settings failed, see ~/.taskdesk/kit-migrate.log"
 if [ -f "$HOME/.config/taskdesk/config.json" ]; then
   if TASKDESK_KIT_UPDATE=1 node "$ROOT/kit/bin/taskdesk" setup >"$HOME/.taskdesk/kit-setup.log" 2>&1; then ok "Kit: setup done (log ~/.taskdesk/kit-setup.log)"
