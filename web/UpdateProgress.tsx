@@ -17,6 +17,12 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [v.tone]);
+  // A finished update hides itself 2 s later; a failure stays until closed.
+  useEffect(() => {
+    if (v.tone !== "done") return;
+    const t = setTimeout(onClose, 2000);
+    return () => clearTimeout(t);
+  }, [v.tone]);
   return (
     <div className={`update-panel ${v.tone}`} role="status" aria-live="polite">
       <div className="up-head">
