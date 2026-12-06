@@ -144,7 +144,7 @@ export function Onboarding({
             <p className="tour-eyebrow">Welcome</p>
             <h1>Hi{first ? ` ${first}` : ''}. Let’s get you set up.</h1>
             <p className="tour-lede">
-              Taskdesk is your desk for Claude agents. You hand over a task, an agent works on it in the background, and you only hear back when it is done or truly needs you. Think of it as an inbox where
+              Taskdesk is your desk for AI agents: Claude Code, OpenAI Codex, Google Antigravity or any model through OpenRouter or on your own computer. You hand over a task, an agent works on it in the background, and you only hear back when it is done or truly needs you. Think of it as an inbox where
               the emails do the work.
             </p>
             <label className="tour-field">
