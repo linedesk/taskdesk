@@ -408,7 +408,12 @@ export const api = {
   siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account, tier: 'free', manager, fields }),
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** The GitHub sign-in (device code) in a terminal, as the person. */
-  githubLogin: () => call<{ terminalId: string }>('POST', '/api/github/login', {}),
+  githubLogin: () => {
+    // The terminal may run on a server without a browser: open the code page in the person's own browser right here,
+    // in the click (so no popup blocker), and the code itself is in the terminal.
+    if (typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
+    return call<{ terminalId: string }>('POST', '/api/github/login', {});
+  },
   siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
   /** Shows an open login request in the Mac's Touch ID dialog again. */
   siteLoginsAskMac: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/ask-mac', { id }),
@@ -469,7 +474,7 @@ export const api = {
   macBrowserShare: (on: boolean) => call<MacBrowserStatus>('POST', '/api/macbrowser/share', { on }),
   /** Who I am; multiplayer: the people of this server too. */
   me: () => call<import('./team.ts').Me>('GET', '/api/me'),
-  // Multiplayer: my own connectors and keys (my claude-kit on the server).
+  // Multiplayer: my own connectors and keys (my taskdesk on the server).
   kitConnectors: () => call<{ connectors: KitConnector[] }>('GET', '/api/connectors/list'),
   kitSearch: (q: string) => call<{ results: KitSearchHit[] }>('GET', `/api/connectors/search?q=${encodeURIComponent(q)}`),
   kitAdd: (input: string, name?: string) => call<{ ok: boolean; output: string; connectors: KitConnector[] }>('POST', '/api/connectors/add', { input, ...(name ? { name } : {}) }),
@@ -601,7 +606,7 @@ export type AccountInfo = {
   chrome: { email: string; profile: string; extension: boolean } | null;
   /** Connectors (MCP servers) Claude Code has for every folder. */
   connections: string[];
-  /** claude-kit is set up: only then can the app switch accounts. */
+  /** taskdesk is set up: only then can the app switch accounts. */
   kit: boolean;
 };
 
