@@ -678,7 +678,8 @@ struct TaskDetailView: View {
     }
 
     /// A bug report offer card (server bugreport.ts offerReport): "See it first" opens the sheet for that report and
-    /// leaves the card open; the others answer it (Send report sends `client` along).
+    /// leaves the card open; the others answer it (Send privately sends `client` along; Fix it on GitHub starts a new
+    /// task, which then opens).
     private func pickBug(_ p: ChatEvent, _ i: Int, _ o: Option) {
         let choice = o.reply ?? o.label
         let st = store, id = taskId
@@ -703,6 +704,13 @@ struct TaskDetailView: View {
         Task {
             do {
                 let data = try await api.send("/api/tasks/\(id)/reply", method: "POST", body: body, timeout: 40)
+                if choice == "bug-github" {
+                    let r = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                    await st.refresh()
+                    if let t = r["newTaskId"] as? String { Push.shared.openTask = t }
+                    await load()
+                    return
+                }
                 if choice == "bug-send" {
                     let r = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
                     let status = (r["report"] as? [String: Any])?["status"] as? String
