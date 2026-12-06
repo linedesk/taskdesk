@@ -26,7 +26,7 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { liveComputerPlatform, macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
@@ -1065,7 +1065,9 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     // a moment (a session that starts right after a restart, before the Mac is back): its tool list comes from the
     // cache, and a call then says the Mac is not connected.
     const who = owner?.id ?? null;
-    if ((macCanSpawn(who) || !!macStatus(who).paired) && macAuto(who).on) {
+    // Cua Driver is a Mac program: not for a Windows PC or a Linux desktop.
+    const cuaHere = (liveComputerPlatform(who) ?? 'mac') === 'mac';
+    if (cuaHere && (macCanSpawn(who) || !!macStatus(who).paired) && macAuto(who).on) {
       servers.cua_mac = proxyServer(owner ? `cua_mac@${owner.id}` : 'cua_mac', { type: 'mac', person: who, command: 'cua-driver', args: ['mcp'] } as unknown as McpServerConfig, os.homedir());
     }
   }

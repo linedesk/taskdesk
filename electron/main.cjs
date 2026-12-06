@@ -3,7 +3,7 @@
 // Window menu: then Taskdesk opens on the whole screen). On Windows and Linux there is no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, dialog, Menu, Notification, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,6 +18,7 @@ const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
+const computerAgent = require('./computeragent.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
@@ -553,7 +554,7 @@ function watchNetwork() {
   let wasOnline = net.isOnline();
   setInterval(() => {
     const online = net.isOnline();
-    if (online && !wasOnline) retryNow();
+    if (online && !wasOnline) (retryNow(), computer?.retryNow());
     wasOnline = online;
   }, 2000);
 }
@@ -797,6 +798,51 @@ const item = (label, id, accelerator, local = false) => {
   return local ? { label: `${label} (${key})`, click: () => cmd(id) } : { label, accelerator: key, click: () => cmd(id) };
 };
 
+// "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
+// channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
+let computer = null;
+function computerLabel() {
+  const s = computer?.status().state;
+  const word = s === 'connected' ? 'connected' : s === 'waiting-for-ok' ? 'waiting for your OK in Settings › Your computer' : s === 'connecting' ? 'connecting…' : 'offline';
+  return `This computer: ${word}`;
+}
+/** The local OK (no Touch ID here): a dialog naming the task and the exact command; unanswered = not allowed. */
+async function confirmOnComputer({ task, command, kind, timeoutMs }) {
+  const { message, detail } = computerAgent.confirmText({ task, command, kind });
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), timeoutMs);
+  const parent = win && !win.isDestroyed() ? win : null;
+  try {
+    if (parent) {
+      if (parent.isMinimized()) parent.restore();
+      parent.flashFrame(true);
+    }
+    if (Notification.isSupported()) new Notification({ title: 'Taskdesk asks', body: message }).show();
+    const opts = { type: 'question', title: 'Run on this computer?', message, detail, buttons: ['Allow for this task', 'Don’t allow'], defaultId: 1, cancelId: 1, noLink: true, signal: ac.signal };
+    const r = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+    return r.response === 0 && !ac.signal.aborted;
+  } catch (err) {
+    console.log('[computer]', err?.message || err);
+    return false;
+  } finally {
+    clearTimeout(t);
+    if (parent && !parent.isDestroyed()) parent.flashFrame(false);
+  }
+}
+function startComputer() {
+  if (!computerAgent.shouldRun({ url: URL })) return;
+  computer = computerAgent.createAgent({
+    server: URL,
+    version: app.getVersion(),
+    confirm: confirmOnComputer,
+    // The app's own files (its server address, its window state) are not for agents.
+    refused: [app.getPath('userData')],
+    log: (...a) => console.log('[computer]', ...a),
+    onStatus: (s) => (console.log(`[computer] ${s.state}${s.error ? `: ${s.error}` : ''}`), menu()),
+  });
+  computer.start();
+}
+
 // The Windows app's update item: what Update Now does right now.
 let upd = null;
 function updateLabel() {
@@ -825,6 +871,7 @@ function menu() {
         ...appItems,
         { type: 'separator' },
         { label: 'Change Server…', click: () => changeServer() },
+        ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: 'Ask Again for Every Task', click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
         { type: 'separator' },
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
         { type: 'separator' },
@@ -995,6 +1042,11 @@ app.whenReady().then(() => {
   setupArtifactSession();
   menu();
   createWindow();
+  try {
+    startComputer();
+  } catch (err) {
+    console.log('[computer]', err?.stack || err);
+  }
   dict = dictation.setup({
     serviceUrl: URL,
     getMainWindow: () => win,
@@ -1022,7 +1074,7 @@ app.whenReady().then(() => {
   }
   if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);
 });
-app.on('before-quit', () => dict?.quit());
+app.on('before-quit', () => (dict?.quit(), computer?.stop()));
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {
   if (details.type === 'GPU') setTimeout(() => win?.webContents.invalidate(), 500);
@@ -1032,6 +1084,7 @@ app.whenReady().then(() =>
     setTimeout(() => {
       win?.webContents.invalidate();
       retryNow(); // back from sleep while waiting: try at once, not after the backoff
+      computer?.retryNow();
     }, 1000),
   ),
 );

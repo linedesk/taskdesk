@@ -13,6 +13,7 @@
 // runs at once (file writes and shell syntax too). Every run is logged (mac-log.jsonl: task, command, who approved, exit code, time; never
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -44,7 +45,8 @@ const OUTPUT_MAX = 20_000;
 /** The person's key in mac.json and the connection map: their id, or "" in single-user mode. */
 const keyOf = (person: string | null) => person ?? '';
 
-export type MacNode = { id: string; name: string };
+/** A computer on the channel. `platform`: what `tailscale whois` says it is (missing: a Mac, as every one before). */
+export type MacNode = { id: string; name: string; platform?: 'mac' | 'windows' | 'linux' };
 export type PairedMac = MacNode & { pairedAt: number };
 export type PendingMac = MacNode & { at: number };
 type Saved = {
@@ -213,6 +215,38 @@ export function setWhois(fn: Whois | null) {
   whois = fn ?? tailscaleWhois;
 }
 
+/** The computer kind of a Tailscale node's OS ("macOS", "windows", "linux"), or null (a phone, a TV, …). */
+export function computerOs(name: string): 'mac' | 'windows' | 'linux' | null {
+  const v = name.trim().toLowerCase();
+  return v === 'macos' ? 'mac' : v === 'windows' ? 'windows' : v === 'linux' ? 'linux' : null;
+}
+
+/** This machine's own Tailscale node id (`tailscale status`), cached. */
+let selfNode: Promise<string | null> | null = null;
+const tailscaleSelf = () =>
+  (selfNode ??= new Promise((resolve) => {
+    execFile(process.env.TASKDESK_TAILSCALE_BIN || 'tailscale', ['status', '--json', '--peers=false'], { timeout: 5_000 }, (err, out) => {
+      if (err) return resolve((selfNode = null));
+      try {
+        resolve((JSON.parse(out) as { Self?: { ID?: string } }).Self?.ID ?? null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }));
+let selfId: () => Promise<string | null> = tailscaleSelf;
+/** Tests: this server's own node id. */
+export function setSelfNode(fn: (() => Promise<string | null>) | null) {
+  selfId = fn ?? tailscaleSelf;
+}
+/** The connection comes from this machine: one of its own addresses, or its own Tailscale node. */
+async function isSelf(ip: string, nodeId: string): Promise<boolean> {
+  const own = Object.values(os.networkInterfaces()).flat().map((a) => a?.address);
+  if (own.includes(ip)) return true;
+  const self = await selfId();
+  return !!self && self === nodeId;
+}
+
 /** The client address `tailscale serve` put into X-Forwarded-For (the last entry: serve appends the real one). */
 export function forwardedFor(req: http.IncomingMessage): string | null {
   const v = req.headers['x-forwarded-for'];
@@ -235,12 +269,17 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
   if (!ip) return 'No client address.';
   const w = await whois(ip);
   if (!w) return 'Unknown device.';
-  if (w.os !== 'macOS') return 'Only a Mac can connect here.';
+  // A Mac (its own Taskdesk service), or a Windows PC or Linux desktop (the desktop app, electron/computeragent.cjs).
+  const kind = computerOs(w.os);
+  if (!kind) return 'Only a computer (Mac, Windows, Linux) can connect here.';
+  // Never this server itself, nor another server: agents here have the same Tailscale login as the server's owner,
+  // and servers are tagged nodes (a person's computer never is).
+  if (kind !== 'mac' && (w.login === 'tagged-devices' || (await isSelf(ip, w.node.id)))) return 'This server cannot be its own computer.';
   if (isMultiplayer()) {
     const p = personByLogin(w.login);
     if (!p || p.id !== ctx.person) return 'This computer belongs to another login.';
   }
-  return w.node;
+  return kind === 'mac' ? w.node : { ...w.node, platform: kind };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1015,6 +1054,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     const base = cmd.action
       ? { t: 'action', id, name: cmd.action.name, args: cmd.action.args ?? {} }
       : { t: 'run', id, command: cmd.command, ...(cmd.cwd ? { cwd: cmd.cwd } : {}) };
+    const context = jobContext(person, taskId);
     // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
     let grant: string | null = null;
@@ -1028,7 +1068,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     }
     // A retry gets a new job id: the Mac keeps each id's first result (a resend of the same id gets that answer).
     const send = (grant: string | null, id = base.id) => new Promise<MacResult>((resolve) => {
-      const msg = { ...base, id, ...(grant ? { grant } : {}) };
+      const msg = { ...base, ...context, id, ...(grant ? { grant } : {}) };
       // The Mac stops the command at timeoutMs; a little longer here for the result to arrive (and for a Mac that was
       // away a moment). Past that, the job ends here.
       const timer = setTimeout(() => {
@@ -1225,7 +1265,8 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >=
 function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   const out: Partial<MacInfo> = {};
   if (Array.isArray(m.caps)) out.caps = m.caps.filter((c): c is string => typeof c === 'string').slice(0, 20);
-  if (typeof m.home === 'string' && m.home.startsWith('/') && m.home.length < 300) out.home = m.home;
+  // A Mac or Linux home (/…), or a Windows one (C:\\Users\\…).
+  if (typeof m.home === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.home) && m.home.length < 300) out.home = m.home;
   const g = m.guard as { on?: unknown; paired?: unknown; phone?: unknown; mac?: unknown; grants?: unknown } | undefined;
   if (g && typeof g === 'object' && typeof g.mac === 'string' && /^[a-f0-9]{16,64}$/.test(g.mac)) {
     out.guard = { on: g.on === true, paired: g.paired === true, mac: g.mac };
@@ -1237,7 +1278,19 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
 }
 
 /** Can the person's Mac (a specific one, or any paired Mac) run processes for a task (connected)? */
-export const macCanSpawn = (person: string | null, macId?: string | null) => !!connFor(person, macId, false)?.ready;
+/** What the connected default computer is ('mac', 'windows', 'linux'), null while none is connected. */
+export const liveComputerPlatform = (person: string | null, macId?: string | null) => {
+  const c = connFor(person, macId, false);
+  return c?.ready ? (c.node.platform ?? 'mac') : null;
+};
+export const macCanSpawn = (person: string | null, macId?: string | null) => canSpawn(connFor(person, macId, false));
+/** Ready, and it runs processes for the server (a Mac, a Linux desktop; a Windows PC runs commands only). */
+const canSpawn = (c: Conn | undefined): boolean => !!c?.ready && c.info.caps.includes('spawn');
+/** What a computer that asks on its own screen (the desktop app on Windows, Linux) needs to know: the task, and
+ *  whether the person lets their agents run without asking (then it does not ask). The Mac ignores both. */
+function jobContext(person: string | null, taskId: string) {
+  return { task: { id: taskId, title: (getTask(taskId)?.title ?? '').slice(0, 200) }, ...(macAutoRuns(person) ? { auto: true } : {}) };
+}
 
 /** stdin goes out in pieces well below the channel's 4 MB message limit. */
 const CHUNK = 512 * 1024;
@@ -1324,9 +1377,9 @@ export type MacSpawn = {
 export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   const conn = o.mac ? connFor(person, o.mac, false) : connFor(person, null, false);
   const id = randomUUID();
-  if (!conn?.ready) {
+  if (!conn || !canSpawn(conn)) {
     const p = new MacProc(id, null);
-    const why = 'The computer is not connected.';
+    const why = conn?.ready ? 'This computer runs commands only (run_on_mac), not task sessions or tools.' : 'The computer is not connected.';
     // After the caller's listeners are on (like a child process that fails to start).
     setImmediate(() => p.finish(null, null, why));
     return p;
@@ -1336,7 +1389,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   conn.procs.set(id, p);
   const started = Date.now();
   p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
-  const msg = { t: 'spawn', id, argv: o.argv, ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {} };
+  const msg = { t: 'spawn', id, argv: o.argv, ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
   const scope = macGuardOf(person, macId)?.on ? scopeOf(msg) : null;

@@ -38,6 +38,8 @@ const devices: Record<string, { node: { id: string; name: string }; os: string; 
   '100.64.0.203': { node: { id: 'nBob', name: 'bobs-mac' }, os: 'macOS', login: 'bob@example.com' },
 };
 mc.setWhois(async (ip) => devices[ip] ?? null);
+// This server's own node: it never pairs as anyone's computer (a Linux node like a Linux desktop).
+mc.setSelfNode(async () => 'nBox');
 let from = '100.64.0.201';
 let login = 'ann@example.com';
 const { markSocketConn } = await import('./routes/router.ts');
