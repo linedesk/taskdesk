@@ -41,7 +41,7 @@
             <a class="btn btn-primary" href="#install">Get started</a>
             <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss">Read the code</a>
           </div>
-          <p class="fine">Open source, MIT · Your computer or your own server · Used daily by its makers</p>
+          <p class="fine">Open source, MIT · Runs on your own server · Used daily by its makers</p>
         </div>
 
         <div class="run" aria-label="A task running end to end" data-run>
@@ -155,18 +155,18 @@
   <section class="band" id="install">
     <div class="wrap">
       <h2>Get started.</h2>
-      <p class="sec-lede">Two ways in. Both end in the same app, with a welcome tour that connects your model account.</p>
+      <p class="sec-lede">Both end in the same app, with a welcome tour that connects your model account. For the full experience, use a server.</p>
       <div class="ways">
         <div class="way">
-          <h3>Your own server</h3>
+          <h3>Your own server <span class="rec">Recommended</span></h3>
           <p>One line on a fresh Ubuntu 24.04 machine. Reached only over your Tailscale network; agents keep working while your laptop sleeps.</p>
           <div class="copy-box"><code id="oneline">curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash</code><button class="copy-btn" type="button" data-copy="#oneline">Copy</button></div>
           <p class="fine"><a href="deploy.html">Step by step for DigitalOcean, Hetzner, Vultr, AWS</a></p>
         </div>
         <div class="way">
           <h3>Your computer</h3>
-          <p>Paste this into Claude Code or Codex. The agent installs Taskdesk and stops only for your sign-ins, keys and taps.</p>
-          <div class="copy-box"><code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step. Recommend the full setup. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code><button class="copy-btn" type="button" data-copy="#prompt2">Copy</button></div>
+          <p>Not recommended: far more knobs to turn, agents stop when it sleeps, and passwords, payments and protected mail need a server. Still want to try it? Paste this into Claude Code or Codex.</p>
+          <div class="copy-box"><code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step. Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code><button class="copy-btn" type="button" data-copy="#prompt2">Copy</button></div>
           <p class="fine"><a href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md">Manual setup</a></p>
         </div>
       </div>
