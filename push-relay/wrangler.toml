@@ -13,7 +13,7 @@ routes = [
 [[d1_databases]]
 binding = "DB"
 database_name = "taskdesk-push-relay"
-database_id = "REPLACE_AFTER_CREATE"
+database_id = "2a67a027-3221-443d-b40e-a9feae3561fe"
 migrations_dir = "migrations"
 
 [triggers]

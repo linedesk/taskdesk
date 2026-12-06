@@ -22,7 +22,7 @@ final class Push: NSObject, ObservableObject {
     /// A tap on a to-do reminder: open the To-dos list.
     @Published var openTodos = false
     @Published private(set) var permission: UNAuthorizationStatus = .notDetermined
-    /// nil until the server answered; false: Taskdesk has no Apple push key (TASKDESK_APNS_*).
+    /// nil until the server answered; false: neither an Apple push key (TASKDESK_APNS_*) nor the push relay reaches this phone.
     @Published private(set) var serverReady: Bool?
     @Published private(set) var problem: String?
     /// This build was signed without the push entitlement (a free Apple team, or `TASKDESK_PUSH=off` in
