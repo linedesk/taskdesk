@@ -52,6 +52,8 @@ test('Chrome\'s own refusal on the computer says the passkey is not there (1Pass
   // A password manager's own refusal (its override answered) and other errors keep their text.
   const pm = JSON.stringify({ diag: { native: false }, error: { name: 'NotAllowedError', message: 'cancelled' } });
   assert.deepEqual(parseAnswer(pm, 'login.tailscale.com'), { error: { name: 'NotAllowedError', message: 'cancelled' } });
+  // The check in the computer's script must keep its escapes: /[native code]/ would match any function.
+  assert.ok(macScript('get', { challenge: { $b: 'AA' } }).includes('/\\[native code\\]/.test('));
   const abort = JSON.stringify({ diag: { native: true }, error: { name: 'AbortError', message: 'aborted' } });
   assert.deepEqual(parseAnswer(abort, 'login.tailscale.com'), { error: { name: 'AbortError', message: 'aborted' } });
 });

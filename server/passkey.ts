@@ -131,7 +131,7 @@ export function macScript(op: 'get' | 'create', publicKey: unknown): string {
   ${CODEC}
   // Who answers the call in this tab: Chrome itself (its own dialog: iCloud Keychain, Google Password Manager, a
   // phone) or a password manager's override (1Password replaces navigator.credentials in the page). For the log.
-  const diag = { origin: location.origin, native: (() => { try { return /\[native code\]/.test(Function.prototype.toString.call(navigator.credentials[${JSON.stringify(op)}])); } catch { return null; } })() };
+  const diag = { origin: location.origin, native: (() => { try { return /\\[native code\\]/.test(Function.prototype.toString.call(navigator.credentials[${JSON.stringify(op)}])); } catch { return null; } })() };
   try {
     const c = await navigator.credentials[${JSON.stringify(op)}]({ publicKey: dec(${JSON.stringify(publicKey)}) });
     if (!c) return { diag, error: { name: 'NotAllowedError', message: 'No passkey was chosen.' } };
