@@ -324,7 +324,11 @@ ipcMain.handle('approval:open', async (e, raw) => {
   warnSecureDns(url);
   // Chrome's own program, not `open -na`: a second launch hands the window to the running Chrome; `open -na` while
   // Chrome ran gave a "Something went wrong" window instead of the page on some Macs.
-  if (!spawnDetached(MAC_CHROME, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) {
+  const chromeBin = macChromeBin();
+  if (!chromeBin) {
+    // Chrome is not where we look for it: `open` finds it anywhere (it opens in the person's Chrome as before).
+    execFile('open', approval.openArgs(url, bounds, area), (err) => err && shell.openExternal(url));
+  } else if (!spawnDetached(chromeBin, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) {
     await shell.openExternal(url);
     return true;
   }
@@ -342,7 +346,11 @@ ipcMain.handle('approval:close', async (e, raw) => {
   if (!script) return false;
   return (await osa(script)) !== null;
 });
-const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// Chrome's own program (a second launch hands the window to the running Chrome), in /Applications or ~/Applications.
+function macChromeBin() {
+  const rel = 'Google Chrome.app/Contents/MacOS/Google Chrome';
+  return ['/Applications', path.join(os.homedir(), 'Applications')].map((d) => path.join(d, rel)).find((p) => fs.existsSync(p)) || null;
+}
 // Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
 // public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
 let secureDnsWarned = false;
@@ -897,7 +905,11 @@ function keepServiceLoaded() {
   const domain = `gui/${process.getuid()}`;
   execFile('launchctl', ['print', `${domain}/${SERVICE_LABEL}`], (missing, out) => {
     if (missing) {
-      execFile('launchctl', ['bootstrap', domain, SERVICE_PLIST], (err) => console.log('[service]', err ? `could not load: ${err.message}` : 'loaded again'));
+      execFile('launchctl', ['bootstrap', domain, SERVICE_PLIST], (err) => {
+        console.log('[service]', err ? `could not load: ${err.message}` : 'loaded again');
+        // Loaded is not started on every Mac (launchd.cjs): start it now, not a minute later.
+        if (!err) execFile('launchctl', ['kickstart', `${domain}/${SERVICE_LABEL}`], () => {});
+      });
       return;
     }
     if (launchd.serviceNeedsStart(launchd.parsePrint(out))) {
