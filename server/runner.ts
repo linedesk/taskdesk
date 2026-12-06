@@ -133,8 +133,9 @@ async function limitFallback(task: Task, flatOnly = false): Promise<Provider | n
   const ready = (p: Provider) => {
     if (away && elsewhereProblem(p, place.name, '')) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
-    // Codex bills an API key from the service's env too (codexClient passes OPENAI_API_KEY through).
-    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person) || (p.kind === 'codex' && !!process.env.OPENAI_API_KEY))) return false;
+    // Single-user Codex bills an API key from the service's env too (codexClient passes OPENAI_API_KEY through); on a
+    // shared server it never does (only the owner's own key or their ChatGPT plan).
+    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person) || (p.kind === 'codex' && !isMultiplayer() && !!process.env.OPENAI_API_KEY))) return false;
     // A local model server without a model set would only fail: never picked by itself.
     if ((p.kind === 'ollama' || p.kind === 'lmstudio') && !p.models[0]) return false;
     if (p.kind === 'claude') return claudeReadyFor(person);
@@ -1299,7 +1300,8 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   if (!owner && !key && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
   if (owner) {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
-    Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd });
+    // TASKDESK_MCP_TOKEN: the task's token for its connectors (env_http_headers), a secret of the unit, never argv.
+    Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
   }
   return new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
@@ -1319,14 +1321,22 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   run.inbox.close();
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint.
   const names = await engineServers(task, run);
-  const headers = { 'x-taskdesk': '1', ...(isMultiplayer() ? { [MCP_TOKEN_HEADER]: mcpTokenFor(task.id) } : {}) };
-  const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
+  // The SDK hands its config to the CLI as `--config` arguments, which every local user can read (ps, the unit's
+  // ExecStart). So nothing private goes there on a shared server: the task's token reaches Codex as an env variable
+  // (env_http_headers; codexas.ts passes it to the unit as a secret on stdin), and the instructions go into the first
+  // message of the thread (a resumed thread has them in its history).
+  const shared = isMultiplayer();
+  const auth = shared ? { env_http_headers: { [MCP_TOKEN_HEADER]: 'TASKDESK_MCP_TOKEN' } } : {};
+  const headers = { 'x-taskdesk': '1' };
+  const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
+  const instructions = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE;
+  if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const codex = codexClient(task, provider, {
-    developer_instructions: agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE,
+    ...(shared ? {} : { developer_instructions: instructions }),
     mcp_servers: {
       ...connectors,
-      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
+      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
   });
   const opts: ThreadOptions = {
@@ -1338,10 +1348,24 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     networkAccessEnabled: true,
     webSearchMode: 'live',
   };
-  const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
-  const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
   const toolEvents = new Map<string, string>();
-  for await (const e of events) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+  for (let attempt = 0; ; attempt++) {
+    const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
+    let seen = false;
+    try {
+      const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
+      for await (const e of events) {
+        seen = true;
+        handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+      }
+      return;
+    } catch (e) {
+      // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
+      // stop it and start once more, as for Antigravity.
+      if (seen || attempt > 0 || !(shared && UNIT_BUSY.test((e as Error).message))) throw e;
+      await stopRunAs(run.unit).catch(() => {});
+    }
+  }
 }
 
 /** The end of a Codex or Antigravity turn: its connectors go, and sensitive sites lose their sign-ins as after a Claude

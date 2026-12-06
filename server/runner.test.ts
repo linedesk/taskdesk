@@ -184,8 +184,15 @@ test('a shared server: OpenRouter and Codex run as the owner with their own key 
     const cxArgs = fs.readFileSync(path.join(log, `${cxUnit}.args`), 'utf8').split('\n');
     assert.deepEqual(cxArgs.slice(0, 3), ['td-sam', 'codex', cxUnit]);
     assert.ok(cxArgs.slice(cxArgs.indexOf('--')).includes('exec'), 'codex exec after --');
-    assert.equal(fs.readFileSync(path.join(log, `${cxUnit}.secrets`), 'utf8'), 'CODEX_API_KEY=oa-sam-secret\n', 'only sam\'s own key, on stdin');
+    assert.match(fs.readFileSync(path.join(log, `${cxUnit}.secrets`), 'utf8'), /^CODEX_API_KEY=oa-sam-secret$/m, 'only sam\'s own key, on stdin');
     assert.ok(!cxArgs.join(' ').includes('oa-sam-secret'), 'the key is never in argv');
+    // Nothing private in argv (every local user can read it): the connector token travels as a secret, the
+    // instructions in the first message on stdin.
+    const { mcpTokenFor } = await import('./authz.ts');
+    assert.ok(!cxArgs.join(' ').includes(mcpTokenFor(cx.id)), 'the task token is never in argv');
+    assert.match(fs.readFileSync(path.join(log, `${cxUnit}.secrets`), 'utf8'), /^TASKDESK_MCP_TOKEN=/m);
+    assert.ok(!cxArgs.some((a) => a.startsWith('developer_instructions')), 'no instructions in argv');
+    assert.ok(cxArgs.some((a) => /env_http_headers/.test(a)), 'the token header comes from the env');
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;

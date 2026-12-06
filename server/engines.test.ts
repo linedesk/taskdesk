@@ -115,6 +115,7 @@ test('the Codex SDK runs a turn as the owner through codexas.ts and the wrapper'
     TASKDESK_CODEX_USER: 'td-alice',
     TASKDESK_CODEX_UNIT: 'td-task-abc',
     TASKDESK_CODEX_CWD: '/home/td-alice/project',
+    TASKDESK_MCP_TOKEN: 'mcp-task-token',
   };
   const codex = new Codex({ codexPathOverride: path.join(here, 'codexas.ts'), apiKey: 'sk-owner', env });
   const thread = codex.startThread({ workingDirectory: '/home/td-alice/project', skipGitRepoCheck: true, model: 'gpt-test' });
@@ -123,12 +124,12 @@ test('the Codex SDK runs a turn as the owner through codexas.ts and the wrapper'
   assert.equal(thread.id, 'thread-1');
   assert.deepEqual(fs.readFileSync(path.join(log, 'who'), 'utf8').trim().split('\n'), ['td-alice', 'codex', 'td-task-abc', '/home/td-alice/project']);
   // The key went in as a secret line on stdin, never in argv; the prompt follows it untouched.
-  assert.equal(fs.readFileSync(path.join(log, 'secrets'), 'utf8'), 'CODEX_API_KEY=sk-owner\n');
+  assert.equal(fs.readFileSync(path.join(log, 'secrets'), 'utf8'), 'CODEX_API_KEY=sk-owner\nTASKDESK_MCP_TOKEN=mcp-task-token\n');
   assert.equal(fs.readFileSync(path.join(log, 'prompt'), 'utf8'), 'Hello from the task');
   const argv = fs.readFileSync(path.join(log, 'argv'), 'utf8');
   assert.match(argv, /^exec$/m);
   assert.match(argv, /^gpt-test$/m);
-  assert.ok(!argv.includes('sk-owner'));
+  assert.ok(!argv.includes('sk-owner') && !argv.includes('mcp-task-token'));
 });
 
 test('codexas.ts refuses without a person to run as', async () => {

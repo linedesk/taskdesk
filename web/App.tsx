@@ -926,10 +926,11 @@ export function App() {
     (t: Task) => mutate(t.id, patches.stop(), () => api.action(t.id, "stop")).catch((e) => flash((e as Error).message)),
     [mutate, flash],
   );
-  // ⇧K: the task's context window, 400k (default) or the model's 1M; applies from the next turn.
+  // ⇧K: the task's context window, 400k (default) or the model's 1M; applies from the next turn. Claude's own models only
+  // (the 1M window is theirs), not a property of the engine.
   const toggleContext = useCallback(
     (t: Task) => {
-      if (t.incognito || !providerCan(t.provider, "compact") || denied(t, "model")) return Promise.resolve();
+      if (t.incognito || (t.provider ?? "claude") !== "claude" || denied(t, "model")) return Promise.resolve();
       const full = !t.contextWindow;
       return api
         .setContext(t.id, full ? "full" : "default")
