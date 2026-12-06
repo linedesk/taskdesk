@@ -84,7 +84,8 @@ fun TaskListScreen(
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
-            androidx.compose.material3.FloatingActionButton(onClick = onNew) { Icon(Icons.Filled.Add, "New task") }
+            androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New task", fontWeight = FontWeight.SemiBold) })
         },
         topBar = {
             TopAppBar(
