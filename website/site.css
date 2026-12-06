@@ -39,7 +39,7 @@ code, pre, kbd { font-family: var(--mono); }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
 
 /* Alpha notice under the top bar */
-.notice { margin: 0; padding: 9px 20px; text-align: center; font-size: var(--fs-small); color: var(--ink); background: var(--info-soft); border-bottom: 1px solid var(--line); }
+.notice { margin: 0; padding: 9px 20px; text-align: center; text-wrap: balance; font-size: var(--fs-small); color: var(--ink); background: var(--info-soft); border-bottom: 1px solid var(--line); }
 .notice a { text-underline-offset: 3px; }
 
 /* Top bar */
