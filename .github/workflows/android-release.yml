@@ -37,10 +37,11 @@ jobs:
     defaults:
       run:
         working-directory: android
-    env:
-      # Grows with every run; 1 was the first bundle uploaded by hand.
-      VERSION_CODE: ${{ 100 + github.run_number }}
     steps:
+      - name: Version code
+        # Grows with every run; 1 was the first bundle uploaded by hand. (Expressions cannot add, so the shell does.)
+        working-directory: .
+        run: echo "VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
