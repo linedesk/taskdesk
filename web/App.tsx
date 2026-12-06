@@ -90,6 +90,8 @@ import { DOCK_KEY } from "./Dock.tsx";
 const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
+type ChromeAtStartApp = { chromeAtStart?: () => Promise<boolean>; setChromeAtStart?: (on: boolean) => Promise<boolean> };
+const chromeAtStartApp = () => (window as Window & { taskdeskApp?: ChromeAtStartApp }).taskdeskApp;
 const tileWindows = () => {
   window.open("taskdesk://tile");
 };
