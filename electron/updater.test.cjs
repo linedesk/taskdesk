@@ -157,7 +157,7 @@ test('swapAppImage: checked by SHA-256, swapped in one rename, the old file kept
   await swapAppImage({ fetch: sized, url: 'u', want, digest: want, appImage: app, onProgress: (p) => seen.push(p) });
   assert.equal(fs.readFileSync(app, 'utf8'), 'new version');
   assert.deepEqual(seen, [{ received: fresh.length, total: fresh.length }]); // Update Now's progress bar
-  assert.equal(fs.statSync(app).mode & 0o777, 0o755);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(app).mode & 0o777, 0o755); // Windows has no exec bits
 });
 
 test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it', async () => {
