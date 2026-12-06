@@ -44,7 +44,7 @@ model provider (Claude recommended), and about 30 minutes.
 ## 1. Where should the agents run? (ask once)
 
 - **A server + this Mac** (recommended, the full experience): agents run on a Linux server around the clock; the Mac
-  app, the web UI and the iPhone app connect to it over Tailscale; server agents can still run things on the Mac after
+  app, the web UI and the iPhone app connect to it over Tailscale; server agents can still run things on the person's computer after
   the person's OK. The setup runs through in one go, and passwords and payments from 1Password, protected mail and SMS
   codes need the server.
 - **This Mac** (not recommended): agents run on the Mac and stop when it sleeps (Taskdesk keeps it awake while they
@@ -141,7 +141,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | Item | What it gives | How |
 | --- | --- | --- |
 | **Model account** | The account the agents think with. | ⇧A: a Claude account (several to switch at a usage limit), or OpenRouter, Codex, Google Antigravity, Ollama, LM Studio. Keys: `taskdesk secret set <NAME>` (person types). |
-| **Desktop app** | The Mac app: its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
+| **Desktop app** | The desktop app (Mac, Windows, Linux): its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
 | **Folders and repos** | Where tasks start. | Ask which repos; `gh auth login` (person, once), then `gh repo clone <owner>/<repo> ~/Source/<repo>`. |
 | **Connectors** | GitHub, Linear, Slack, Notion, … for every agent. | `taskdesk search <service>`, `taskdesk add <name>`; keys with `taskdesk secret set`; browser sign-ins in ⇧M. Never `claude mcp add`, never claude.ai account connectors. |
 | **GitHub** | Agents clone, push and open pull requests as the person. | Checklist › GitHub › Sign in to GitHub: a terminal in the app runs `gh auth login --web` (the person types a one-time code at github.com/login/device), then `gh auth setup-git`. |
@@ -154,7 +154,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | **iPhone app** | Answer cards, approve sign-ins, payments and Mac jobs with Face ID, push when a task needs you. | Not in the App Store: build it on the Mac with the person's own Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
 | **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › WhatsApp (⇧H): link the number with its QR code. The allowlist is the person's own step; never set it. See [whatsapp.md](whatsapp.md). |
 | **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |
-| **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or Mac app); on the iPhone, allow when the app asks. |
+| **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or desktop app); on the iPhone, allow when the app asks. |
 
 
 ## 5. Hand over

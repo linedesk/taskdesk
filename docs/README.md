@@ -15,7 +15,7 @@ Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md)
 - **Card:** how an agent stops. A **question card** asks you something (options, a text field, commands, an approval); a **done card** gives a summary, links, screenshots or a video, and next steps. Spec: [cards.md](cards.md).
 - **Needs you:** the list of tasks waiting for you. Everything else works without you; the orchestrator answers the simple stops itself.
 - **Workflows:** tasks that run on a schedule (cron), for example a daily check. They show a card only when something needs you.
-- **Places:** where an agent runs: this machine, another machine over SSH, or (from a server) your Mac. "Auto" picks one per task.
+- **Places:** where an agent runs: this machine, another machine over SSH, or (from a server) your own computer (Mac, Windows or Linux). "Auto" picks one per task.
 - **Connectors:** MCP servers that give agents access to other services (GitHub, Linear, Google, ...). Taskdesk's kit adds and signs them in; protected connectors need your Face ID per task.
 - **Server browser:** on a server, a Chrome that agents use for web work, with a live view you can watch and click in. Website logins come from your password manager: 1Password, Bitwarden or KeePassXC ([logins.md](logins.md)); Chrome on a Mac: [chrome.md](chrome.md).
 - **To-dos:** your own list, plus what done cards left for you ([todos.md](todos.md)).

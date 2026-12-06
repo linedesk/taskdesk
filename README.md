@@ -82,7 +82,7 @@ By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-
 
 | | |
 | --- | --- |
-| Web | Every server and Mac install serves the full app in the browser. |
+| Web | Every Taskdesk service (a Linux server or a Mac) serves the full app in the browser, so any device can use it, Windows included. Only the service itself needs Linux or macOS. |
 | macOS | Built and installed by `./scripts/install.sh`; it can also open your server instead of the local service. |
 | Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server. |
