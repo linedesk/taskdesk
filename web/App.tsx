@@ -295,6 +295,7 @@ export function App() {
   }, []);
   const [bugOffers, setBugOffers] = useState<boolean | null>(null);
   const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
+  const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [linkPicker, setLinkPicker] = useState(false);
   // Settings (⌘,): one screen with every setting. The old dialogs (⇧A, ⇧M, ⇧L, ⇧D, ⇧I) are its sections now:
   // their open flags say which section shows, and closing one closes Settings.
@@ -877,6 +878,14 @@ export function App() {
     flash(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
   }, [flash]);
 
+  // Taken to GitHub (docs/bug-reports.md): the new task that opens the issue and the fix opens at once.
+  const openGithubTask = useCallback((id: string) => {
+    setReport(null);
+    setSettings(null);
+    setTab("working");
+    setSelected(id);
+    flash("Taken to GitHub: this task opens the issue and, when it can, the fix");
+  }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bug report offers (server/bugreport.ts): each person's own, on by default.
   const loadBugReports = useCallback(() => {
     api
@@ -884,6 +893,7 @@ export function App() {
       .then((r) => {
         setBugOffers(r.offers);
         setBugRows(r.reports);
+        setBugGithub({ repo: r.repo ?? "linedesk/taskdesk-oss", login: r.github ?? null });
       })
       .catch(() => setBugRows([]));
   }, []);
@@ -1800,6 +1810,7 @@ export function App() {
         if (text === "bug-look") return void openReport({ task: task.id, offer: card.proposal.report ?? null });
         await mutate(task.id, {}, () => api.replyBugCard(task.id, text, askId, clientInfo(window, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp)))
           .then((r) => {
+            if (text === "bug-github" && r?.newTaskId) return openGithubTask(r.newTaskId);
             const st = r && typeof r.report === "object" ? r.report.status : null;
             decided(task, text === "bug-send" ? (st ? statusText(st) : "Sent") : text === "bug-never" ? "No more bug report offers (⌘K turns them on again)" : "Not reported", false);
           })
@@ -1825,7 +1836,7 @@ export function App() {
         flash(`Not sent: ${(e as Error).message}`);
       });
     },
-    [task, events, flash, mutate, sendNow, decided, openReport],
+    [task, events, flash, mutate, sendNow, decided, openReport, openGithubTask],
   );
   // A voice message: the bubble shows at once ("Transcribing…"), the upload and the reply go in the background; the
   // service transcribes it and the agent reads it then (server/voice.ts).
@@ -3103,10 +3114,19 @@ export function App() {
           <>
             <SetTitle title="Bug reports" />
             <SetGroup>
-              <SetRow label="Report a bug or share an idea" tip="Goes to the Taskdesk team with a screenshot, the versions and the last errors; keys, emails, names and addresses are masked">
+              <SetRow label="Report a bug or share an idea" tip="Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked">
                 <button type="button" className="btn sm" onClick={() => void openReport({})}>
                   Report a bug <kbd>⇧Q</kbd>
                 </button>
+              </SetRow>
+              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "linedesk/taskdesk-oss"}, opened by your agents with your GitHub login`}>
+                {bugGithub?.login ? (
+                  <span className="muted">Signed in as {bugGithub.login}</span>
+                ) : (
+                  <button type="button" className="btn sm" onClick={() => void startTerm("GitHub: sign in", () => api.githubLogin(), true)}>
+                    Sign in to GitHub
+                  </button>
+                )}
               </SetRow>
               <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
             </SetGroup>
@@ -3115,7 +3135,13 @@ export function App() {
               {bugRows?.length === 0 && <SetRow label="None yet" />}
               {bugRows?.map((r) => (
                 <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
-                  <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
+                  {r.status === "github" && r.githubTask ? (
+                    <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
+                      {statusText(r.status)}
+                    </button>
+                  ) : (
+                    <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
+                  )}
                 </SetRow>
               ))}
             </SetGroup>
@@ -3893,6 +3919,7 @@ export function App() {
             flash(text);
             loadBugReports();
           }}
+          onGithub={openGithubTask}
         />
       )}
       {tour && (

@@ -28,11 +28,14 @@ export function BugReport({
   build,
   onClose,
   onSent,
+  onGithub,
 }: {
   open: ReportOpen;
   build?: string;
   onClose: () => void;
   onSent: (text: string) => void;
+  /** Taken to GitHub: the new task that does it (opened by App). Without it (the crash screen) only Send privately. */
+  onGithub?: (task: string) => void;
 }) {
   const [kind, setKind] = useState<"bug" | "idea">(open.kind ?? "bug");
   const [text, setText] = useState("");
@@ -54,6 +57,15 @@ export function BugReport({
   const [error, setError] = useState("");
   const textRef = useRef<HTMLTextAreaElement>(null);
   const client = useMemo(() => clientInfo(window, desktop(), build), [build]);
+  // GitHub (the preferred way): the repo and whether the person is signed in to GitHub (agents use that login).
+  const [gh, setGh] = useState<{ repo: string; login: string | null } | null>(null);
+  useEffect(() => {
+    if (!onGithub) return;
+    void api
+      .bugReports()
+      .then((r) => setGh({ repo: r.repo ?? "linedesk/taskdesk-oss", login: r.github ?? null }))
+      .catch(() => setGh({ repo: "linedesk/taskdesk-oss", login: null }));
+  }, [onGithub]);
 
   useEffect(() => {
     if (open.shot && typeof open.shot !== "string")
@@ -123,14 +135,32 @@ export function BugReport({
         e.stopPropagation();
         onClose();
       } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        // ⌘↵ the main action (GitHub when it is there), ⌘⇧↵ the other one.
         e.preventDefault();
         e.stopPropagation();
-        void send();
+        if (onGithub && !e.shiftKey) void github();
+        else void send();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
+
+  const github = async () => {
+    if (!onGithub || !canSend(text, open.task, open.offer, !!open.crash) || busy) {
+      if (!text.trim()) textRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api.bugGithub({ ...body(), screenshot: undefined });
+      onGithub(r.task);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
 
   const toggle = (k: keyof Parts) => setParts((p) => ({ ...p, [k]: !p[k] }));
   return (
@@ -263,6 +293,13 @@ export function BugReport({
         {showPreview && (
           <pre className="bug-preview">{preview ?? "Building…"}</pre>
         )}
+        {onGithub && (
+          <p className="bug-github">
+            <b>Preferred: GitHub.</b> A new task opens a public issue in{" "}
+            <code>{gh?.repo ?? "linedesk/taskdesk-oss"}</code> and, when it can, a pull request with the fix; you see
+            the text first{gh && !gh.login ? " and sign in to GitHub" : ""}. The screenshot only goes along privately.
+          </p>
+        )}
         {!sending && (
           <p className="hint">
             Sending is off on this {desktop() ? "computer" : "server"}{" "}
@@ -273,20 +310,33 @@ export function BugReport({
         <div className="dialog-bar">
           <span className="composer-hint">
             <kbd>⌘</kbd>
-            <kbd>↵</kbd> send
+            <kbd>↵</kbd> {onGithub ? "GitHub" : "send"}
           </span>
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
-            className="btn primary"
+            className={onGithub ? "btn" : "btn primary"}
             disabled={!ready}
             onClick={() => void send()}
             data-testid="bug-send"
+            title={onGithub ? "Only to the Taskdesk team, not public (⌘⇧↵)" : "Send (⌘↵)"}
           >
-            {busy ? "Sending…" : "Send"}
+            {busy ? "Sending…" : onGithub ? "Send privately" : "Send"}
           </button>
+          {onGithub && (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={!canSend(text, open.task, open.offer, !!open.crash) || busy}
+              onClick={() => void github()}
+              data-testid="bug-github"
+              title="An agent opens the issue and, when it can, the fix (⌘↵)"
+            >
+              Take it to GitHub
+            </button>
+          )}
         </div>
       </div>
     </div>

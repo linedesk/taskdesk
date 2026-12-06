@@ -81,5 +81,6 @@ export function statusText(status: string): string {
   if (status === 'sent') return 'Sent to the Taskdesk team';
   if (status === 'kept') return 'Kept: Taskdesk sends it when the team’s server answers';
   if (status === 'refused') return 'Refused by the team’s server';
+  if (status === 'github') return 'Taken to GitHub';
   return 'Sending';
 }

@@ -39,5 +39,6 @@ test('canSend, dataUrlBytes, statusText', () => {
   assert.equal(canSend('', null, null, true), true);
   assert.equal(dataUrlBytes('data:image/png;base64,AAAA'), 3);
   assert.match(statusText('sent'), /Sent/);
+  assert.equal(statusText('github'), 'Taken to GitHub');
   assert.match(statusText('kept'), /Kept/);
 });
