@@ -45,34 +45,9 @@
         <p class="fine"><a href="https://github.com/linedesk/taskdesk-oss">Read the code on GitHub</a> · Open source, MIT · Alpha, used daily by its makers</p>
       </div>
 
-      <div class="mock" role="img" aria-label="Taskdesk inbox: a question card from an agent with three options">
-        <div class="mock-bar"><i></i><i></i><i></i><b>Taskdesk</b></div>
-        <div class="mock-body">
-          <div class="mock-side">
-            <h4>Needs you</h4>
-            <span class="row sel"><span class="dot ask"></span>Fix login redirect<small>Which branch should I merge into?</small></span>
-            <span class="row"><span class="dot ask"></span>Invoice export<small>Done · 3 files changed</small></span>
-            <h4>Working</h4>
-            <span class="row"><span class="dot live"></span>Upgrade dependencies<small>Running tests</small></span>
-            <span class="row"><span class="dot live"></span>Landing page copy<small>Writing the FAQ</small></span>
-            <h4>Workflows</h4>
-            <span class="row"><span class="dot"></span>Morning mail triage<small>Next run 07:00</small></span>
-          </div>
-          <div class="mock-main">
-            <div class="bubble">Fix the redirect after login, then open a PR.</div>
-            <p class="agent-line">Found the cause in <code>auth/callback.ts</code>, fix and tests are ready.</p>
-            <div class="card">
-              <p>Two release branches are open. Which one should the PR target?
-                <span class="ctx" style="display:block">Both contain the broken redirect.</span></p>
-              <div class="opts">
-                <div class="opt first"><kbd>1</kbd>main</div>
-                <div class="opt"><kbd>2</kbd>release/2.4</div>
-                <div class="opt"><kbd>3</kbd>Both, one PR each</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <figure class="shot">
+        <img src="shot-card.webp" width="1600" height="711" alt="Taskdesk: an agent asks which branch its pull request should target, with three options to pick">
+      </figure>
     </div>
   </div>
 
@@ -85,6 +60,16 @@
         <div class="step"><h3>It keeps working</h3><p>After every stop an orchestrator decides: go on, answer the agent itself, or bring it to you. On a server it also runs while your computer sleeps.</p></div>
         <div class="step"><h3>You decide</h3><p>A real question arrives as a card with buttons. A finished task as a summary with screenshots and one-click next steps.</p></div>
       </div>
+    </div>
+  </section>
+
+  <section id="done">
+    <div class="wrap">
+      <h2>Finished work arrives as one card.</h2>
+      <p class="sec-lede">A summary, the links that matter and next steps you can pick with one key. Archive it, or reply to keep going.</p>
+      <figure class="shot wide">
+        <img src="shot-done.webp" width="1600" height="711" loading="lazy" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button">
+      </figure>
     </div>
   </section>
 

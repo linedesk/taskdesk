@@ -59,10 +59,11 @@ code, pre, kbd { font-family: var(--mono); }
 
 /* Hero */
 .hero { padding: 72px 0 80px; }
-.hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px; align-items: center; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
+.hero .shot { margin-top: 8px; }
 h1 { font-size: var(--fs-h1); line-height: 1.05; }
 .h-soft { color: var(--muted); }
-.lede { margin-top: 20px; font-size: var(--fs-lede); color: var(--muted); max-width: 30em; }
+.lede { margin-top: 20px; font-size: var(--fs-lede); color: var(--muted); max-width: 34em; }
 .setup { margin-top: 32px; }
 .setup-l { font-size: var(--fs-small); font-weight: 500; margin-bottom: 8px; }
 .agent-box { display: flex; align-items: flex-start; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 14px 14px 16px; box-shadow: var(--shadow-card); }
@@ -72,29 +73,10 @@ h1 { font-size: var(--fs-h1); line-height: 1.05; }
 .fine { margin-top: 16px; font-size: var(--fs-small); color: var(--muted); }
 .fine a { text-underline-offset: 3px; }
 
-/* Inbox mock: a real object, so it gets the shadow */
-.mock { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-float); overflow: hidden; font-size: 13px; }
-.mock-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.mock-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
-.mock-bar b { margin-left: 8px; font-weight: 500; color: var(--muted); font-size: 12px; }
-.mock-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); min-height: 400px; }
-.mock-side { background: color-mix(in srgb, var(--hover) 70%, var(--bg)); border-right: 1px solid var(--line); padding: 12px 8px; }
-.mock-side h4 { margin: 10px 8px 6px; font-size: 11px; font-weight: 500; color: var(--muted); text-transform: none; letter-spacing: 0; }
-.row { display: block; padding: 7px 8px; border-radius: 7px; line-height: 1.3; }
-.row small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
-.row.sel { background: var(--hover); }
-.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: 1px; }
-.dot.live { background: var(--live); box-shadow: 0 0 0 3px var(--live-halo); }
-.dot.ask { background: var(--ink); }
-.mock-main { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
-.bubble { align-self: flex-end; max-width: 80%; background: var(--hover); border-radius: 14px; padding: 8px 12px; }
-.agent-line { color: var(--muted); }
-.card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; box-shadow: var(--shadow-card); background: var(--surface); }
-.card p { font-weight: 500; font-size: 14px; line-height: 1.4; }
-.card .ctx { margin-top: 6px; font-weight: 400; color: var(--muted); font-size: 12.5px; }
-.opts { margin-top: 12px; display: grid; gap: 6px; }
-.opt { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
-.opt.first { border-color: var(--ink); }
+/* Real screenshots of the app, framed like the window they are */
+.shot { margin: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-float); overflow: hidden; background: var(--surface); }
+.shot img { display: block; width: 100%; height: auto; }
+.shot.wide { margin-top: 44px; }
 kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; color: var(--muted); background: var(--bg); }
 
 /* Sections */
@@ -133,11 +115,10 @@ footer a { text-decoration: none; }
 footer a:hover { color: var(--ink); }
 
 @media (max-width: 900px) {
-  .hero .wrap { grid-template-columns: 1fr; gap: 40px; }
+  .hero .wrap { gap: 40px; }
+  .top .btn-ghost { display: none; }
   .steps, .feat { grid-template-columns: 1fr; gap: 28px 0; }
   .top nav { display: none; }
-  .mock-body { grid-template-columns: 1fr; }
-  .mock-side { display: none; }
   :root { --sec-pad: 64px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
