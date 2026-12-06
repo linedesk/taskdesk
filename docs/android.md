@@ -159,6 +159,9 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
   Taskdesk and the Play review can use every screen. A reply or a picked step sets the task to work and it comes back
   with a done card after a few seconds. Settings › Leave the demo goes back to pairing. Play Console › App content ›
   Sign in details points the reviewers to it.
+- Push: the release build gets the app's Firebase values from the `play` environment's variables `FCM_APP_ID`,
+  `FCM_API_KEY`, `FCM_PROJECT_ID`, `FCM_SENDER_ID` (not secret: they end up in the APK); the server sends with the
+  project's service account key (`TASKDESK_SECRET_FCM_KEY`). A build without them runs without push and says so.
 - The app links the privacy policy (pairing screen and the list's ⋮ menu, `ui/Privacy.kt`), as Play requires.
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),
