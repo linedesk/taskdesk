@@ -16,6 +16,9 @@ settings:
     TASKDESK_BUNDLE_ID: dev.taskdesk.mobile
     TASKDESK_ENTITLEMENTS: ""
     TASKDESK_NOTIFY_ENTITLEMENTS: ""
+    # The Keychain group the app shares with TaskdeskNotify (PushSeal.swift). Written in by xcodegen like the bundle id:
+    # a build setting $(TASKDESK_BUNDLE_ID) would be the default above, not the bundle id this build has.
+    TASKDESK_PUSH_GROUP: ${TASKDESK_BUNDLE_ID}.push
 targets:
   Taskdesk:
     type: application
@@ -57,7 +60,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true  # Tailscale IPs (100.64/10) are not "local" for ATS; Pairing.isTailnet limits the hosts, WireGuard encrypts
         UILaunchScreen: {}
-        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_BUNDLE_ID).push  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
+        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
         UIBackgroundModes: [remote-notification]  # silent pushes: a task no longer waits, its notification goes (push.ts retractTask)
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
   TaskdeskNotify:
@@ -79,7 +82,7 @@ targets:
       path: TaskdeskNotify/Info.plist
       properties:
         CFBundleDisplayName: Taskdesk
-        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_BUNDLE_ID).push
+        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
