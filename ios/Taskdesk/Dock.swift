@@ -378,6 +378,7 @@ struct SuggestBar: View {
     static func result(_ event: ChatEvent, _ i: Int) -> String {
         if event.proposal?.kind == "bug" {
             switch event.options?[safe: i]?.reply {
+            case "bug-github": return BugReport.githubText
             case "bug-send": return BugReport.sentText("sent")
             case "bug-never": return "No more bug report offers"
             default: return "Not now"

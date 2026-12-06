@@ -220,7 +220,15 @@ data class ChatEvent(
 @Serializable data class Switch(val on: Boolean = false)
 
 /** Bug reports to the Taskdesk team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
-@Serializable data class BugReportsPage(val sending: Boolean = true, val offers: Boolean = true, val reports: List<BugReportRow> = emptyList())
+@Serializable data class BugReportsPage(
+    val sending: Boolean = true,
+    val offers: Boolean = true,
+    val reports: List<BugReportRow> = emptyList(),
+    /** Where "Take it to GitHub" opens the issue, e.g. "linedesk/taskdesk-oss". */
+    val repo: String? = null,
+    /** The person's GitHub login, null when not signed in (the agent then asks). */
+    val github: String? = null,
+)
 @Serializable data class BugReportRow(
     val id: String = "",
     val at: Double = 0.0,
@@ -230,6 +238,8 @@ data class ChatEvent(
     val text: String = "",
     val summary: String? = null,
     val task: String? = null,
+    /** status "github": the task that takes it to GitHub. */
+    val githubTask: String? = null,
 )
 /** The answer of POST /api/bug-reports. */
 @Serializable data class BugSent(val id: String = "", val status: String = "", val error: String? = null)

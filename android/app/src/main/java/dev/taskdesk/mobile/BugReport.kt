@@ -84,6 +84,35 @@ object BugReports {
         if (offer != null) put("offer", offer)
     }
 
+    /**
+     * The body of `POST /api/bug-reports/github` ("Take it to GitHub"): the same as Send's, but the screenshot never
+     * goes along (the issue is public; the agent writes it from the masked report and the person's words).
+     */
+    fun githubBody(form: BugReports.Form, client: Map<String, String>, errors: List<String>, task: String?, offer: String?): Map<String, Any?> =
+        body(form.copy(screenshot = false), client, errors, task, null, offer)
+
+    /** The default repository when an older server does not name one (`repo` of GET /api/bug-reports). */
+    const val REPO = "linedesk/taskdesk-oss"
+
+    /** The sheet's line above its buttons: why GitHub is the preferred way. `github`: the person's GitHub login. */
+    fun githubNote(repo: String?, github: String?): String {
+        val r = repo?.takeIf { it.isNotBlank() } ?: REPO
+        val base = "Preferred: an agent opens a public issue in $r by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts."
+        return if (github.isNullOrBlank()) "$base It asks you to sign in to GitHub first." else base
+    }
+
+    /** Settings › Bug reports, the GitHub row. */
+    fun githubLine(github: String?): String =
+        github?.takeIf { it.isNotBlank() }?.let { "Signed in as $it" } ?: "Not signed in (the agent asks when needed)"
+
+    const val GITHUB_TOAST = "Taken to GitHub"
+
+    /** The new task of "Fix it on GitHub" (an offer card's `bug-github`: `{ok, newTaskId}`) or of the sheet (`{ok, task}`). */
+    fun newTaskOf(answer: String?): String? {
+        val o = runCatching { Json.parseToJsonElement(answer.orEmpty()) as? JsonObject }.getOrNull() ?: return null
+        return (str(o["newTaskId"]) ?: str(o["task"]))?.takeIf { it.isNotBlank() }
+    }
+
     /** Send needs a few words, unless the report is about a task or an offered error (the server's rule). */
     fun canSend(form: Form, task: String?, offer: String?): Boolean = form.text.isNotBlank() || task != null || offer != null
 
@@ -127,6 +156,7 @@ object BugReports {
         "pending" -> "Sending"
         "kept" -> "Waiting to send"
         "refused" -> "Refused"
+        "github" -> "Taken to GitHub"
         else -> status.replaceFirstChar { it.uppercase() }
     }
 

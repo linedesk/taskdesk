@@ -59,4 +59,39 @@ final class BugReportTests: XCTestCase {
         XCTAssertEqual(e.proposal?.kind, "bug")
         XCTAssertEqual(e.proposal?.report, "r_9")
     }
+
+    func testGithubFieldsDecode() throws {
+        let json = #"{"sending":true,"offers":true,"repo":"example/taskdesk","github":"td-alice","reports":[{"id":"r_3","at":1800000000000,"kind":"bug","source":"manual","status":"github","text":"Card did not close","summary":null,"task":"t_1","githubTask":"t_2"}]}"#
+        let page = try JSONDecoder().decode(BugReportsPage.self, from: Data(json.utf8))
+        XCTAssertEqual(page.repo, "example/taskdesk")
+        XCTAssertEqual(page.github, "td-alice")
+        XCTAssertEqual(page.githubText, "Signed in as td-alice")
+        XCTAssertEqual(page.reports.first?.githubTask, "t_2")
+        XCTAssertEqual(page.reports.first?.statusText, "Taken to GitHub")
+    }
+
+    func testGithubFieldsMissingOrNull() throws {
+        // An older server leaves them out; a person without a GitHub login gets null.
+        let old = try JSONDecoder().decode(BugReportsPage.self, from: Data(#"{"sending":false,"offers":true,"reports":[]}"#.utf8))
+        XCTAssertNil(old.repo)
+        XCTAssertNil(old.github)
+        let none = try JSONDecoder().decode(BugReportsPage.self, from: Data(#"{"sending":true,"offers":true,"repo":"example/taskdesk","github":null,"reports":[]}"#.utf8))
+        XCTAssertNil(none.github)
+        XCTAssertEqual(none.githubText, "Not signed in (the agent asks when needed)")
+    }
+
+    func testGithubNote() {
+        let signedIn = BugReport.githubNote(repo: "example/taskdesk", signedIn: true)
+        XCTAssertTrue(signedIn.contains("in example/taskdesk"))
+        XCTAssertFalse(signedIn.contains("sign in"))
+        XCTAssertTrue(BugReport.githubNote(repo: nil, signedIn: false).hasSuffix("It asks you to sign in to GitHub first."))
+    }
+
+    func testOfferPickText() throws {
+        let json = #"{"id":"e2","at":1,"kind":"ask","question":"Report this error to the Taskdesk team?","options":[{"label":"Fix it on GitHub","reply":"bug-github"},{"label":"Send privately","reply":"bug-send"},{"label":"Never ask","reply":"bug-never"}],"proposal":{"kind":"bug","report":"r_9"}}"#
+        let e = try JSONDecoder().decode(ChatEvent.self, from: Data(json.utf8))
+        XCTAssertEqual(SuggestBar.result(e, 0), "Taken to GitHub")
+        XCTAssertEqual(SuggestBar.result(e, 1), BugReport.sentText("sent"))
+        XCTAssertEqual(SuggestBar.result(e, 2), "No more bug report offers")
+    }
 }

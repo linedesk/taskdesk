@@ -332,7 +332,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** An offer card's option (bug-send, bug-look, bug-no, bug-never). "See it first" opens the report sheet for the
+    /** An offer card's option (bug-github, bug-send, bug-look, bug-no, bug-never). "Fix it on GitHub" opens the new task. "See it first" opens the report sheet for the
      *  offered report; the card stays open until it is sent from there. */
     private fun pickBug(id: String, card: ChatEvent, choice: String) {
         viewModelScope.launch {
@@ -341,6 +341,11 @@ class Store(app: Application) : AndroidViewModel(app) {
             when (choice) {
                 "bug-look" -> BugReports.openOf(answer)?.let { o -> bugAsk.value = BugAsk(o.task ?: id, o.report) }
                     ?: card.proposal?.reportId?.let { r -> bugAsk.value = BugAsk(id, r) }
+                "bug-github" -> {
+                    val next = BugReports.newTaskOf(answer)
+                    toast.value = Toast(BugReports.GITHUB_TOAST)
+                    if (next != null) openNew(next)
+                }
                 "bug-send" -> {
                     val r = runCatching { (dev.taskdesk.mobile.api.json.parseToJsonElement(answer.orEmpty()) as kotlinx.serialization.json.JsonObject)["report"] as? kotlinx.serialization.json.JsonObject }.getOrNull()
                     val status = runCatching { (r?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content }.getOrNull()
@@ -361,6 +366,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         shotPath = null
         error.value = null
         bugSheet.value = BugSheet(ask.task, ask.offer, shot)
+        // The sheet's GitHub line names the repository and whether the person is signed in to GitHub.
+        loadBugReports()
         val p = pairing.value ?: return
         val offer = ask.offer ?: return
         viewModelScope.launch {
@@ -434,6 +441,38 @@ class Store(app: Application) : AndroidViewModel(app) {
             } finally {
                 sending.value = false
             }
+        }
+    }
+
+    /** "Take it to GitHub": a new task opens the public issue (no screenshot); the sheet closes and that task opens. */
+    fun bugToGithub(form: BugReports.Form) {
+        val p = pairing.value ?: return
+        val sheet = bugSheet.value ?: return
+        if (offline.value) { error.value = "Offline: try again when your Taskdesk answers."; return }
+        sending.value = true
+        viewModelScope.launch {
+            try {
+                val api = Api(p)
+                val next = api.bugToGithub(BugReports.githubBody(form, clientInfo(), ErrorLog.lines(), sheet.task, sheet.offer))
+                closeBugReport()
+                toast.value = Toast(BugReports.GITHUB_TOAST)
+                if (next != null) openNew(next)
+                runCatching { bugReports.value = api.bugReports() }
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("Taking a bug report to GitHub failed", e)
+                error.value = e.message
+            } finally {
+                sending.value = false
+            }
+        }
+    }
+
+    /** Opens a task that was just started (from any tab): the list first, so it is there when the chat opens. */
+    fun openNew(id: String) {
+        tab.value = Tab.TASKS
+        viewModelScope.launch {
+            refreshNow()
+            open(id)
         }
     }
 

@@ -50,6 +50,8 @@ class SettingsActions(
     val unpair: () -> Unit,
     val reportBug: () -> Unit = {},
     val bugOffers: (Boolean) -> Unit = {},
+    /** A report taken to GitHub: its task opens. */
+    val openTask: (String) -> Unit = {},
     val protected: (() -> Unit)? = null,
     val computer: (() -> Unit)? = null,
 )
@@ -92,9 +94,10 @@ fun SettingsScreen(
             items(providers.filter { it.kind != "claude" }, key = { "p-" + it.id }) { pr -> ProviderRow(pr) }
 
             item { Head("Bug reports") }
-            item { NavRow("Report a bug", "Tell the Taskdesk team what went wrong or what you would like. You see what is sent.", actions.reportBug) }
+            item { NavRow("Report a bug", "Best as a public issue on GitHub that an agent opens for you, with the fix when it can; or privately to the Taskdesk team. You see what is sent.", actions.reportBug) }
+            if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
             if (bugReports?.sending == false) item { Text("Sending is off on your Taskdesk: reports stay there.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
-            items(bugReports?.reports.orEmpty().sortedByDescending { it.at }, key = { "r-" + it.id }) { r -> ReportRow(r) }
+            items(bugReports?.reports.orEmpty().sortedByDescending { it.at }, key = { "r-" + it.id }) { r -> ReportRow(r, r.githubTask?.takeIf { r.status == "github" }?.let { t -> { actions.openTask(t) } }) }
 
             if (actions.protected != null || actions.computer != null) item { Head("Access") }
             actions.protected?.let { v -> item { NavRow("Protected", "Protected accounts, website logins and SMS codes: agents get them only with your approval here.", v) } }
@@ -200,9 +203,9 @@ private fun UsageBar(label: String, pct: Double, resetsAt: Double?) {
 
 /** One sent report: its words (or the error), when, and its state. */
 @Composable
-private fun ReportRow(r: BugReportRow) {
+private fun ReportRow(r: BugReportRow, onOpen: (() -> Unit)?) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(r.text.ifBlank { r.summary.orEmpty() }.ifBlank { if (r.kind == "idea") "Idea" else "Bug" }, color = p.ink, maxLines = 2, modifier = Modifier.weight(1f))
             Text(BugReports.statusLabel(r.status), style = MaterialTheme.typography.labelSmall, color = if (r.status == "refused") p.danger else p.inkFaint, modifier = Modifier.padding(start = 8.dp))
@@ -213,6 +216,16 @@ private fun ReportRow(r: BugReportRow) {
         )
     }
     HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+}
+
+/** A line that only says how something is (no action). */
+@Composable
+private fun InfoRow(title: String, value: String) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = p.ink, modifier = Modifier.padding(end = 12.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
 }
 
 @Composable

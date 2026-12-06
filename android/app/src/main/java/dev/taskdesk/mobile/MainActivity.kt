@@ -147,6 +147,9 @@ class MainActivity : ComponentActivity() {
                                 onBack = store::closeBugReport,
                                 onPreview = store::previewBug,
                                 onSend = store::sendBug,
+                                onGithub = store::bugToGithub,
+                                repo = bugReports?.repo,
+                                github = bugReports?.github,
                             )
                         }
                         sub != null -> {
@@ -236,6 +239,7 @@ class MainActivity : ComponentActivity() {
                                             unpair = store::unpair,
                                             reportBug = { store.askBugReport(null) },
                                             bugOffers = store::setBugOffers,
+                                            openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),

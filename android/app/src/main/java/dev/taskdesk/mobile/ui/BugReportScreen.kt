@@ -55,7 +55,8 @@ import dev.taskdesk.mobile.Store
 
 /**
  * Report a bug (docs/bug-reports.md; the iPhone's and the web's sheet): Bug or Idea, what happened, an optional email for
- * a reply, what goes along (all on at first), "See what is sent" and Send.
+ * a reply, what goes along (all on at first), "See what is sent", and the two ways out: "Take it to GitHub" (the
+ * preferred one: a new task opens a public issue and, when it can, the fix; no screenshot) and "Send privately".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +68,9 @@ fun BugReportScreen(
     onBack: () -> Unit,
     onPreview: (BugReports.Form, (String) -> Unit) -> Unit,
     onSend: (BugReports.Form) -> Unit,
+    onGithub: (BugReports.Form) -> Unit,
+    repo: String? = null,
+    github: String? = null,
 ) {
     val p = LocalPalette.current
     var kind by rememberSaveable { mutableStateOf("bug") }
@@ -120,7 +124,7 @@ fun BugReportScreen(
             )
             Text("What goes along", style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
             if (sheet.shot != null) {
-                Part("Screenshot", "Of the screen before this page opened.", shot) { shot = it }
+                Part("Screenshot", "Of the screen before this page opened. Only with Send privately, never on GitHub.", shot) { shot = it }
                 if (shot && thumb != null) Image(
                     thumb, "Screenshot",
                     contentScale = ContentScale.Fit,
@@ -133,15 +137,16 @@ fun BugReportScreen(
             Text("Keys, emails, phone numbers, addresses and names are masked before anything leaves.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
+            val ready = !offline && !sending && BugReports.canSend(form, sheet.task, sheet.offer)
+            Text(BugReports.githubNote(repo, github), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
+            Button(onClick = { onGithub(form) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+                Text(if (sending) "Working…" else "Take it to GitHub")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { onPreview(form) { preview = it } }, enabled = !offline && !sending) { Text("See what is sent") }
-                Button(
-                    onClick = { onSend(form) },
-                    enabled = !offline && !sending && BugReports.canSend(form, sheet.task, sheet.offer),
-                    modifier = Modifier.weight(1f),
-                ) { Text(if (sending) "Sending…" else "Send") }
+                OutlinedButton(onClick = { onSend(form) }, enabled = ready, modifier = Modifier.weight(1f)) { Text("Send privately") }
             }
-            Text("Goes to the Taskdesk team.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text("Send privately goes to the Taskdesk team only, with the screenshot when it is on.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
     }
     preview?.let { json ->
