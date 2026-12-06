@@ -44,15 +44,16 @@ object Approve {
         return try {
             Auth.confirm("${if (write) "Read and write" else "Read"} access to ${acc.connector ?: acc.email}", "${g.minutes} min for ${g.taskTitle}: ${g.reason}")
             val refresh = SecretStore.read(ctx, acc.secretName) ?: throw IllegalStateException("The sign-in is not on this phone. Remove the account and add it again.")
-            val scope = p.access?.get(if (write) "write" else "read") ?: p.accessScope["read"].orEmpty()
-            // The token narrowed to the approval's mode; a provider that cannot narrow keeps the sign-in's scopes
-            // (Taskdesk then lets only read-only tools through a read approval).
+            // A read approval asks for this app's own read scopes, never the server's, and refuses a token with more.
+            val scope = if (write) p.access?.get("write") ?: p.accessScope["read"].orEmpty() else OAuth.readScopes(p.id).joinToString(" ")
             val t = try {
                 OAuth.token(p, mapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "scope" to scope))
             } catch (e: Exception) {
-                if (p.id == "microsoft") throw e
+                // Writing may fall back to the sign-in's scopes (a provider that cannot narrow); reading never does.
+                if (p.id == "microsoft" || !write) throw e
                 OAuth.token(p, mapOf("grant_type" to "refresh_token", "refresh_token" to refresh))
             }
+            if (!write && !OAuth.onlyReads(p.id, t.scope)) throw IllegalStateException("The provider gave more than read access. Nothing was sent.")
             // A provider that rotates the refresh token: keep the new one (still inside the approval's few seconds).
             t.refresh_token?.takeIf { it != refresh }?.let { runCatching { SecretStore.save(ctx, acc.secretName, it) } }
             val access = t.access_token ?: throw IllegalStateException("The provider gave no access token.")
@@ -133,8 +134,15 @@ object Approve {
     suspend fun login(api: Api, ctx: Context, g: LoginGrant, page: LoginsPage): Note? {
         val path = "/api/vault/logins/${g.id}"
         val shown = g.shown
+        var sig: java.security.Signature? = null
+        // A token this phone knows as an item vault's (or its own write token) never goes to Taskdesk, whatever the
+        // request says: only on-request tokens are handed over (docs/logins.md).
+        g.sealed.orEmpty().keys.firstOrNull { ItemVaults.has(ctx, page.person, it) }?.let { slug ->
+            return failed(api, path, "This request asks for the token of ${g.vaultNames?.get(slug) ?: slug}, which never leaves this phone. Refused.")
+        }
         try {
-            Auth.confirm(if (g.kind == "change") "Change in 1Password" else if (g.kind == "card") "Pay with a card" else "Website login", loginReason(g))
+            sig = if (g.signText != null) GuardKey.prepare() else null
+            Auth.confirm(if (g.kind == "change") "Change in 1Password" else if (g.kind == "card") "Pay with a card" else "Website login", loginReason(g), crypto = sig)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) {
@@ -157,7 +165,7 @@ object Approve {
                 } else {
                     // No token for this vault here: the paired computer checks this signature and runs exactly it.
                     body["text"] = text
-                    body["signature"] = GuardKey.sign(Signed.shownBytes(text))
+                    body["signature"] = GuardKey.finish(sig, Signed.shownBytes(text))
                 }
             } else {
                 val tokens = mutableMapOf<String, String>()
@@ -176,7 +184,7 @@ object Approve {
                 if (missing && shown != null && g.signText != null) {
                     // Items of a vault this phone has no token for: the paired computer reads them (it checks the signature).
                     body["text"] = g.signText
-                    runCatching { GuardKey.sign(Signed.shownBytes(g.signText)) }.getOrNull()?.let { body["signature"] = it }
+                    runCatching { GuardKey.finish(sig, Signed.shownBytes(g.signText)) }.getOrNull()?.let { body["signature"] = it }
                 }
                 val items = mutableMapOf<String, Any?>()
                 for (i in shown?.items.orEmpty()) {
@@ -286,8 +294,8 @@ object Approve {
 
     suspend fun mac(api: Api, g: MacGrant, window: Int): Note? = try {
         val text = Signed.grant(g.id, g.mac, g.reason, g.taskId, g.scopes, window)
-        val signature = if (window == 0) GuardKey.sign(text, "Let the server use your computer", "${g.scopeText}, this step: ${g.reason}")
-        else GuardKey.sign(text, "Open your computer to the server", "All tasks for ${Signed.windowText(window)}: ${g.reason}")
+        val signature = if (window == 0) GuardKey.sign(text, "Let the server use your computer", "${g.scopeText}, this step", g.reason)
+        else GuardKey.sign(text, "Open your computer to the server", "Every kind of access, all tasks, for ${Signed.windowText(window)}", g.reason)
         api.call("/api/vault/mac/${g.id}/approve", "POST", mapOf("text" to text, "signature" to signature), long = true)
         Note(true, if (window == 0) "Approved for this step." else "Your computer is open for all tasks until ${time(window)}.")
     } catch (e: Cancelled) {
@@ -329,6 +337,23 @@ object Approve {
 
 /** What this phone kept of each vault's items since its last list (versions, titles, sites; never a secret), so a new
  *  list reads only new or changed items (ios KnownLists). In the app's no-backup folder. */
+/** Vaults whose token must never leave this phone (item vaults, and this phone's own write token of a vault it added),
+ *  per person: remembered from every page, never forgotten from a page that leaves them out. */
+object ItemVaults {
+    private fun file(ctx: Context) = java.io.File(ctx.noBackupFilesDir, "item-vaults.json")
+    private fun all(ctx: Context): JsonObject = runCatching { json.parseToJsonElement(file(ctx).readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+    fun has(ctx: Context, person: String, slug: String): Boolean =
+        (all(ctx)[person] as? kotlinx.serialization.json.JsonArray)?.any { it.jsonPrimitive.contentOrNull == slug } == true
+    @Synchronized fun add(ctx: Context, person: String, slugs: Collection<String>) {
+        if (slugs.isEmpty() || slugs.all { has(ctx, person, it) }) return
+        val a = all(ctx).toMutableMap()
+        val had = (a[person] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+        a[person] = kotlinx.serialization.json.JsonArray((had + slugs).distinct().map { JsonPrimitive(it) })
+        file(ctx).writeText(JsonObject(a).toString())
+    }
+    fun clear(ctx: Context) { file(ctx).delete() }
+}
+
 object KnownLists {
     private fun file(ctx: Context) = java.io.File(ctx.noBackupFilesDir, "logins-known.json")
     private fun all(ctx: Context): JsonObject = runCatching { json.parseToJsonElement(file(ctx).readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))

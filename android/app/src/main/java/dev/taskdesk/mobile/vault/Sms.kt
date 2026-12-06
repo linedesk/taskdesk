@@ -35,7 +35,7 @@ object SmsCode {
 }
 
 /** A code from an SMS the person let the app read (SMS User Consent), on this phone only, for 10 minutes. */
-data class KeptCode(val code: String, val sender: String?, val at: Long)
+data class KeptCode(val code: String, val sender: String?, val at: Long, val snippet: String? = null)
 
 /**
  * SMS codes for agents (server/smscode.ts, tool `sms_code`). Android has no Shortcuts automation, but Google Play
@@ -50,9 +50,13 @@ object SmsConsent {
     private var receiver: BroadcastReceiver? = null
     private var listeningUntil = 0L
 
-    /** The newest code that came after the request (or up to 2 min before it). */
+    private val firstSeen = mutableMapOf<String, Long>()
+    /** When this phone first showed the request (its own clock, never the server's). */
+    @Synchronized fun seen(id: String): Long = firstSeen.getOrPut(id) { System.currentTimeMillis() }
+
+    /** The newest code that came after the request showed here: an older SMS (another bank's TAN) never fills it. */
     fun newest(after: Long, now: Long = System.currentTimeMillis()): KeptCode? =
-        kept.value.filter { now - it.at < KEEP_MS && it.at > after - 120_000 }.maxByOrNull { it.at }
+        kept.value.filter { now - it.at < KEEP_MS && it.at >= after }.maxByOrNull { it.at }
 
     fun remove(code: String) { kept.value = kept.value.filter { it.code != code } }
 
@@ -91,7 +95,9 @@ object SmsConsent {
         val message = data?.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE) ?: return
         val code = SmsCode.extract(message) ?: return
         val now = System.currentTimeMillis()
-        kept.value = (listOf(KeptCode(code, null, now)) + kept.value.filter { now - it.at < KEEP_MS }).take(5)
+        // The start of the message stands in for the sender (the consent API does not give it).
+        val snippet = message.replace(Regex("\\s+"), " ").trim().take(70)
+        kept.value = (listOf(KeptCode(code, null, now, snippet)) + kept.value.filter { now - it.at < KEEP_MS }).take(5)
     }
 
     /** Play services can listen on this phone. */

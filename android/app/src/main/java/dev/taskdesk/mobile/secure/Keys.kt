@@ -51,11 +51,12 @@ object Auth {
     const val NAME = "fingerprint or face"
 
     /** Shows the system prompt; true once the person confirmed. Throws [Cancelled] when they did not. */
-    suspend fun confirm(title: String, subtitle: String): Boolean {
+    suspend fun confirm(title: String, subtitle: String, description: String? = null, crypto: java.security.Signature? = null): Boolean {
         val a = activity?.get() ?: throw IllegalStateException("Open Taskdesk to approve.")
         if (!secure(a)) throw IllegalStateException("Set a screen lock on this phone first: protected keys need it.")
         return suspendCancellableCoroutine { c ->
-            val b = BiometricPrompt.Builder(a).setTitle(title.take(80)).setSubtitle(subtitle.take(300))
+            val b = BiometricPrompt.Builder(a).setTitle(title.take(80)).setSubtitle(subtitle.take(120))
+            description?.let { b.setDescription(it.take(1000)) }
             when {
                 Build.VERSION.SDK_INT >= 30 -> b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
                 Build.VERSION.SDK_INT == 29 -> @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
@@ -63,7 +64,7 @@ object Auth {
             }
             val cancel = CancellationSignal()
             c.invokeOnCancellation { cancel.cancel() }
-            b.build().authenticate(cancel, a.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            val cb = object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { if (c.isActive) c.resume(true) }
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                     if (!c.isActive) return
@@ -71,7 +72,10 @@ object Auth {
                     val quiet = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
                     if (quiet) c.resume(false) else c.resumeWithException(IllegalStateException(errString?.toString()?.ifBlank { null } ?: "The phone could not ask for your approval ($errorCode)."))
                 }
-            })
+            }
+            // A signature bound to this very prompt (the computer guard key): the Keystore lets it sign once, only now.
+            if (crypto != null) b.build().authenticate(BiometricPrompt.CryptoObject(crypto), cancel, a.mainExecutor, cb)
+            else b.build().authenticate(cancel, a.mainExecutor, cb)
         }.also { if (!it) throw Cancelled() }
     }
 }
@@ -117,26 +121,42 @@ object GuardKey {
         existingPublicKey()?.let { return it }
         Store.withStrongBox { sb ->
             val g = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
-            g.initialize(Store.bound(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+            val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
                 .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
                 .setDigests(KeyProperties.DIGEST_SHA256)
-                .setIsStrongBoxBacked(sb)).build())
+                .setIsStrongBoxBacked(sb)
+            if (PER_USE) {
+                // Every signature needs its own prompt (timeout 0 + CryptoObject): unlocking the phone opens nothing.
+                spec.setUserAuthenticationRequired(true)
+                spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                spec.setUnlockedDeviceRequired(true)
+            } else Store.bound(spec) // Android 9 and 10: a per-use key would refuse the screen lock, so the 10 s window
+            g.initialize(spec.build())
             g.generateKeyPair()
         }
         return existingPublicKey() ?: throw IllegalStateException("The Keystore made no key.")
     }
 
-    /** Signs exactly these bytes. Call it right after [Auth.confirm]. DER, base64. */
-    fun sign(data: ByteArray): String {
-        val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("This phone has no Mac guard key.")
-        return Crypto.b64(Signature.getInstance("SHA256withECDSA").apply { initSign(k); update(data) }.sign())
-    }
-    fun sign(text: String): String = sign(text.toByteArray())
+    /** Android 11+: the key works for one operation per prompt. */
+    private val PER_USE = Build.VERSION.SDK_INT >= 30
 
-    /** Approval first, then the signature. */
-    suspend fun sign(text: String, title: String, subtitle: String): String {
-        Auth.confirm(title, subtitle)
-        return sign(text)
+    private fun signer(): Signature {
+        val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("This phone has no computer guard key.")
+        return Signature.getInstance("SHA256withECDSA").apply { initSign(k) }
+    }
+
+    /** A signature to bind to the next prompt ([Auth.confirm]'s crypto); null on Android 9 and 10 (time-bound key). */
+    fun prepare(): Signature? = if (PER_USE) signer() else null
+
+    /** Signs exactly these bytes with the prompt's [prepare]d signature (once), DER, base64. */
+    fun finish(s: Signature?, data: ByteArray): String =
+        Crypto.b64((s ?: signer()).apply { update(data) }.sign())
+
+    /** The prompt, then the signature it allowed: one approval, one signature. */
+    suspend fun sign(text: String, title: String, subtitle: String, description: String? = null): String {
+        val s = prepare()
+        Auth.confirm(title, subtitle, description, s)
+        return finish(s, text.toByteArray())
     }
 
     fun delete() { runCatching { Store.ks.deleteEntry(ALIAS) } }

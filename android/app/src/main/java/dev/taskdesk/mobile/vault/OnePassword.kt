@@ -154,7 +154,8 @@ object OnePassword {
                 val u = request.url
                 if (u.scheme != "https" || u.host != HOST || request.method != "GET") return refused()
                 val path = u.path.orEmpty().trimStart('/')
-                if (path.isEmpty()) return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream("<!doctype html><html><body></body></html>".toByteArray()))
+                // No connection of its own (fetch, WebSocket, beacon): the SDK's requests go only through the bridge.
+                if (path.isEmpty()) return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Content-Security-Policy" to "default-src 'none'; script-src $BASE 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src $BASE"), ByteArrayInputStream("<!doctype html><html><body></body></html>".toByteArray()))
                 if (path.contains("..") || (path !in names && path != "core/core_bg.wasm")) return refused()
                 return runCatching {
                     WebResourceResponse(if (path.endsWith(".wasm")) "application/wasm" else "text/javascript", "utf-8", ctx.assets.open("$DIR/$path"))

@@ -115,6 +115,12 @@ class MainActivity : ComponentActivity() {
                 val smsOpen = vaultPage?.sms?.any { it.state == "pending" } == true
                 LaunchedEffect(smsOpen) { if (smsOpen) dev.taskdesk.mobile.vault.SmsConsent.listen(this@MainActivity, smsConsent) }
                 LaunchedEffect(sub) { store.vault.openPage(sub != null) }
+                // Codes, requests and keys stay out of screenshots and the recent-apps view.
+                val secret = sub != null || store.vault.pending(vaultPage).isNotEmpty()
+                LaunchedEffect(secret) {
+                    if (secret) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 var newTask by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }

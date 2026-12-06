@@ -103,6 +103,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         try {
             val text = a.call("/api/vault?platform=android")
             val p = json.decodeFromString(VaultPage.serializer(), text)
+            p.logins?.let { l ->
+                ItemVaults.add(app, l.person, l.vaults.filter { it.tier == "item" }.map { it.slug } + l.listTokens.orEmpty().keys + l.grants.flatMap { it.itemTokens.orEmpty().keys })
+            }
             page.value = p
             if (onPage) mac.value = runCatching { json.decodeFromString(MacPage.serializer(), a.call("/api/mac")) }.getOrNull() ?: mac.value
             error.value = null
@@ -312,9 +315,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val logins = page.value?.logins ?: return
         busy.value = "logins"
         try {
-            Auth.confirm("Approve website logins on your computer too", code?.let { "Your computer (code $it) approves with its fingerprint too" } ?: "Your paired computer approves with its fingerprint too")
             val text = Signed.macKey(macKey)
-            val signature = GuardKey.sign(text)
+            // The signature's own prompt is the approval; the logins key opens right after it (its short window).
+            val signature = GuardKey.sign(text, "Approve website logins on your computer too", code?.let { "Your computer (code $it) approves with its fingerprint too" } ?: "Your paired computer approves with its fingerprint too")
             val mine = LoginsKey.existing()?.let(Crypto::keyCode)
             val sealed = mutableMapOf<String, Any?>()
             for ((slug, box) in logins.macSeal.orEmpty()) {
@@ -374,10 +377,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             try {
                 if (!LoginsKey.supported) throw IllegalStateException("Website logins on request need Android 12 or newer.")
                 GuardKey.publicKey()
-                Auth.confirm("Set up website logins on this phone", "Only this phone opens your protected vaults")
                 val pub = (if (replace) null else LoginsKey.existing()) ?: LoginsKey.make()
                 val text = Signed.loginsKey(pub)
-                val signature = GuardKey.sign(text)
+                val signature = GuardKey.sign(text, "Set up website logins on this phone", "Only this phone opens your protected vaults")
                 a.call("/api/vault/logins/key", "POST", mapOf("publicKey" to pub, "text" to text, "signature" to signature, "replace" to replace))
                 note.value = Note(true, if (logins.paired == true) "Key ${Crypto.keyCode(pub)} is set. Your computer gives this phone its vaults by itself within a few minutes." else "Key ${Crypto.keyCode(pub)} is set. Now add a vault.")
             } catch (_: Cancelled) {
@@ -427,6 +429,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val t = token.trim()
         val slug = Slug.of(name)
         val sealed = Crypto.seal(t, mine, logins.person, slug)
+        // Its token stays here for reading and changes: never handed to Taskdesk (the free tier sends a read-only one).
+        ItemVaults.add(app, logins.person, listOf(slug))
         val body = mutableMapOf<String, Any?>("name" to name, "account" to accountOf(t), "tier" to if (free) "free" else "item", "sealed" to sealed.toMap())
         if (free) body["token"] = readOnly.trim()
         a.call("/api/vault/logins/vault", "POST", body, long = true)
@@ -450,6 +454,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun forgetAll() {
         SecretStore.clear(app)
         KnownLists.clear(app)
+        ItemVaults.clear(app)
         prefs.edit().clear().apply()
         page.value = null
         mac.value = null

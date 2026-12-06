@@ -310,14 +310,16 @@ private fun SmsRow(vm: VaultModel, r: SmsRequest, busy: String?) {
     var code by remember(r.id) { mutableStateOf("") }
     var auto by remember(r.id) { mutableStateOf(false) }
     LaunchedEffect(kept) {
-        if (code.isEmpty()) SmsConsent.newest(r.createdAt.toLong())?.let { code = it.code; auto = true }
+        if (code.isEmpty()) SmsConsent.newest(SmsConsent.seen(r.id))?.let { code = it.code; auto = true }
     }
     val p = LocalPalette.current
+    remember(r.id) { SmsConsent.seen(r.id) }
     Panel {
         Text("Code for ${r.site}", fontWeight = FontWeight.SemiBold)
         Text(r.reason)
         Text("${r.taskTitle}${r.from?.let { " · SMS from $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         OutlinedTextField(code, { code = it; auto = false }, singleLine = true, label = { Text("Code from the SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        if (auto) SmsConsent.newest(SmsConsent.seen(r.id))?.snippet?.let { Text("From the SMS: “$it”", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
         val item = Pending.Sms(r)
         ApproveRow(busy == item.id, enabled = SmsCode.clean(code).length >= 3, label = "Send", onApprove = { vm.approve(item, code, typed = !auto) }, onDeny = { vm.deny(item) })
     }
@@ -451,7 +453,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
                     }
                     Text(if (free) "Agents get these logins without asking." else "Each login needs your approval here. The server never sees the token.", style = MaterialTheme.typography.bodySmall)
                     if (free) {
-                        OutlinedTextField(readOnly, { readOnly = it }, singleLine = true, label = { Text("Read-only token for the server") }, placeholder = { Text("ops_…") }, visualTransformation = PasswordVisualTransformation())
+                        OutlinedTextField(readOnly, { readOnly = it }, singleLine = true, label = { Text("Read-only token for the server") }, placeholder = { Text("ops_…") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
                         Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -505,7 +507,8 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                     item(key = "mr-" + r.id) {
                         Panel {
                             Row { Text("Your computer", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(r.scopeText, color = p.danger, style = MaterialTheme.typography.labelSmall) }
-                            Text(r.reason, fontFamily = FontFamily.Monospace, maxLines = 10)
+                            Text(r.reason, fontFamily = FontFamily.Monospace)
+                            if (window > 0) Text("Opens every kind of access (commands, sessions, tools) for all tasks, not only this one.", color = p.danger, style = MaterialTheme.typography.bodySmall)
                             Text("${r.taskTitle} · ${if (window == 0) "this step only" else "all tasks for ${Signed.windowText(window)}"}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                             val item = Pending.Mac(r)
                             ApproveRow(busy == item.id, onApprove = { vm.approve(item) }, onDeny = { vm.deny(item) })
@@ -639,13 +642,24 @@ fun ApprovalPopup(vm: VaultModel) {
             confirmButton = { TextButton(onClick = { vm.result.value = null }) { Text("OK") } })
         return
     }
-    val item = shown.firstOrNull() ?: return
+    // The request on screen stays exactly as first shown until it is decided or gone: a refresh never swaps it (or its
+    // text) under the person's finger, and the buttons wait a moment after a new one appears.
+    var held by remember { mutableStateOf<Pending?>(null) }
+    val f = front
+    held = when {
+        f != null && held?.id != f -> shown.firstOrNull { it.id == f || it.id.substringAfter(':') == f } ?: held?.takeIf { h -> shown.any { it.id == h.id } } ?: shown.firstOrNull()
+        held != null && shown.any { it.id == held!!.id } -> held
+        else -> shown.firstOrNull()
+    }
+    val item = held ?: return
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(item.id) { armed = false; delay(900); armed = true }
     val p = LocalPalette.current
     var code by remember(item.id) { mutableStateOf("") }
     var auto by remember(item.id) { mutableStateOf(false) }
     if (item is Pending.Sms) {
         val kept by SmsConsent.kept.collectAsState()
-        LaunchedEffect(kept) { if (code.isEmpty()) SmsConsent.newest(item.r.createdAt.toLong())?.let { code = it.code; auto = true } }
+        LaunchedEffect(kept) { if (code.isEmpty()) SmsConsent.newest(SmsConsent.seen(item.r.id))?.let { code = it.code; auto = true } }
     }
     AlertDialog(
         onDismissRequest = {},
@@ -655,7 +669,8 @@ fun ApprovalPopup(vm: VaultModel) {
                 when (item) {
                     is Pending.Mac -> {
                         Text(item.g.scopeText, color = p.danger, style = MaterialTheme.typography.labelMedium)
-                        Text(item.g.reason, fontFamily = FontFamily.Monospace, maxLines = 12)
+                        Text(item.g.reason, fontFamily = FontFamily.Monospace)
+                        if (window > 0) Text("Opens every kind of access (commands, sessions, tools) for all tasks, not only this one.", color = p.danger, style = MaterialTheme.typography.bodySmall)
                         Text("${item.g.taskTitle} · ${if (window == 0) "this step only" else "all tasks for ${Signed.windowText(window)}"}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
                     is Pending.Login -> {
@@ -676,6 +691,7 @@ fun ApprovalPopup(vm: VaultModel) {
                         Text(item.r.reason)
                         Text(item.r.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         OutlinedTextField(code, { code = it; auto = false }, singleLine = true, label = { Text("Code from the SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        if (auto) SmsConsent.newest(SmsConsent.seen(item.r.id))?.snippet?.let { Text("From the SMS: “$it”", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                     }
                 }
                 r?.takeIf { it.first == item.id && !it.second.ok }?.let { Text(it.second.text, color = p.danger, style = MaterialTheme.typography.bodySmall) }
@@ -687,7 +703,7 @@ fun ApprovalPopup(vm: VaultModel) {
                 TextButton(onClick = { vm.deny(item) }, enabled = busy == null) { Text("Deny", color = p.danger) }
                 Button(
                     onClick = { vm.approve(item, code, typed = !auto) },
-                    enabled = busy == null && !(item is Pending.Login && Approve.loginCannotShow(item.g)) && !(item is Pending.Sms && SmsCode.clean(code).length < 3),
+                    enabled = armed && busy == null && !(item is Pending.Login && Approve.loginCannotShow(item.g)) && !(item is Pending.Sms && SmsCode.clean(code).length < 3),
                 ) { if (busy == item.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (item is Pending.Sms) "Send" else "Approve") }
             }
         },
