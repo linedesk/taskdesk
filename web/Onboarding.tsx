@@ -176,13 +176,13 @@ export function Onboarding({
               <li>
                 <span className="tour-num">1</span>
                 <span>
-                  <b>You start a task</b> with <kbd>C</kbd>: say what you want and pick a folder. Each task is a normal Claude Code session in that folder.
+                  <b>You start a task</b> with <kbd>C</kbd>: say what you want and pick a folder. Each task is a normal agent session in that folder, on the engine you pick: Claude Code, Codex or Antigravity.
                 </span>
               </li>
               <li>
                 <span className="tour-num">2</span>
                 <span>
-                  <b>The agent works</b> on its own: code, tests, checks in {server ? 'a headless browser' : 'Chrome'}. When it stops early, a second Claude (the <i>orchestrator</i>) reads the stop and sends it back to work if it does not really need you.
+                  <b>The agent works</b> on its own: code, tests, checks in {server ? 'a headless browser' : 'Chrome'}. When it stops early, a second, small model call (the <i>orchestrator</i>) reads the stop and sends it back to work if it does not really need you.
                 </span>
               </li>
               <li>
@@ -226,7 +226,7 @@ export function Onboarding({
               <>
                 {!setup.claude && !server && (
                   <p className="tm-note">
-                    Claude Code is not installed yet. Every model but Codex runs on it: <code>curl -fsSL https://claude.ai/install.sh | bash</code>
+                    Claude Code is not installed yet. Claude, OpenRouter and local models run on it (Codex and Antigravity bring their own): <code>curl -fsSL https://claude.ai/install.sh | bash</code>
                   </p>
                 )}
                 <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} />
