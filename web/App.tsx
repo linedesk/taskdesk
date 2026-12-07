@@ -53,6 +53,7 @@ import { needsPerson } from "./view.ts";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
+import { AccountRow } from "./AccountRow.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
@@ -119,6 +120,10 @@ const inElectron = navigator.userAgent.includes("Electron");
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 type ChromeAtStartApp = { chromeAtStart?: () => Promise<boolean>; setChromeAtStart?: (on: boolean) => Promise<boolean> };
 const chromeAtStartApp = () => (window as Window & { taskdeskApp?: ChromeAtStartApp }).taskdeskApp;
+// Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
+type ServerApp = { changeServer?: () => Promise<boolean> };
+const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
+const changeServer = () => void changeServerApp()?.();
 const tileWindows = () => {
   window.open("taskdesk://tile");
 };
@@ -1947,7 +1952,7 @@ export function App() {
   const undoStack = useRef<UndoEntry[]>([]);
   const remember = useCallback((t: Task) => {
     undoStack.current = [
-      ...undoStack.current.slice(-19),
+      ...undoStack.current.slice(-99),
       {
         id: t.id,
         status: t.status,
@@ -2247,14 +2252,14 @@ export function App() {
       },
       {
         id: "todos",
-        label: "Issues (board and list)",
+        label: "To-dos (board and list)",
         group: "Tasks",
         keys: "G T",
         run: () => showTodos(),
       },
       {
         id: "new-todo",
-        label: "New issue",
+        label: "New to-do",
         group: "Tasks",
         keys: "⇧T",
         run: () => window.dispatchEvent(new Event(NEW_TODO)),
@@ -2713,6 +2718,14 @@ export function App() {
         keys: "⇧ U",
         hint: updateReady ? "Ready to load" : undefined,
         run: updateNow,
+      },
+      {
+        id: "change-server",
+        label: "Change server…",
+        hint: "Connect this app to another server, or sign out of this one",
+        group: "Taskdesk",
+        when: inElectron && !!changeServerApp(),
+        run: changeServer,
       },
       ...(["economy", "balanced", "quality"] as const).map((m) => ({
         id: `route-${m}`,
@@ -3469,7 +3482,7 @@ export function App() {
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
-                {(updateReady || macUpdater()) && (
+                {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
                     {updateReady ? "Load it now" : updBusy ? "Show progress" : "Update now"} <kbd>⇧U</kbd>
                   </button>
@@ -3477,6 +3490,16 @@ export function App() {
               </SetRow>
             </SetGroup>
             {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+            {inElectron && changeServerApp() && (
+              <SetGroup title="Connection">
+                <SetRow label="Server" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
+                  <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
+                  <button type="button" className="btn sm" onClick={changeServer} data-tip="Connect to another server, or sign out of this one">
+                    Change server…
+                  </button>
+                </SetRow>
+              </SetGroup>
+            )}
             {inElectron && (
               <SetGroup title="Windows">
                 <SetRow label="Taskdesk left, Chrome right">
@@ -4102,69 +4125,26 @@ export function App() {
           </button>
         )}
         <div className="side-foot">
-          <button
-            type="button"
-            className={`acct-foot ${connected ? "" : "bad"}`}
-            onClick={() => setAccounts(true)}
-            data-tip={`${connected ? "Service on" : "Service offline"} · Accounts and providers · ⇧A`}
-          >
-            <span className={`svc ${connected ? "ok" : "bad"}`} />
-            {connected ? (
-              <span className="acct-foot-lines">
-                {mp && me && (
-                  <span className="acct-foot-email acct-foot-me">
-                    <span className="acct-foot-k">You</span>{" "}
-                    <Avatar person={me.person} size={14} /> {me.name}
-                    {me.admin && <span className="acct-foot-k-admin"> · admin</span>}
-                  </span>
-                )}
-                <span className="acct-foot-email">
-                  {(server || chromeOdd) && <><span className="acct-foot-k">Code</span>{" "}</>}
-                  {account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in")}
-                </span>
-                {!server && chromeOdd && (
-                  <span
-                    className={`acct-foot-email ${account?.kit && account?.chrome && account.code && account.chrome.email !== account.code.email ? "differs" : ""}`}
-                  >
-                    <span className="acct-foot-k">Chrome</span>{" "}
-                    {account?.chrome
-                      ? account.chrome.email || account.chrome.profile
-                      : "not found"}
-                    {account?.chrome && !account.chrome.extension && (
-                      <span className="acct-foot-warn"> · no Claude extension</span>
-                    )}
-                  </span>
-                )}
-                {models.use && (
-                  <span className="acct-foot-email differs">
-                    <span className="acct-foot-k">Tasks</span>{" "}
-                    {models.label(models.use)}
-                  </span>
-                )}
-              </span>
-            ) : (
-              <span className="acct-foot-email">Service offline</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="link-btn settings-btn"
-            onClick={() => setSettings("general")}
-            data-tip="Settings · ⌘,"
-            aria-label="Settings"
-          >
-            <I.gear />
-          </button>
-          <button
-            type="button"
-            className="link-btn keys-btn"
-            onClick={() => setHelp(true)}
-            data-tip="All keys · ?"
-            data-hint="help"
-            aria-label="All keys"
-          >
-            <kbd>?</kbd>
-          </button>
+          <AccountRow
+            person={mp && me ? me.person : null}
+            name={me?.name || "You"}
+            admin={!!(mp && me?.admin)}
+            connected={connected}
+            lines={[
+              { k: "Code", v: account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in") },
+              ...(!server && chromeOdd
+                ? [{
+                    k: "Chrome",
+                    v: account?.chrome ? account.chrome.email || account.chrome.profile : "not found",
+                    warn: account?.chrome && !account.chrome.extension ? "no Claude extension" : undefined,
+                  }]
+                : []),
+              ...(models.use ? [{ k: "Tasks", v: models.label(models.use), strong: true }] : []),
+            ]}
+            onAccounts={() => setAccounts(true)}
+            onSettings={() => setSettings("general")}
+            onHelp={() => setHelp(true)}
+          />
         </div>
         {phone && (
           <nav className="phone-tabs" aria-label="Places">

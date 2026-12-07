@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://linedesk.github.io/taskdesk/">Website</a> ·
+  <a href="https://taskdesk.dev/">Website</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/security-model.md">Security model</a> ·
@@ -51,7 +51,7 @@ Agents keep working around the clock, also while your computer sleeps. You need 
 On a fresh server, as root:
 
 ```bash
-curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash
+curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
@@ -101,7 +101,7 @@ the commands to run, and a done card with a summary, screenshots and one-click n
 task, `1–9` pick an option, `E` archive, `→` next task, `⌘K` for everything.
 
 **Agents that finish real work.** Each agent has its own browser with your saved sign-ins. Logins and payment cards
-come from your password manager (1Password, Bitwarden or KeePassXC), approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
+come from your password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC), approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
 your phone, mail and calendar that stay locked until you approve, MCP connectors, commands on your computer, a
 terminal in every task.
 
