@@ -88,6 +88,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
     ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],
     ['⇧Z', 'Workflow: pause or resume the scheduled runs'],
+    ['D', 'Side pane: Changes (the folder\'s uncommitted diff)'],
+    ['F', 'Side pane: Files of the task folder (markdown rendered, edit saves by itself)'],
     ['T   or   ⌃`', 'Terminal'],
     ['L, then 1 – 9', `Open a link in ${linkTarget()}`],
     ...(isServerMode() ? [['L, then ⌥↵', 'Choose again where the link opens'] as [string, string]] : []),

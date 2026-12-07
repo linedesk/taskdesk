@@ -48,6 +48,8 @@ import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
+import { SidePane as FilesPane } from "./SidePane.tsx";
+import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
@@ -661,6 +663,8 @@ export function App() {
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
   // only the agent's next open_artifact replaces it.
+  // The side pane (SidePane.tsx) per task: Changes, Files and opened files. It shares the column right of the chat.
+  const [sidePanes, setSidePanes] = useState<Record<string, Pane>>({});
   const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
     try {
       return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
@@ -2301,6 +2305,24 @@ export function App() {
   }, [browserOpen]);
   // The docked browser and an artifact preview share the column right of the chat; the browser wins while open.
   const showPreview = !!(preview && task && !creating) && !browserDocked;
+  const sidePane = task && !creating && !task.incognito ? sidePanes[task.id] ?? null : null;
+  // The To-dos beside the task (⇧J) and this pane share the column: the one opened last shows.
+  const showSidePane = !!sidePane && !showPreview && !browserDocked && !side;
+  const setSidePane = useCallback((id: string, p: Pane | null) => setSidePanes((all) => {
+    const next = { ...all };
+    if (p) next[id] = p;
+    else delete next[id];
+    return next;
+  }), []);
+  // D / F: open the side pane on Changes or Files (the preview and the docked browser make room), or close it.
+  const toggleSidePane = useCallback((kind: "changes" | "files") => {
+    if (!task || task.incognito) return;
+    if (denied(task, "terminal")) return;
+    if (showPreview) setPreviewFor(task.id, null);
+    if (browserDocked) setBrowserOpen(null);
+    setSide(false);
+    setSidePane(task.id, showSidePane ? toggleTab(sidePane, { kind }) : openTab(sidePane, { kind }));
+  }, [task, denied, showPreview, browserDocked, showSidePane, sidePane, setPreviewFor, setSidePane]);
   const togglePreview = useCallback(() => {
     if (browserDocked) setBrowserOpen(null);
     if (showPreview && task) return setPreviewFor(task.id, null);
@@ -2521,6 +2543,22 @@ export function App() {
         keys: "V",
         when: !!task,
         run: () => togglePreview(),
+      },
+      {
+        id: "changes",
+        label: "Changes: the folder's uncommitted diff",
+        group: "This task",
+        keys: "D",
+        when: !!task && !task.incognito,
+        run: () => toggleSidePane("changes"),
+      },
+      {
+        id: "files",
+        label: "Files of the task folder",
+        group: "This task",
+        keys: "F",
+        when: !!task && !task.incognito,
+        run: () => toggleSidePane("files"),
       },
       {
         id: "terminal",
@@ -3448,6 +3486,8 @@ export function App() {
       else if (k === "t") act(() => void openShell());
       else if (k === "l" && task && !creating) act(() => setLinkPicker(true));
       else if (k === "v" && task && !creating) act(togglePreview);
+      else if (k === "d" && task && !creating && !pageView) act(() => toggleSidePane("changes"));
+      else if (k === "f" && task && !creating && !pageView) act(() => toggleSidePane("files"));
       else if (e.key === "?") act(() => setHelp(true));
       else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
     };
@@ -3460,6 +3500,7 @@ export function App() {
     togglePreview,
     showSide,
     phone,
+    toggleSidePane,
     toggleAwake,
     updateReady,
     srvCaps,
@@ -3931,7 +3972,7 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
       {!phone && (
@@ -4520,7 +4561,24 @@ export function App() {
         />
       )}
       {/* The details panel also next to the docked browser (chat · panel · browser). */}
-      {!showPreview && setupTaskOpen && !creating && !pageView && <SetupRail
+      {showSidePane && !pageView && task && sidePane && (
+        <FilesPane
+          taskId={task.id}
+          folder={folderName(task.cwd)}
+          pane={sidePane}
+          setPane={(p) => setSidePane(task.id, p)}
+          onPreview={() => {
+            setSidePane(task.id, null);
+            togglePreview();
+          }}
+          onBrowser={server && has("browser", caps) ? () => {
+            setSidePane(task.id, null);
+            setBrowserOpen({ url: isMine(task) ? openBrowserAsk(task, events) : undefined });
+          } : undefined}
+          onTerminal={() => void openShell()}
+        />
+      )}
+      {!showPreview && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail
           flash={flash}
           onTerminal={(what, star) => {
             if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
@@ -4531,7 +4589,7 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && (
+      {!showPreview && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && (
         <Panel
           task={task}
           events={events[task.id]}
