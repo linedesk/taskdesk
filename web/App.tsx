@@ -4351,18 +4351,24 @@ export function App() {
           <div className="list-head">
             <span>{TABS.find((t) => t.id === tab)?.icon ? TAB_NAME[tab] : ""}</span>
             {mp && !onlyMine && (
-              <nav className="who" aria-label="Whose tasks">
-                {(["mine", "all"] as const).map((w) => (
-                  <button
-                    type="button"
-                    key={w}
-                    className={who === w ? "on" : ""}
-                    onClick={() => setWho(w)}
-                    data-tip={w === "all" ? "Tasks of everyone, also the Bots a teammate works with · O" : "Your tasks and the Bots that ask you · O"}
-                  >
-                    {w === "all" ? "Everyone" : "Mine"}
-                  </button>
-                ))}
+              <nav className="who" role="radiogroup" aria-label="Whose tasks">
+                {(["mine", "all"] as const).map((w) => {
+                  const Icon = w === "all" ? I.people : I.user;
+                  return (
+                    <button
+                      type="button"
+                      key={w}
+                      role="radio"
+                      aria-checked={who === w}
+                      className={who === w ? "on" : ""}
+                      onClick={() => setWho(w)}
+                      data-tip={w === "all" ? "Tasks of everyone, also the Bots a teammate works with · O" : "Your tasks and the Bots that ask you · O"}
+                    >
+                      <Icon />
+                      {w === "all" ? "Everyone" : "Mine"}
+                    </button>
+                  );
+                })}
               </nav>
             )}
           </div>

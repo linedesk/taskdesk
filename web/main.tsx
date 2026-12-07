@@ -8,8 +8,7 @@ import '@fontsource/geist/600.css';
 import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/500.css';
 import './styles.css';
-// Styles of single features, after styles.css: one file each, so changes do not collide.
-import.meta.glob('./css/*.css', { eager: true });
+import './featurestyles.ts';
 import { App } from './App.tsx';
 import { reportError, watchErrors } from './errors.ts';
 import { BugReport } from './BugReport.tsx';
