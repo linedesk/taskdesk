@@ -90,26 +90,32 @@ def png(path):
         rows.append(line); prev = line
     return w, h, bpp, rows
 w, h, bpp, rows = png(sys.argv[1])
-px = [tuple(rows[y][x * bpp:x * bpp + 3]) for y in range(int(h * .80), int(h * .97), 2) for x in range(int(w * .45), int(w * .88), 2)]
+x0, x1, y0, y1 = map(float, sys.argv[2:6])
+px = [tuple(rows[y][x * bpp:x * bpp + 3]) for y in range(int(h * y0), int(h * y1), 2) for x in range(int(w * x0), int(w * x1), 2)]
 bg = sorted(px)[len(px) // 2]
 # Glass is nearly the background's color: its rim and shadow differ by a few levels only.
 off = sum(1 for q in px if max(abs(q[k] - bg[k]) for k in range(3)) > 5)
 print(f'{off / len(px):.4f}')
 PY
-clear_bottom() {
-  local r; r="$(python3 "$OUT/check.py" "$OUT/$1.png")"
-  if python3 -c "import sys; sys.exit(0 if float('$r') < 0.003 else 1)"; then echo "ok    $1 (bottom clear)"; else echo "FAIL  $1: something is drawn at the bottom of the empty right page ($r)"; FAIL=1; fi
+# clear <shot> <what> x0 x1 y0 y1: that part of the shot (fractions of its size) is plain background.
+clear() {
+  local r; r="$(python3 "$OUT/check.py" "$OUT/$1.png" "$3" "$4" "$5" "$6")"
+  if python3 -c "import sys; sys.exit(0 if float('$r') < 0.003 else 1)"; then echo "ok    $1 ($2 clear)"; else echo "FAIL  $1: something is drawn $2 ($r)"; FAIL=1; fi
 }
+# The open Duo with no task open: the bottom of the right page, left of the side strip.
+clear_bottom() { clear "$1" "at the bottom of the empty right page" .45 .88 .80 .97; }
+# The closed Duo with the chat open: below the reply box, above the home indicator (the back button belongs in the strip).
+clear_under_reply() { clear "$1" "under the reply box" .30 .60 .945 .965; }
 
 # 1. Open: a task closes in the split view.
 pose Open; launch; inner 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
 # 2. Open → Closed → Open → Closed → Open with a task open, then it closes.
-launch; pose Closed; outer 2-closed-chat; pose Open; inner 2-reopened-chat; pose Closed; outer 2-closed-again; pose Open
+launch; pose Closed; outer 2-closed-chat; clear_under_reply 2-closed-chat; pose Open; inner 2-reopened-chat; pose Closed; outer 2-closed-again; clear_under_reply 2-closed-again; pose Open
 inner 2-open-chat; close_task; inner 2-closed-task; clear_bottom 2-closed-task
 # 3. Closed: back to the list, then unfold.
 pose Closed; launch; close_task; outer 3-closed-list; pose Open; inner 3-opened-list; clear_bottom 3-opened-list
 # 4. Partly folded and back with a task open, then it closes.
-launch; pose "Partially Open"; inner 4-partly-chat; pose Open; pose Closed; outer 4-closed-chat; pose Open
+launch; pose "Partially Open"; inner 4-partly-chat; pose Open; pose Closed; outer 4-closed-chat; clear_under_reply 4-closed-chat; pose Open
 close_task; inner 4-closed-task; clear_bottom 4-closed-task
 # 5. Folded and unfolded while the app is in the background, then the task closes.
 pose Closed; launch; xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 2
