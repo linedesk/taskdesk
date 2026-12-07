@@ -3221,7 +3221,7 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-src-head { display: flex; align-items: center; gap: 10px; }
 .ib-src-name { display: flex; flex-direction: column; line-height: 18px; min-width: 0; }
 .ib-src-name .muted { font-size: var(--fs-xs); }
-.ib-level select, .ib-add select, .ib-add input, .ib-pick select { height: 28px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); padding: 0 8px; font: inherit; font-size: var(--fs-sm); }
+.ib-add input { height: 28px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); padding: 0 8px; font: inherit; font-size: var(--fs-sm); }
 .ib-add input { flex: 1; min-width: 140px; }
 .ib-add .row { gap: 8px; }
 .ib-add p { margin: 0; font-size: var(--fs-xs); }
