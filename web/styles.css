@@ -585,16 +585,17 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .skel-bar { height: 5px; margin-top: 14px; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .skel-line, .skel-bar, .pick-list.refreshing .ubar-fill { animation: none; } }
-.acct-row > kbd { grid-row: span 3; align-self: start; margin-top: 1px; }
-.acct-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.acct-email { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct-row > kbd, .acct-row > .kbd-space { grid-row: span 3; align-self: start; margin-top: 1px; }
+.acct-row > :not(kbd):not(.kbd-space) { grid-column: 2; }
+.acct-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.acct-email { font-weight: 500; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-sub { color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; }
 .badge { font-size: var(--fs-2xs); font-weight: 500; padding: 1px 7px; border-radius: 9px; background: var(--surface-strong); color: var(--ink-muted); white-space: nowrap; }
 .badge.now { background: var(--action); color: var(--on-action); }
 .badge.bad { background: var(--danger-soft); color: var(--danger); }
-.acct-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.acct-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 2px; }
 .ubar { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ubar-top { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.ubar-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; white-space: nowrap; font-size: var(--fs-xs); color: var(--ink-muted); }
 .ubar-top b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ubar-track { height: 5px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
 .ubar-fill { height: 100%; background: var(--action); border-radius: 3px; }
@@ -769,8 +770,24 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .preview-hint { flex-basis: 100%; color: var(--ink-faint); }
 .preview-error { flex-basis: 100%; color: var(--danger, #c0392b); }
 .preview-note.ok { animation: preview-note-out 4s forwards; }
+/* The element picker (picker.ts): its button lit while on, a bar that says how it works, the pick on tiles and in the chat. */
+.preview-head .icon-btn[aria-pressed="true"] { background: #2f6feb; color: #fff; }
+.preview-note.pick-note { display: flex; align-items: center; gap: 10px; justify-content: space-between; color: var(--ink); background: rgb(47 111 235 / .09); }
+.pick-note kbd { font: 600 10px/1 var(--font-mono); padding: 2px 4px; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.attach-tile.picked { box-shadow: 0 0 0 2px rgb(47 111 235 / .55); }
+.attach-tile.picked .attach-tile-open img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
+.attach-tile-pick { position: absolute; z-index: 81; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
+.attach-tile-pick svg { width: 12px; height: 12px; }
+.attach.picked .attach-icon { color: #2f6feb; }
+.msg-picks { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.msg-pick { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.msg-pick svg { flex: none; width: 13px; height: 13px; color: #2f6feb; }
+.msg-pick-n { flex: none; font-weight: 600; color: var(--ink); }
+.msg-pick-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-pick-src { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2xs); }
 @keyframes preview-note-out { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .preview-view { flex: 1; min-height: 0; width: 100%; display: flex; background: #fff; }
+.preview-frame { border: 0; display: block; }
 /* The server browser docked right of the chat: its own width (drag the left edge), like a browser's side panel. */
 .app.with-preview.with-browser { grid-template-columns: 268px minmax(360px, 1fr) minmax(0, var(--dock-w, 1.25fr)); }
 /* Details panel and docked browser together: chat · panel · browser (the panel is placed before the browser). */
@@ -878,6 +895,7 @@ body.dock-dragging .bp-stage { pointer-events: none; }
 .media-tile { flex: none; display: block; width: 160px; height: 96px; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: zoom-in; transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s ease, border-color .18s ease; }
 video.media-tile { width: 240px; height: 135px; object-fit: cover; background: #000; cursor: auto; }
 .media-tile img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+.media-tile.picked img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
 button.media-tile:hover { transform: translateY(-1px); border-color: var(--ink-faint); box-shadow: 0 8px 22px -12px rgb(var(--ink-rgb) / .4); }
 button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .media-tile { transition: none; } button.media-tile:hover { transform: none; } }
@@ -2510,8 +2528,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Footer: one row like Claude Code's desktop app: avatar, name · role, chevron; a click opens the menu above it */
 .side-foot { display: block; padding: 8px; }
 .acct-row-wrap { position: relative; }
-.acct-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; color: var(--ink); font-size: var(--fs-md); text-align: left; cursor: pointer; }
-.acct-row:hover, .acct-row.on { background: var(--sidebar-hover); }
+.side-acct-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; color: var(--ink); font-size: var(--fs-md); text-align: left; cursor: pointer; }
+.side-acct-row:hover, .side-acct-row.on { background: var(--sidebar-hover); }
 .acct-row-avatar { position: relative; flex: none; display: inline-flex; }
 .acct-row-avatar .avatar { vertical-align: 0; box-shadow: none; }
 .acct-row-off { position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--sidebar); }
@@ -2519,7 +2537,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .acct-row-role { flex: none; margin-left: -4px; color: var(--ink-faint); font-size: var(--fs-sm); }
 .acct-row-role.bad { color: var(--danger); }
 .acct-row-chev { margin-left: auto; flex: none; display: inline-flex; color: var(--ink-faint); transform: rotate(90deg); transition: transform .15s; }
-.acct-row.on .acct-row-chev { transform: rotate(-90deg); }
+.side-acct-row.on .acct-row-chev { transform: rotate(-90deg); }
 .acct-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.16); }
 .acct-menu button { box-shadow: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: var(--fs-sm); text-align: left; white-space: nowrap; cursor: pointer; }
 .acct-menu button:hover { background: var(--surface-hover); }
@@ -3074,7 +3092,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 }
 :where(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="tel"]).plain, .set-input { height: var(--control-h-sm); }
 textarea.plain { padding: 8px 10px; }
-:where(input, textarea, select):focus-visible { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
+/* The focus ring only on fields that draw a box; borderless fields (the reply box, search boxes, the palette) stay plain. */
+:where(input, textarea).plain:focus-visible, .set-input:focus-visible, select:focus-visible { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
 
 /* Select: the browser's control without its arrow, our chevron instead (works on every <select> of the app). */
 select:not([multiple]):not([size]) {
@@ -3273,3 +3292,24 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-agent .bot-tiles { display: none; }
 .ib-style-text .ib-profile { white-space: normal; }
 .ib-profile p { margin: 0 0 6px; }
+.mgroup-head { flex-direction: row; align-items: center; gap: 12px; }
+.mgroup-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mgroup-actions { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 500; letter-spacing: 0; }
+.set-label-2 { flex-direction: column; align-items: flex-start; gap: 1px; }
+.set-sub { font-size: var(--fs-sm); color: var(--ink-muted); }
+.live-word { color: var(--add); }
+.set-value { display: inline-flex; align-items: center; gap: 8px; }
+/* Row actions in settings groups are outline buttons, never bare text (docs/ui.md rule 1). */
+.mgroup .btn.ghost:not(.danger):not(.icon) { background: var(--surface); box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05); }
+.mgroup .btn.ghost:not(.danger):not(.icon):hover:not(:disabled) { background: var(--surface-hover); }
+.mgroup > div + div > .mrow:first-child { border-top: 1px solid var(--line); }
+.mpage-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mpage-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+.mpage-sub { margin: 0; color: var(--ink-muted); font-size: var(--fs-md); }
+.mpage-head.with-sub { align-items: flex-start; }
+.infotip-card ul { margin: 6px 0 0; padding-left: 18px; }
+/* Key legends stay in the pop-up dialogs; on a settings page the keys are in the tooltips and the ? help. */
+.dialog.embedded .dialog-bar .composer-hint { display: none; }
+.dialog.embedded > h2, .dialog.embedded > .dialog-title h2 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -0.02em; }
+.dialog.embedded .dialog-lede { font-size: var(--fs-md); color: var(--ink-muted); }
+.acct-note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ink-muted); }
