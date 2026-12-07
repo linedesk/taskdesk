@@ -38,6 +38,7 @@ import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
+import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
 import { CHAT_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
@@ -944,6 +945,13 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
       const text2 = owner ? await shareUploads(owner, task.cwd, taskId, forAgent, incog) : forAgent;
+      // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
+      if (run.inbox.closed || running.get(taskId) !== run) {
+        const now = running.get(taskId);
+        const full = incog ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
+        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, [ev.id]);
+        return void (await runTurn(getTask(taskId) ?? task, incog ? text2 : text2 + note, mode, by, askId, false, who, [ev.id]));
+      }
       run.inbox.push(incog ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), [ev.id]);
       return;
     }
@@ -1223,7 +1231,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
     if (run.lastUuid && can(engineOf(provider), 'rewind') && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
-    running.delete(task.id);
+    // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
+    if (running.get(task.id) === run) running.delete(task.id);
     clearTimeout(run.idleTimer);
     run.inbox.close();
     if (!run.parked) endSubagents(task.id);
@@ -1248,6 +1257,19 @@ const NO_ACCOUNT = 'has no Claude account Taskdesk can use (⇧A).';
 
 /** The login of a turn as env (single-user: into the session's env as today) and the account id. */
 async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null }> {
+  // A private session on the Mac: an account of the Taskdesk server first (privatelogin.ts), else the Mac's own login.
+  if (!isServer()) {
+    const s = await privateServerLogin();
+    if (s) {
+      if (s.account !== task.account) {
+        updateTask(task.id, { account: s.account });
+        activity(task.id, 'account', `Claude account ${s.email} from your Taskdesk server`);
+      }
+      return { env: s.env, account: s.account };
+    }
+    // Back on the Mac's own login: the task no longer names a server account.
+    if (isServerAccount(task.account)) updateTask(task.id, { account: null });
+  }
   const r = await loginFor(owner?.id ?? null, task);
   if (!r && owner) throw new Error(`${owner.name} ${NO_ACCOUNT}`);
   return r ? { env: r.secrets, account: r.accountId || null } : { env: {}, account: null };
@@ -2225,9 +2247,28 @@ async function afterTurn(taskId: string, run: Run) {
   afterTurnHandover(taskId);
 }
 
+/** A newer turn of the task started while this one was ending (a message came during an await of afterTurn): that
+ *  turn owns the task's state now. */
+const newerTurn = (taskId: string, run: Run) => {
+  const cur = running.get(taskId);
+  return cur && cur !== run && !cur.parked ? cur : null;
+};
+/** A newer turn runs, or a person's turn is still deciding where it runs (placement: not in `running` yet). */
+const newerStarted = (taskId: string, run: Run) => !!newerTurn(taskId, run) || placing.has(taskId) || placeStarts.has(taskId);
+
 async function settleTurn(taskId: string, run: Run) {
   const task = getTask(taskId);
   if (!task) return;
+  // Messages this session did not read go to the newer turn; its state stays as it set it.
+  const newer = newerTurn(taskId, run);
+  if (newer) {
+    const left = [...run.inbox.unread.values(), ...run.inbox.late];
+    run.inbox.settle();
+    for (const p of left) newer.inbox.push(p.text, p.evIds);
+    scheduledRuns.delete(taskId);
+    runJobs.delete(taskId);
+    return;
+  }
   const { outcome, mode } = run;
   const scheduled = scheduledRuns.delete(taskId);
   const jobId = runJobs.get(taskId);
@@ -2309,6 +2350,29 @@ async function settleTurn(taskId: string, run: Run) {
     getProvider(task.provider).kind === 'claude' &&
     !outcome.limit &&
     [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
+  // A private session on an account of the Taskdesk server (privatelogin.ts): the server keeps that account's limits
+  // and problems. It hears about this one, and the turn goes on at once with the next account it gives out.
+  if (isServerAccount(run.account) && getProvider(task.provider).kind === 'claude' && !outcome.aborted) {
+    const limited = outcome.limit && !outcome.limit.partial ? outcome.limit : null;
+    const problem = limited ? null : loginFailed ? { reason: 'Claude rejected the token of this account.', auth: true } : outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
+    if (limited || problem) {
+      const from = serverAccountName(run.account);
+      reportServerAccount(run.account, limited ? { limit: { resetsAt: limited.resetsAt } } : { problem: true });
+      const next = await privateServerLogin();
+      if (next && next.account !== run.account) {
+        activity(taskId, 'account', `Account switched from ${from} to ${next.email}: ${limited ? 'usage limit' : problem!.reason}`);
+        const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        await runTurn(task, text, 'continue', 'system');
+        return;
+      }
+      const why = limited ? limited.text.replace(/[.!]?$/, '.') : `${from}: ${problem!.reason.replace(/[.!]?$/, '.')}`;
+      addEvent(taskId, { kind: 'status', text: `${why} No other Claude account of your Taskdesk server is usable right now. Reply to try again (this computer's own Claude login is used when the server has none), or switch the account or provider (⇧A).` });
+      updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: limited?.resetsAt ?? null });
+      run.keepFresh = true;
+      return;
+    }
+  }
   if (loginFailed && onServerClaude) {
     serverTokenRejected(run.account ?? null, task.owner ?? null);
     outcome.limit = { text: 'Claude rejected the token of this Claude account (run claude setup-token again).', resetsAt: null };
@@ -2373,6 +2437,7 @@ async function settleTurn(taskId: string, run: Run) {
       if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
       // While Claude is out, only providers not paid per use (also on a second hop).
       const to = await limitFallback(task, !claudeReadyFor(owner));
+      if (newerStarted(taskId, run)) return;
       if (to) {
         const cur = getTask(taskId) ?? task;
         const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
@@ -2401,6 +2466,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   routeErrors(taskId, !!outcome.error);
   if (!outcome.error) await routeTurnDone(taskId);
+  if (newerStarted(taskId, run)) return;
   // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
   // not help and it is no Taskdesk bug to report. Say so and how to go on.
   if (outcome.error && !task.place && task.cwd && !fs.existsSync(task.cwd)) {

@@ -5,7 +5,7 @@ import { I } from './icons.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
-import { isMultiplayer } from './team.ts';
+import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
 import { CloseButton, Surface } from './surface.tsx';
@@ -61,6 +61,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⌘O', 'Folder'],
     ['⇧⌘M', 'Model'],
     ['⇧⌘P', 'Place'],
+    ['R   or   ↵  (focus outside the text)', 'Back into the text field'],
     ...(inElectron && server ? [['⇧⌘I', 'Private: only on this computer'] as [string, string]] : []),
     ...(has('incognito', caps) ? [['⇧⌘U', 'Incognito: the agent knows nothing of you'] as [string, string]] : []),
     ['#Reply', ''],
@@ -116,16 +117,27 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧Y', 'Usage: where the Claude limits go'],
     ['⇧D', 'Your computer'],
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
+    ['⇧D, A', 'Run on my computer without asking (or ask again)'],
+    ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
     ['⇧I', 'Pair phone'],
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
-    ...(server ? ([['⇧E', 'Server browser: docked / full screen']] as [string, string][]) : []),
+    ...(server ? ([['⇧V', 'Server browser: docked / full screen']] as [string, string][]) : []),
     ['⇧Q', 'Report a bug or share an idea with the Taskdesk team'],
     ['⇧S', 'Setup session'],
     ['⇧U', 'Update Taskdesk'],
     ['⇧W', 'Keep awake'],
     ['⌥⌘L', 'Taskdesk left, Chrome right'],
     ['⌥⌘P', 'Private sessions'],
+    ['#Settings pages', ''],
+    ['D  (Usage)', 'Last 7 / 14 / 30 days'],
+    ['M  (Usage)', 'One calendar month'],
+    ['← / →  (Usage, month)', 'Month before / after'],
+    ['T  (Usage, month)', 'Back to this month'],
+    ['N  (Passwords)', 'New vault'],
+    ['I  (Passwords)', 'Import passwords from another password manager'],
+    ['C  (Taskdesk network)', 'A join code for the desktop app on another computer'],
+    ['P  (Taskdesk network)', 'A join code for the iPhone app'],
     ['esc', 'Leave a field, close dialogs'],
   ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
   const [q, setQ] = useState('');
@@ -441,7 +453,7 @@ export function AccountSwitch({
       else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
       else if (e.key === 's' && prov?.loginCommand) terminal(prov, 'login');
       else if (e.key === 's' && acct) signIn(acct.email, false);
-      else if (e.key === 'Backspace' && prov) {
+      else if (e.key === 'Backspace' && prov && amAdmin()) {
         if (removing !== prov.id) setRemoving(prov.id);
         else {
           // Instant: the row goes at once; a failure brings it back with the error.
