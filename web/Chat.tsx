@@ -5,6 +5,7 @@ import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imager
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { workingText } from "./working.ts";
 import { TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -1732,10 +1733,21 @@ export function Chat(props: {
         )}
         {task.busy && (
           <div className="working">
-            <span className="spark" />
+            <span className="work-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
             <span>
               {task.status === "working"
-                ? "Working"
+                ? (() => {
+                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, now - (task.turnStartedAt ?? now), nowLine(task)?.text);
+                    return (
+                      <span key={w.slot} className={`work-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
+                        {w.text}
+                      </span>
+                    );
+                  })()
                 : explaining
                   ? "Explaining"
                   : task.pending === "ask" || task.pending === "done"
