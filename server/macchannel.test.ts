@@ -25,6 +25,12 @@ fs.writeFileSync(
     people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
   }),
 );
+// Two company accounts for everyone (private sessions on the Mac get their logins from here, privatelogin.ts).
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+process.env.TASKDESK_ACCOUNT_ONE_TOKEN = `sk-ant-oat01-${'a'.repeat(40)}`;
+process.env.TASKDESK_ACCOUNT_ONE_EMAIL = 'one@example.com';
+process.env.TASKDESK_ACCOUNT_TWO_TOKEN = `sk-ant-oat01-${'b'.repeat(40)}`;
+process.env.TASKDESK_ACCOUNTS = 'one,two';
 const sock = path.join(dir, 'serve.sock');
 process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
 
@@ -510,4 +516,26 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   await until(() => mc.macStatus('ann').pending?.id === 'nMac', 'asks again after Forget');
   agent.stopMacAgent();
   mc.unpair('ann');
+});
+
+test('a private session on the Mac gets a login of the server; a limit it reports moves the next one to the other account', async () => {
+  from = '100.64.0.201';
+  login = 'ann@example.com';
+  agent.startMacAgent();
+  await until(() => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann'), 'hello');
+  if (!mc.macConnected('ann')) mc.answerPairing('ann', true);
+  await until(() => mc.macConnected('ann') && agent.macAgentStatus().state === 'connected', 'connected');
+  const first = await agent.askServer({ t: 'claude-login' });
+  assert.equal(first?.account, 'one');
+  assert.equal(first?.email, 'one@example.com');
+  assert.equal(first?.token, `sk-ant-oat01-${'a'.repeat(40)}`);
+  assert.ok(agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'one', resetsAt: Date.now() + 3_600_000 }));
+  // The report has no answer: the next question goes out after it on the same socket, so the server has it by then.
+  const next = await agent.askServer({ t: 'claude-login' });
+  assert.equal(next?.account, 'two');
+  // A report about an account that is not there changes nothing; a bad message is dropped.
+  agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'nope' });
+  agent.tellServer({ t: 'claude-account', kind: 'problem', account: 'two' });
+  assert.equal((await agent.askServer({ t: 'claude-login' }))?.account, 'two');
+  agent.stopMacAgent();
 });

@@ -32,6 +32,7 @@ import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
+import { loginForMac, macAccountReport } from './accounts.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -623,6 +624,22 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         console.log(`[mac] ${node.name} asks to be paired${person ? ` (${person})` : ''}`);
         changed(person);
       }
+      return;
+    }
+    // Private sessions on this Mac (privatelogin.ts) run on the person's Claude accounts of this server: one login per
+    // turn, picked like for their tasks here; a limit or a problem comes back, so the next pick skips that account.
+    if (m.t === 'claude-login' && typeof m.id === 'string' && conn.ready) {
+      const id = m.id;
+      void loginForMac(conn.person)
+        .catch(() => null)
+        .then((l) => send({ t: 'answer', id, ...(l ?? {}) }));
+      return;
+    }
+    if (m.t === 'claude-account' && conn.ready) {
+      const r = m as { account?: unknown; resetsAt?: unknown; reason?: unknown; auth?: unknown; kind?: unknown };
+      if (typeof r.account !== 'string' || r.account.length > 200) return;
+      if (r.kind === 'limit') macAccountReport(conn.person, r.account, { limit: { resetsAt: typeof r.resetsAt === 'number' && r.resetsAt > Date.now() ? r.resetsAt : null } });
+      else if (r.kind === 'problem' && typeof r.reason === 'string') macAccountReport(conn.person, r.account, { problem: { reason: r.reason.slice(0, 300), auth: r.auth === true } });
       return;
     }
     if (m.t === 'guard-local' && conn.ready) {

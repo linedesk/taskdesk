@@ -1192,3 +1192,34 @@ export function reloginNow(ctx: Ctx, key: string): string {
 let reloginStarter: ((a: { id: string; email: string; owner: string }, person: string | null, force: boolean) => string | null) | null = null;
 /** index.ts: how to start a re-login run (relogin.ts), kept out of this module's imports. */
 export const setReloginStarter = (fn: typeof reloginStarter) => void (reloginStarter = fn);
+
+// ---- Private sessions on the Mac (privatelogin.ts): the person's Claude accounts of this server ----
+
+/**
+ * The login a private session on the person's paired Mac gets for one turn: picked like for their tasks here, so it
+ * is an account they may use, and limits and problems the Mac reports (macAccountReport) count for both sides. The
+ * token goes only to that Mac's channel (macchannel.ts), like the token of a server session that runs on the Mac.
+ */
+export async function loginForMac(person: string | null): Promise<{ account: string; email: string; token: string } | null> {
+  if (!isServer()) return null;
+  const r = await loginFor(person);
+  const token = r?.secrets.CLAUDE_CODE_OAUTH_TOKEN;
+  if (!r || !r.accountId || !token) return null;
+  const email = mp() ? registry().accounts.find((a) => a.id === r.accountId) : srvAccounts().find((a) => a.id === r.accountId);
+  return { account: r.accountId, email: email ? accountName(email) : r.accountId, token };
+}
+
+/** A private session on the Mac hit a limit or a problem with an account loginForMac gave out. Only that person's accounts count. */
+export function macAccountReport(person: string | null, account: string, what: { limit?: { resetsAt: number | null }; problem?: { reason: string; auth: boolean } }): void {
+  if (!isServer() || !account) return;
+  if (mp()) {
+    const a = registry().accounts.find((x) => x.id === account);
+    if (!a || !person || !mayUse(a, person)) return;
+    if (what.limit) mpLimitHit(account, what.limit.resetsAt, true);
+    else if (what.problem) accountProblemHit(account, what.problem, person);
+    return;
+  }
+  if (!srvAccounts().some((a) => a.id === account)) return;
+  if (what.limit) serverLimitHit(account, what.limit.resetsAt, true);
+  else if (what.problem?.auth) serverTokenRejected(account, person);
+}
