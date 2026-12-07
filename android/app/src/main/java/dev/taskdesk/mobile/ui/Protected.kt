@@ -280,7 +280,7 @@ private fun AddAccountDialog(pr: VaultProvider, onDismiss: () -> Unit, onSignIn:
         title = { Text("Add ${pr.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Allow writing", Modifier.weight(1f)); Switch(write, { write = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Allow writing", Modifier.weight(1f)); Switch(write, { write = it }, colors = tdSwitchColors()) }
                 Text(if (write) "Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart." else "Tasks can only read. You can add it again later with writing.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(label, { label = it }, singleLine = true, label = { Text("Name (optional)") }, placeholder = { Text("e.g. private") })
                 Text("The connector's name is ${pr.id}-<name>; empty: from the address.", style = MaterialTheme.typography.bodySmall)
@@ -547,7 +547,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                         Text("Run on my computer without asking")
                         HelpText("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back.")
                     }
-                    Switch(m.auto?.on == true, vm::setMacAuto)
+                    Switch(m.auto?.on == true, vm::setMacAuto, colors = tdSwitchColors())
                 }
             }
         }

@@ -68,3 +68,13 @@ object HelpRules {
         return if (i < 0) text else text.substring(0, i + 1)
     }
 }
+
+/** Switch colors of the web (docs/ui.md): on = ink, off = a filled grey track with a white thumb, no outline. */
+@Composable
+fun tdSwitchColors(): androidx.compose.material3.SwitchColors {
+    val p = LocalPalette.current
+    return androidx.compose.material3.SwitchDefaults.colors(
+        checkedTrackColor = p.ink, checkedThumbColor = p.onInk, checkedBorderColor = Color.Transparent,
+        uncheckedTrackColor = p.surfaceStrong, uncheckedThumbColor = p.surface, uncheckedBorderColor = Color.Transparent,
+    )
+}
