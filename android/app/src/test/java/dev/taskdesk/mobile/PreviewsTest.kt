@@ -66,7 +66,7 @@ class PicksTest {
     @Test
     fun everyCase() {
         val text = javaClass.classLoader!!.getResource("picker.cases.json")!!.readText()
-        val cases = Json.parseToJsonElement(text).jsonArray
+        val cases = Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
         assertTrue(cases.size >= 3)
         for (c in cases) {
             val o = c.jsonObject
