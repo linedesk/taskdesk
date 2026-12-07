@@ -56,7 +56,9 @@ export type StoredItem = {
   updatedAt: number;
   fields: Partial<Record<Field, Sealed>>;
   /** The values before each change (newest first, at most 10): a change never loses a password, so agents may make one. */
-  history?: { at: number; fields: Partial<Record<Field, Sealed>> }[];
+  history?: { at: number; fields: Partial<Record<Field, Sealed>>; /** an agent set these values (login_change) */ agent?: true }[];
+  /** An agent set the current values (login_change): when they go into the history, they are the first to drop out. */
+  agentSet?: true;
   /** Deleted into the archive (restorable); left out of every list and of the website logins. */
   archivedAt?: number;
 };
@@ -166,7 +168,7 @@ function openField(person: string, v: StoredVault, priv: Buffer, it: StoredItem,
 
 // ---------- items ----------
 
-export type ItemInput = { kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
+export type ItemInput = { /** the change is an agent's (login_change), set only by agentChange */ agent?: boolean; kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 const cleanUrls = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).filter((u): u is string => typeof u === 'string').map((u) => u.trim()).filter((u) => u && hostOf(u)))].slice(0, 10).map((u) => u.slice(0, 500));
 const digits = (s: unknown) => (typeof s === 'string' ? s.replace(/\D/g, '') : '');
@@ -192,6 +194,14 @@ export function putItem(person: string, slug: unknown, input: ItemInput & { id?:
   return it;
 }
 
+/** At most 10 versions, newest first. Values an agent set drop out first (oldest first), so any number of agent
+ *  changes never push out a value the person set, nor the original. Pure, for tests. */
+export function trimHistory<T extends { agent?: true }>(all: T[], max = 10): T[] {
+  const out = [...all];
+  for (let i = out.length - 1; out.length > max && i >= 0; i--) if (out[i].agent) out.splice(i, 1);
+  return out.slice(0, max);
+}
+
 function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number): StoredItem {
   const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
   if (typeof input.id === 'string' && !had) throw new Error('No such item.');
@@ -212,9 +222,13 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (title) it.title = title;
   // The old values go into the history before a secret changes.
   if (had && Object.keys(had.fields).length && (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null)) {
-    const all = [{ at: now, fields: { ...had.fields } }, ...(it.history ?? [])];
-    // At most 10, but the oldest always stays: many changes in a row (an agent's) never push out the original.
-    it.history = all.length > 10 ? [...all.slice(0, 9), all[all.length - 1]] : all;
+    const all = [{ at: now, fields: { ...had.fields }, ...(had.agentSet ? { agent: true as const } : {}) }, ...(it.history ?? [])];
+    it.history = trimHistory(all);
+  }
+  const secret = (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null);
+  if (secret) {
+    if (input.agent === true) it.agentSet = true;
+    else delete it.agentSet;
   }
   if (!it.title) it.title = it.hosts[0] ?? (typeof input.username === 'string' && input.username.trim() ? input.username.trim().slice(0, 120) : 'Untitled');
   for (const f of ['username', 'password', 'otp', 'notes'] as const) {
@@ -646,7 +660,7 @@ export function agentChange(person: string, a: { op?: string; vault?: string; it
     if (input.urls !== undefined || input.title !== undefined) throw new Error(`Only the person changes the website or the title of a saved login (Settings › Passwords). Create a new login for another site.`);
     const empty = (['username', 'password', 'otp', 'notes'] as const).filter((k) => input[k] === '');
     if (empty.length) throw new Error(`Only the person empties a field (${empty.join(', ')}) in Settings › Passwords.`);
-    putItem(person, v.slug, { id: it.id, ...input });
+    putItem(person, v.slug, { id: it.id, ...input, agent: true });
     const what = Object.entries(input).filter(([, x]) => x !== undefined).map(([k]) => (k === 'urls' ? 'url' : k));
     return { item: it.id, text: `Changed ${what.join(', ') || 'nothing'} of "${it.title}" in ${v.name}${generated ? ' (a new strong password)' : ''}. The old values stay in its history.`, line: `Changed ${what.join(', ')} of the login "${it.title}" in ${v.name}` };
   }

@@ -393,6 +393,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         if (body.tier !== 'free' && body.tier !== 'item') throw new Error('tier must be "free" or "item".');
         // An add, never a replacement: a vault of that name goes first (swipe to remove).
         if (vaultsOf(person).some((v) => v.slug === slugOf(String(body.name ?? '')))) throw new Error(`${String(body.name)} is set up already: remove it first.`);
+        if (isOwnVault(person, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Taskdesk vault already has that name. Pick another name.' });
         // The phone's copy first (it must fit this phone's key), so a refused copy leaves nothing behind.
         const k = phoneKeyOf(person);
         if (!k || !isSealed(body.sealed, k.publicKey)) throw new Error('The sealed token does not fit this phone\'s key.');
@@ -402,7 +403,6 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
           if (typeof body.token !== 'string') throw new Error('A vault that fills at once needs a read-only token for the server.');
           await checkOneVault(body.token.trim());
           const index = JSON.parse(JSON.stringify(await checkFreeToken(body.token.trim(), String(body.name ?? '')))) as unknown[];
-          if (isOwnVault(person, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Taskdesk vault already has that name. Pick another name.' });
           putVault(person, { name: body.name, account: body.account, tier: 'free', token: body.token.trim(), index });
         }
         return json(res, 200, { vault: vaultInfo(setPhoneToken(person, { name: body.name, account: body.account, sealed: body.sealed })) });
