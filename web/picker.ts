@@ -620,7 +620,8 @@ export type PickedShown = { n: number; what: string; source: string; selector: s
 
 const ATTACHED = 'Attached files (open them with the Read tool):';
 
-/** A message's text without its block, and the elements in it. */
+/** A message's text without its block, and the elements in it. The phone apps read it back the same way: their
+ *  cases are web/picker.cases.json (web/picker.test.ts, ios/TaskdeskTests/PicksTests.swift); change them together. */
 export function splitPicks(text: string): { body: string; picks: PickedShown[] } {
   const i = text.indexOf(`\n${PICKED_HEAD}\n`);
   const at = i >= 0 ? i + 1 : text.startsWith(`${PICKED_HEAD}\n`) ? 0 : -1;

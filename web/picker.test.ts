@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { PICKED_HEAD, pickBlock, pickLines, pickScript, sourceOf, splitPicks, type Picked } from './picker.ts';
 import { excerptOf } from './quote.ts';
@@ -95,4 +96,13 @@ test('the page script is one expression that calls the function with its options
   assert.ok(s.endsWith('({"stop":true})'));
   // Self-contained: it parses on its own.
   assert.doesNotThrow(() => new Function(`return ${s.replace(/\(\{"stop":true\}\)$/, '')}`));
+});
+
+// The same cases the phone apps read back (ios/TaskdeskTests/PicksTests.swift): change them together.
+test('the shared cases of web/picker.cases.json', () => {
+  const { cases } = JSON.parse(fs.readFileSync(new URL('./picker.cases.json', import.meta.url), 'utf8')) as {
+    cases: Array<{ name: string; text: string; body: string; picks: ReturnType<typeof splitPicks>['picks'] }>;
+  };
+  assert.ok(cases.length >= 5);
+  for (const c of cases) assert.deepEqual(splitPicks(c.text), { body: c.body, picks: c.picks }, c.name);
 });
