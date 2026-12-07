@@ -39,6 +39,11 @@ import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 
 const mp = () => isServer() && isMultiplayer();
+/** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
+ * their agent), adds, edits or removes a provider, since its address and key name decide where every person's prompts
+ * and keys go. Keys and sign-ins stay each person's own. */
+const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && ctx.actor.kind === 'person' && !ctx.via);
+const PROVIDERS_ADMIN = 'Only an admin can change the providers of a shared server.';
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
   const limitedUntil = providerLimitedUntil(person, st.id);
@@ -146,6 +151,7 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts.length === 2) {
       if (method === 'GET') return json(res, 200, { providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), use: shownUse(getSettings().use) });
       if (method === 'POST') {
+        if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
         try {
           const p = addProvider({
@@ -187,6 +193,7 @@ export function register(router: Router) {
       const st = await providerStatus(p, ctx.person);
       try {
         if (parts[3] === 'delete') {
+          if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
           removeProvider(p.id);
           if (getSettings().use?.provider === p.id) saveSettings({ use: null });
           return json(res, 200, { ok: true });
@@ -206,6 +213,8 @@ export function register(router: Router) {
           const who = isMultiplayer() && ctx.person ? getPerson(ctx.person) : undefined;
           return json(res, 200, { terminalId: openTerminal({ cwd: who ? personHome(who) : os.homedir(), command: st.loginCommand }) });
         }
+        if (parts[3] !== undefined) return json(res, 404, { error: 'Not found' });
+        if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
         const next = updateProvider(p.id, {
           ...(typeof body.name === 'string' ? { name: body.name } : {}),
