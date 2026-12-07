@@ -402,6 +402,8 @@ export function App() {
   const firstStart = useRef(false);
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
   const [keepAwake, setKeepAwake] = useState(true);
+  // Below keep awake: also for the server's sessions here, and for computer use (a lease, server/awakelease.ts).
+  const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
   // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Chrome next to the app, no Electron menu.
   const [server, setServer] = useState(false);
   // Private sessions (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
@@ -550,6 +552,7 @@ export function App() {
         if (!s.onboardedAt) setTour(true);
         firstStart.current = !s.onboardedAt;
         setKeepAwake(s.keepAwake);
+        setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
         setBringToFront(s.bringToFront !== false);
@@ -3536,6 +3539,28 @@ export function App() {
                 </SetRow>
               )}
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
+              {!server && keepAwake && (
+                <>
+                  <SetSwitch
+                    label="Also while the server runs tasks here"
+                    tip="Sessions and commands the server runs on this computer keep it awake"
+                    on={awakeFor.awakeServer}
+                    onChange={(on) => {
+                      setAwakeFor((a) => ({ ...a, awakeServer: on }));
+                      api.saveSettings({ awakeServer: on }).catch((e) => flash((e as Error).message));
+                    }}
+                  />
+                  <SetSwitch
+                    label="Also while an agent uses this computer"
+                    tip="Computer use (Cua Driver, this computer's Chrome) keeps it awake while it works, and lets go a minute after the last step"
+                    on={awakeFor.awakeComputerUse}
+                    onChange={(on) => {
+                      setAwakeFor((a) => ({ ...a, awakeComputerUse: on }));
+                      api.saveSettings({ awakeComputerUse: on }).catch((e) => flash((e as Error).message));
+                    }}
+                  />
+                </>
+              )}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
