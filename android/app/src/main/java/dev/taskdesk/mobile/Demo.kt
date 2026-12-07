@@ -22,6 +22,19 @@ object Demo {
     const val HOST = "demo.taskdesk.invalid"
     private const val S = "/home/alice/Source/"
     private const val WORK_MS = 6_000L
+    /** The demo's task files (`/preview/…`) load from the app itself under this address; nothing goes out. */
+    const val PREVIEW_BASE = "https://demo.taskdesk.invalid"
+
+    /** A demo task file's page (the preview), or null for an address the demo does not have. */
+    fun previewHtml(url: String): String? = if (!url.startsWith("/preview/demo/")) null else """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Checkout preview</title>
+        <style>body{font:16px system-ui,sans-serif;margin:0;background:#f6f5f2;color:#1c1917}main{max-width:420px;margin:32px auto;padding:24px;background:#fff;border-radius:14px;box-shadow:0 1px 4px #0002}
+        h1{font-size:22px;margin:0 0 4px}p{color:#645d57}.row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
+        button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:10px;background:#635bff;color:#fff;font-size:17px;font-weight:600}</style></head>
+        <body><main><h1>Pro plan</h1><p>Billed monthly, cancel any time.</p>
+        <div class="row"><span>Pro · 5 seats</span><b>€ 49.00</b></div><div class="row"><span>VAT</span><b>€ 9.31</b></div>
+        <div class="row"><span>Total</span><b>€ 58.31</b></div><button>Pay with Stripe</button></main></body></html>
+    """.trimIndent()
 
     private var state: State? = null
 
@@ -55,6 +68,7 @@ object Demo {
             task("t6", "Nightly dependency check", "infra", 7 * 3_600_000L, "preview" to "No updates needed tonight.", "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 3 * * *", "id" to "j1"))))
             task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000L, "preview" to "Staging keys rotated. Production next week.", "pending" to "done", "remindAt" to at9(1))
             task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000L, "preview" to "Five emails drafted, waiting for a read.", "pending" to "done", "remindAt" to at9(3))
+            task("t10", "Build the release APK", "android", 4 * 60_000L, "status" to "working", "placeWait" to mutableMapOf("since" to now - 4 * 60_000L, "reason" to "the server is busy and your computer is offline"))
             fun user(id: String, text: String): Obj = mutableMapOf("id" to id, "at" to 1, "kind" to "user", "text" to text, "by" to "person", "mode" to "continue")
             fun said(id: String, text: String): Obj = mutableMapOf("id" to id, "at" to 2, "kind" to "assistant", "text" to text)
             fun option(label: String, vararg extra: Pair<String, Any?>): Obj = mutableMapOf("label" to label, *extra)
@@ -85,6 +99,10 @@ object Demo {
             events["t2"] = mutableListOf(
                 user("c1", "Move billing to Stripe Checkout and remove the old card form."),
                 said("c2", "Checkout, the customer portal and the webhooks are wired up. I ran the full payment flow against Stripe test mode."),
+                // A message from the desktop app with an element picked in the preview (web/picker.ts pickBlock).
+                user("c2b", "Make this button bigger\n\n${Picks.HEAD}\n- [image #1]: <button class=\"pay\"> \"Pay with Stripe\"\n" +
+                    "  page: Checkout preview · /preview/demo/checkout.html\n  selector: main > button.pay\n  react: <PayButton> in <Checkout> · written at web/Checkout.tsx:42:7\n" +
+                    "  html: <button class=\"pay\">Pay with Stripe</button>"),
                 mutableMapOf(
                     "id" to "c3", "at" to 4, "kind" to "done",
                     "summary" to "**Checkout runs on Stripe now.** 14 tests pass, and the old billing page redirects to Checkout.",
@@ -103,14 +121,23 @@ object Demo {
             )
             events["t4"] = mutableListOf(user("d1", "The login test fails about once in ten runs. Find out why and fix it."),
                 mutableMapOf("id" to "d2", "at" to 2, "kind" to "tool", "name" to "Bash", "summary" to "pnpm test login --repeat 50"))
-            events["t5"] = mutableListOf(user("e1", "Add rate limiting to the public API, 100 requests a minute per key."))
+            events["t5"] = mutableListOf(
+                user("e1", "Add rate limiting to the public API, 100 requests a minute per key."),
+                said("e2", "The middleware is in. Should the limit also apply to the admin keys?"),
+                user("e3", "[Replying to the agent's message]\n> The middleware is in. Should the limit also apply to the admin keys?\n\nNo, admin keys stay unlimited."),
+            )
+            events["t10"] = mutableListOf(user("k1", "Build the release APK and attach it to the draft release."))
             events["t6"] = mutableListOf(said("f1", "No updates needed tonight. All 214 packages are current."))
             events["t7"] = mutableListOf(said("g1", "Staging keys rotated. Production next week."))
             events["t8"] = mutableListOf(said("h1", "Five emails drafted, waiting for a read."))
-            todos.add(mutableMapOf("id" to "o1", "text" to "Sign the lease", "at" to now - 5000, "group" to "g1"))
+            todos.add(mutableMapOf("id" to "o1", "text" to "Sign the lease", "at" to now - 5000, "group" to "g1", "due" to java.time.LocalDate.now().plusDays(1).toString() + "T10:00", "remind" to listOf(1440, 60)))
             todos.add(mutableMapOf("id" to "o2", "text" to "Call the bank", "at" to now - 4000))
             todos.add(mutableMapOf("id" to "o3", "text" to "Book flights", "at" to now - 3000, "notes" to "Lisbon in March"))
             for (id in listOf("t4", "t5")) workUntil[id] = now + 20_000
+            (tasks.first { it["id"] == "t2" })["previews"] = listOf(
+                mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Checkout page", "at" to now - 4 * 60_000),
+                mutableMapOf("url" to "http://localhost:5173/billing", "label" to "Billing dev server", "at" to now - 50 * 60_000),
+            )
             // The Issues tab: a small product's tracker, with agents on some issues (their tasks above).
             val today = java.time.LocalDate.now()
             var order = 0
@@ -118,7 +145,7 @@ object Demo {
                 issues.add(mutableMapOf("id" to "i-$key", "key" to key, "text" to text, "status" to status, "priority" to priority, "assignee" to assignee,
                     "labels" to labels, "group" to if (key.startsWith("WEB")) "ig1" else "ig2", "creator" to "me", "order" to (order++).toDouble(),
                     "at" to now - ago, "updatedAt" to now - ago, "done" to (status == "done"), *extra))
-            issue("WEB-9", "Checkout shows the wrong currency for EU customers", "todo", 1, "me", listOf("bug"), 3_600_000L, "due" to today.toString())
+            issue("WEB-9", "Checkout shows the wrong currency for EU customers", "todo", 1, "me", listOf("bug"), 3_600_000L, "due" to today.toString(), "remind" to listOf(60))
             issue("WEB-7", "Translate the pricing page", "todo", 4, "me", listOf("docs"), 26 * 3_600_000L, "due" to today.plusDays(3).toString(), "notes" to "German and French first.")
             issue("API-10", "Upgrade to Postgres 17", "review", 2, "agent", listOf("infra"), 2 * 3_600_000L, "agentTask" to "t1")
             issue("WEB-8", "Fix the flaky login test", "progress", 2, "agent", listOf("bug"), 40 * 60_000L, "agentTask" to "t4")
@@ -154,7 +181,7 @@ object Demo {
                 url == "/api/bots" -> "[]"
                 // The server browser: a profile, so the Browser tab shows; the live view itself is DemoLive.
                 url == "/api/browser" -> encode(mapOf("enabled" to true, "profiles" to listOf(mapOf("name" to "demo", "state" to "running"))))
-                url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "linedesk/taskdesk", "github" to null))
+                url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "taskdeskdev/taskdesk", "github" to null))
                 url == "/api/accounts" -> encode(listOf(mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to true,
                     "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000)))))
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
@@ -211,7 +238,7 @@ object Demo {
                 for ((k, v) in b) when (k) {
                     "title" -> i["text"] = v
                     "status" -> { i["status"] = v; i["done"] = v == "done"; if (v == "done" || v == "canceled") i["doneAt"] = now }
-                    "notes", "priority", "assignee", "group", "labels" -> i[k] = v
+                    "notes", "priority", "assignee", "group", "labels", "due", "remind" -> i[k] = v
                 }
                 i["updatedAt"] = now
                 return encode(i)
@@ -273,6 +300,7 @@ object Demo {
             "model" -> { t["provider"] = b["provider"]; t["model"] = b["model"] }
             "stop" -> { t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "stopped", "now" to null)); s.workUntil.remove(id) }
             "resume" -> work()
+            "start-now" -> { t["placeWait"] = null; work() }
             "card-command" -> {}
         }
         t["updatedAt"] = now

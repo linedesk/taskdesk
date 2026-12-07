@@ -17,7 +17,7 @@ concurrency:
 jobs:
   check:
     name: Typecheck, test, build
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     # A hung step fails fast instead of holding the runner for GitHub's 6 hours.
     timeout-minutes: 20
     env:
@@ -37,7 +37,7 @@ jobs:
 
   server:
     name: Server mode (Linux)
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     # A hung step fails fast instead of holding the runner for GitHub's 6 hours.
     timeout-minutes: 20
     env:
@@ -61,7 +61,7 @@ jobs:
 
   windows:
     name: Desktop app (Windows)
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,7 +79,9 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs scripts/windows-sign.test.mjs
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs
+      - name: Cua Driver installs for real (checksums, signatures)
+        run: node scripts/windows-cua-check.mjs
       - name: Build, start once, zip, installer
         run: node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer --require-net
       # The second version is signed with a throwaway self-signed certificate: the signing path (our files, Squirrel's
@@ -141,7 +143,7 @@ jobs:
     # in the packaged app (scripts/linux-computer-check.mjs), installs the .rpm on Fedora, and installs and upgrades
     # through signed apt and dnf repositories made with a throwaway key (scripts/linux-repo-check.sh).
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -172,7 +174,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
       - name: Build, start once, AppImage, .deb, .rpm
         run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --linux --require-net
       - name: A second version for the update check
@@ -207,7 +209,7 @@ jobs:
 
   secrets:
     name: Secret scan
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

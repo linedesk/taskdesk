@@ -18,6 +18,7 @@ const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
 const computerAgent = require('./computeragent.cjs');
+const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
@@ -336,6 +337,26 @@ ipcMain.handle('server:change', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   changeServer();
   return true;
+});
+// The folder button of the reply box and the new-task box (web/folderrefs.ts): this computer's own Open dialog for files
+// and folders, from the Taskdesk window or the private one. Answers the picked paths, each with whether it is a folder.
+// macOS shows files and folders in one dialog; Windows and Linux cannot (Electron then shows a folder dialog there).
+ipcMain.handle('pick:paths', async (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return null;
+  const r = await dialog.showOpenDialog(w, {
+    title: 'Reference files or folders',
+    buttonLabel: 'Reference',
+    properties: ['openFile', 'openDirectory', 'multiSelections'],
+  });
+  if (r.canceled) return [];
+  return r.filePaths.map((p) => {
+    let dir = false;
+    try {
+      dir = fs.statSync(p).isDirectory();
+    } catch {}
+    return { path: p, dir };
+  });
 });
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
@@ -953,9 +974,21 @@ async function confirmOnComputer({ task, command, kind, timeoutMs }) {
     if (parent && !parent.isDestroyed()) parent.flashFrame(false);
   }
 }
+// Cua Driver for the agents' computer use on this PC (cuadriver.cjs): installed and kept current on Windows, found on
+// Linux when the person installed it. Quiet; its steps go to the app's log.
+let cua = null;
 function startComputer() {
   if (!computerAgent.shouldRun({ url: URL, mesh: !!MESH })) return;
+  const where = computerAgent.platformName();
+  cua = cuaDriver.createKeeper({
+    platform: where,
+    stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
+    log: (...a) => console.log('[cua]', ...a),
+    onChange: () => computer?.refresh(),
+  });
+  cua.start();
   computer = computerAgent.createAgent({
+    cua: () => cua?.path() ?? null,
     server: URL,
     version: app.getVersion(),
     confirm: confirmOnComputer,
@@ -1342,7 +1375,7 @@ app.whenReady().then(() => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (dict?.quit(), computer?.stop(), stopMesh()));
+app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh()));
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {
   if (details.type === 'GPU') setTimeout(() => win?.webContents.invalidate(), 500);

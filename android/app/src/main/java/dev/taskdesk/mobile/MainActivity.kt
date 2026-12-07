@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 var newTask by rememberSaveable { mutableStateOf(false) }
+                // A page of a task's preview, open full screen over the chat.
+                var preview by remember { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
@@ -155,6 +157,7 @@ class MainActivity : ComponentActivity() {
                             val joinError by store.joinError.collectAsState()
                             PairScreen(onPair = store::pair, onDemo = store::tryDemo, joining = joining, joinError = joinError)
                         }
+                        preview != null && pairing != null -> dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.baseUrl, pairing!!.isDemo, pairing!!.mesh != null) { preview = null }
                         liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }) { liveUrl = null }
                         bugSheet != null -> {
                             BackHandler { store.closeBugReport() }
@@ -198,6 +201,7 @@ class MainActivity : ComponentActivity() {
                                 tasks.firstOrNull { it.id == id }, events, sending, error,
                                 cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
                                 openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
+                                openPreview = { pv -> preview = pv },
                                 actions = TaskActions(
                                     later = { store.remind(id, it) },
                                     archive = { store.archive(id) },
@@ -208,6 +212,7 @@ class MainActivity : ComponentActivity() {
                                     model = { prov, m -> store.setModel(id, prov, m) },
                                     loadModels = store::loadModels,
                                     reportBug = { store.askBugReport(id) },
+                                    startNow = { store.startNow(id) },
                                 ),
                                 reply = ReplyActions(
                                     send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
@@ -254,7 +259,7 @@ class MainActivity : ComponentActivity() {
                                     Store.Tab.TODOS -> TodosScreen(
                                         TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,
                                         TodoActions(
-                                            save = { tid, text, notes, group, due -> if (tid == null) store.addTodo(text, notes, group, due) else store.editTodo(tid, text, notes, group, due) },
+                                            save = { tid, text, notes, group, due, remind -> if (tid == null) store.addTodo(text, notes, group, due, remind) else store.editTodo(tid, text, notes, group, due, remind) },
                                             tick = { e -> if (e.ownId != null) store.setTodoDone(e.ownId, true) else if (e.taskId != null && e.index != null) store.action(e.taskId, "todo", mapOf("index" to e.index, "done" to true)) },
                                             delete = store::deleteTodo,
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
@@ -380,6 +385,8 @@ class MainActivity : ComponentActivity() {
                 store.vault.refresh()
                 intent.getStringExtra(EXTRA_GRANT)?.let { g -> store.vault.showGrant(g) }
             }
+            // A to-do reminder (push.ts `notifyTodo`, `open: todos`): the to-do list (Issues on a server that has them).
+            "todos" -> store.openTodos()
         }
     }
 

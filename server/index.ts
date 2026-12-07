@@ -37,7 +37,8 @@ import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
-import { MCP_TOKEN_HEADER, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
+import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
+import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import * as tasks from './routes/tasks.ts';
@@ -221,6 +222,20 @@ const onRequest: http.RequestListener = (req, res) => {
   }
   if (url.pathname === '/media') {
     serveMedia(ctx, req, res, url);
+    return;
+  }
+  if (url.pathname.startsWith(PREVIEW_PREFIX)) {
+    // A task's files in the preview (preview.ts): the token is the key, the page runs in a sandbox. Only the Host
+    // check here: an <iframe> or webview cannot send the x-taskdesk header.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat).
+    servePreview(req, res, url, (root) => {
+      const t = getTask(root.task);
+      return !!t && can(ctx, t, 'read');
+    });
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {
@@ -468,8 +483,8 @@ server.listen(PORT, '127.0.0.1', () => {
 });
 
 // Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets go of each session that runs behind
-// the relay (deploy/taskdesk-relay.mjs): Claude Code goes on in its unit and recover() attaches to it again after the
-// start (`detach`/`reattach` in runner.ts). Other sessions (incognito, Codex, Antigravity, other places) finish their
+// the relay (deploy/taskdesk-relay.mjs): Claude Code, Codex and Antigravity go on in their units and recover() attaches
+// to them again after the start (`detach`/`reattach` in runner.ts). Other sessions (incognito, other places) finish their
 // current tool call first and end; recover() resumes them. The web UI keeps answering meanwhile
 // (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 30) caps the wait; deploy/taskdesk.service
 // gives the service TimeoutStopSec on top of it. A second signal ends at once. The Mac keeps its old behavior.

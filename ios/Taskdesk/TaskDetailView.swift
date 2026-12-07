@@ -17,6 +17,8 @@ struct TaskDetailView: View {
     @State private var topicOpen = Self.demoTopicOpen
     /// The globe in the toolbar: the server browser's live view, on the tab it has open.
     @State private var showBrowser = false
+    /// The pages the agent opened in the preview (Previews.swift): the one page, or their list.
+    @State private var showPreviews = false
     /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
     @Environment(\.browserBeside) private var browserBeside
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
@@ -434,6 +436,13 @@ struct TaskDetailView: View {
                     }
                 }
             }
+            // The pages the agent opened in the preview (on the web: the pane next to the chat).
+            if let p = task?.previews, !p.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showPreviews = true } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
+                        .keyboardShortcut("v", modifiers: [.command, .shift])
+                }
+            }
             if store.hasBrowser {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label("Server browser", systemImage: "globe") }
@@ -455,8 +464,18 @@ struct TaskDetailView: View {
         // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
+        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
         .task { await load(); await store.loadPlaces() }
+        #if DEBUG
+        // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
+        .task {
+            guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
+            var tries = 0
+            while (task?.previews ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
+            if !(task?.previews ?? []).isEmpty { showPreviews = true }
+        }
+        #endif
         .onAppear {
             poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load() } }
             #if DEBUG
@@ -526,14 +545,26 @@ struct TaskDetailView: View {
         HStack(spacing: 8) {
             Circle().fill(Palette.live).frame(width: 7, height: 7)
             let busy = task?.busy == true || outbox.contains { $0.accepted }
-            if busy, let now = task?.now {
+            if let wait = task?.placeWait, task?.busy != true {
+                // Waiting for room (server/placement.ts): the web's chip and its Start now.
+                Text(wait.reason.isEmpty ? "Waiting for room" : "Waiting for room: \(wait.reason)").font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
+            } else if busy, let now = task?.now {
                 Text(now.text).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 if let step = now.stepText { Text("· \(step)").font(.caption).foregroundStyle(Palette.inkFaint).fixedSize() }
             } else {
                 Text(busy ? "Working…" : "Waiting for the orchestrator…").font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             Spacer(minLength: 6)
-            if task?.busy == true {
+            if task?.placeWait != nil, task?.busy != true {
+                Button { Task { await store.run(taskId, "start-now") } } label: {
+                    Label("Start now", systemImage: "play.fill").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                        .foregroundStyle(Palette.ink)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityHint("Starts the task on the server now")
+            } else if task?.busy == true {
                 Button { Task { await store.run(taskId, "stop") } } label: {
                     Label("Stop", systemImage: "stop.fill").font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).frame(height: 26)
@@ -1240,6 +1271,25 @@ struct TaskDetailView: View {
 
 /// Something done to the task without a message (server/activity.ts): one quiet pill, icon + text + time. The task it
 /// names opens on a tap.
+/// The quote of a reply in a message bubble: whose message, then its lines, with a bar on the left (the web's
+/// `QuoteBlock`, the Android app's too).
+struct QuoteBlock: View {
+    let quote: Quote.Of
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5).fill(Palette.inkFaint).frame(width: 3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Quote.whoLabel(quote.who)).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Text(quote.excerpt).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(Quote.lines + 1)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Replying to \(quote.who): \(quote.excerpt)")
+    }
+}
+
 struct ActivityRow: View {
     let event: ChatEvent
 
@@ -1391,19 +1441,29 @@ struct EventView: View {
                     if event.by == "orchestrator" { Text("Orchestrator").font(.caption2).foregroundStyle(Palette.inkFaint) }
                     if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
-                    let msg = Attachments.split(event.text ?? "")
+                    let whole = Attachments.split(event.text ?? "")
+                    // A reply to an earlier message (web/quote.ts): its quote shows as a block above the text.
+                    let quoted = Quote.split(whole.body)
+                    // Elements picked in the preview (Previews.swift): a short list under the text, never the block the agent reads.
+                    let picked = PickedBlock.split(quoted.body)
+                    let msg = (body: picked.body, files: whole.files, refs: whole.refs)
+                    let body = quoted.quote == nil ? msg.body : msg.body.trimmingCharacters(in: .whitespacesAndNewlines)
                     let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body))
                     if let v = event.voice {
                         VoiceBubble(voice: v, text: msg.body, fill: userFill)
-                    } else if !msg.body.isEmpty {
-                        Group {
-                            if msg.refs.isEmpty { Text(Markdown.inline(msg.body)) } else { RefText(text: msg.body, refs: msg.refs, paths: media) }
+                    } else if !body.isEmpty || quoted.quote != nil {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let q = quoted.quote { QuoteBlock(quote: q) }
+                            if !body.isEmpty {
+                                if msg.refs.isEmpty { Text(Markdown.inline(body)) } else { RefText(text: body, refs: msg.refs, paths: media) }
+                            }
                         }
                         .textSelection(.enabled)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .foregroundStyle(userInk)
                             .background(userFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
+                    if !picked.picks.isEmpty { PickedList(picks: picked.picks) }
                     MediaList(paths: media)
                     ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)

@@ -13,7 +13,7 @@ Mac" in section 1.
 ## The prompt (paste this into Claude Code or Codex on your Mac)
 
 ```text
-Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step.
+Set up Taskdesk for me: follow https://github.com/taskdeskdev/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step.
 Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys (I type them into
 hidden prompts, never into this chat) and taps on my devices.
 ```
@@ -28,8 +28,9 @@ model provider (Claude recommended), and about 30 minutes.
   a key typed into a hidden prompt, a QR scan, Face ID / Touch ID, a click in System Settings, plugging in the iPhone.
   Ask for one step at a time, with the exact command or click, and wait until it is done.
 - **No secrets in the chat.** Never ask for a token, key or password, never print, echo or log one, never put one on a
-  command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain) or,
-  on a server, into `/etc/taskdesk/env` with `sudoedit`, typed by the person. Check a key only by whether it works.
+  command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain, on a
+  server the kit's file store), typed by the person; only Taskdesk's own settings on a server (account tokens, push
+  keys) go into `/etc/taskdesk/env` with `sudoedit`. Check a key only by whether it works.
 - **Recommend a server.** Advise strongly against running the agents on the Mac itself (more knobs than the person
   wants, agents stop when it sleeps, passwords, payments, protected mail and SMS codes need a server) and recommend
   "A server + this Mac". Do "This Mac" only when the person insists after hearing why.
@@ -62,7 +63,7 @@ xcode-select -p >/dev/null 2>&1 || xcode-select --install          # Person: con
 command -v brew || echo "Homebrew missing: ask the person before installing it (https://brew.sh)"
 brew install node pnpm ffmpeg gh                                     # Node 22.18 or newer
 command -v claude || curl -fsSL https://claude.ai/install.sh | bash  # Claude Code runs the agents
-git clone https://github.com/linedesk/taskdesk.git ~/Source/taskdesk
+git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk
 cd ~/Source/taskdesk && ./scripts/install.sh
 ```
 
@@ -119,7 +120,7 @@ Fix every `✗` and run it again; list the `!` lines for the person. Logs: `jour
 Tools as in section 2 (Node, pnpm, git), then:
 
 ```bash
-git clone https://github.com/linedesk/taskdesk.git ~/Source/taskdesk
+git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk
 cd ~/Source/taskdesk && TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh
 ```
 

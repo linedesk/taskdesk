@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
+import dev.taskdesk.mobile.Picks
+import dev.taskdesk.mobile.Quote
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -85,6 +92,8 @@ class TaskActions(
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
+    /** A task that waits for room starts on the server now (POST /api/tasks/:id/start-now). */
+    val startNow: () -> Unit = {},
 )
 
 /** The reply box's side: send (text, files, a voice message) and dictation. */
@@ -111,6 +120,8 @@ fun ChatScreen(
     approvals: (@Composable () -> Unit)? = null,
     /** The server browser's live view (only when the server has one). */
     openBrowser: (() -> Unit)? = null,
+    /** Opens a page of the preview (the task's `previews`) full screen. */
+    openPreview: ((TaskItem.PreviewRef) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val archived = task?.status == "archived"
@@ -140,19 +151,28 @@ fun ChatScreen(
                         Text(task?.title ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp))
                         if (task != null) {
                             val v = ViewRule.viewOf(task)
+                            val waiting = task.placeWait
                             Text(
-                                if (v == View.WORKING) task.now?.text ?: "Working" else task.folderName,
+                                when {
+                                    // Waiting for room (server/placement.ts): the web's chip (its reason is in the chat's status row).
+                                    waiting != null -> "Waiting for room"
+                                    v == View.WORKING -> task.now?.text ?: "Working"
+                                    else -> task.folderName
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (v == View.WORKING) p.live else p.inkFaint,
+                                color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), openPreview)
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
                     if (task != null) {
+                        if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text("Start now") }
                         if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
@@ -239,15 +259,33 @@ fun ChatScreen(
     }
 }
 
+/** The quote of a reply: whose message, then its lines, with a bar on the left (the web's `QuoteBlock`). */
+@Composable
+private fun QuoteBlock(q: Quote.Of) {
+    val p = LocalPalette.current
+    Row(Modifier.padding(bottom = 6.dp).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(p.inkFaint, RoundedCornerShape(2.dp)))
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(Quote.whoLabel(q.who), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted)
+            Text(q.excerpt, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = Quote.LINES + 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @Composable
 private fun EventRow(e: ChatEvent) {
     val p = LocalPalette.current
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            val (body, attached) = Attachments.split(e.text.orEmpty())
+            val (whole, attached) = Attachments.split(e.text.orEmpty())
+            // A reply to an earlier message (web/quote.ts): its quote shows as a block above the text.
+            val (quote, withPicks) = remember(whole) { Quote.split(whole) }
+            // Elements picked in the desktop app's preview: a short list under the text, never the block the agent reads.
+            val (body, picked) = remember(withPicks) { Picks.split(withPicks) }
             val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    quote?.let { QuoteBlock(it) }
                     e.voice?.let { v ->
                         if (v.id != null) VoicePlay(v.id, v.seconds)
                         if (v.state == "pending") Text("Transcribing…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
@@ -256,6 +294,7 @@ private fun EventRow(e: ChatEvent) {
                     if (body.isNotBlank()) {
                         if (refs.isEmpty()) Text(body, color = p.ink) else RefText(body, refs, attached.filter(Media::isMedia), p.ink)
                     }
+                    if (picked.isNotEmpty()) PickedList(picked)
                     attached.filterNot(Media::isMedia).forEach { Text("📎 " + it.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted) }
                     if (e.queued == true) Text("Queued", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                 }
@@ -316,3 +355,26 @@ private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: ()
 }
 
 private fun v0(e: ChatEvent) = e.voice?.state
+
+/** The elements a message picked in the desktop app's preview (web/Chat.tsx `PickedList`): one row each. */
+@Composable
+private fun PickedList(picks: List<Picks.Shown>) {
+    val p = LocalPalette.current
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        picks.forEach { pk ->
+            Row(Modifier.background(p.surface, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                androidx.compose.material3.Icon(Glyphs.Picked, "Picked element", tint = p.inkMuted, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+                Column {
+                    Text(
+                        (if (pk.n > 0) "image #${pk.n} · " else "") + pk.what,
+                        style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pk.source.isNotBlank()) Text(
+                        pk.source, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
