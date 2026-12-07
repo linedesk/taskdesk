@@ -244,7 +244,7 @@ enum PwShared {
         store.getState { state in
             guard state.isEnabled else { return }
             var ids: [ASCredentialIdentity] = entries.filter(\.password).map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0.host, type: .domain), user: $0.user, recordIdentifier: $0.record) }
-            if #available(iOS 18.0, *), state.supportsOneTimeCodes {
+            if #available(iOS 18.0, *) {
                 ids += entries.filter(\.code).map { ASOneTimeCodeCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0.host, type: .domain), label: $0.user.isEmpty ? $0.title : "\($0.title) (\($0.user))", recordIdentifier: $0.record) }
             }
             Task { try? await store.replaceCredentialIdentities(ids) }
