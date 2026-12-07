@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
+import dev.taskdesk.mobile.PlanRules
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -122,6 +123,7 @@ fun ChatScreen(
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
     val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status, task.pending)
+    val steps = remember(events) { PlanRules.ofChat(events) }
     val list = rememberLazyListState()
     var draft by rememberSaveable(task?.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -177,6 +179,8 @@ fun ChatScreen(
             Column(Modifier.background(p.bg).navigationBarsPadding().imePadding()) {
                 if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // The agent's steps (Claude Code's own list, PlanRules.kt), from two on, while one is open.
+                if (PlanRules.shows(steps)) StepStrip(steps!!, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 ReplyBox(
                     placeholder = dock.ask?.let { a -> a.input?.placeholder ?: "Answer" } ?: "Reply",
                     text = draft,

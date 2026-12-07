@@ -18,6 +18,7 @@ on:
       - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-*.sh'
       - 'web/view.cases.json'
+      - 'web/plan.cases.json'
       - '.github/workflows/android.yml'
   push:
     branches: [master]
@@ -27,6 +28,7 @@ on:
       - 'scripts/mesh-android.sh'
       - 'scripts/mesh-go.sh'
       - 'web/view.cases.json'
+      - 'web/plan.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'
