@@ -744,6 +744,23 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...smsTools(taskId, n),
     ...chatTools(taskId, n),
     ...memoryTools(taskId, n),
+    def(
+      'widget',
+      `Show a small interactive visual inline in the chat (a diagram, a chart, a calculator with a slider, a comparison, a choice board), right where you write about it. Use it when a picture or a control explains faster than text; never for things that need a real page (those go to the preview). The html is one self-contained fragment: inline <style> and <script> only, no network (no external scripts, fonts, images or fetch: they are blocked), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. Match the app: use the CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del and font: inherit; it follows light and dark mode. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Keep it compact (it grows to its height, up to 640 px). Max 200 KB.`,
+      {
+        title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
+        html: z.string().describe('The HTML fragment (inline style and script)'),
+        folded: z.boolean().optional().describe('Start folded (only the title shows) for something secondary'),
+      },
+      async (args) => {
+        const html = args.html ?? '';
+        if (!html.trim()) return text('The widget has no html.', true);
+        if (Buffer.byteLength(html) > 200 * 1024) return text('The widget is bigger than 200 KB: make it smaller.', true);
+        const title = (args.title ?? '').trim().slice(0, 120) || 'Visual';
+        addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}) });
+        return text('Shown in the chat.');
+      },
+    ),
     def('set_title', 'Set the short task title shown in Taskdesk (3-7 words).', { title: z.string() }, async (args) => {
       updateTask(taskId, { title: args.title.slice(0, 90) });
       return text('Title set.');

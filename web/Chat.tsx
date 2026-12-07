@@ -24,6 +24,7 @@ import { remindAtOf, whenText } from "./when.ts";
 import { ArtifactCards, artifactsIn, isArtifact } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
 import { isServerMode } from "./mode.ts";
+import { WidgetCard } from "./Widget.tsx";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
@@ -994,6 +995,7 @@ export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
 /** The icon of an activity row (server/activity.ts). */
 const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   page: I.globe,
+  widget: I.artifact,
   split: I.split,
   kept: I.keep,
   merge: I.merge,
@@ -1069,8 +1071,9 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
   );
 }
 
-function ActivityRow({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+function ActivityRow({ ev, onOpenTask, taskId }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string }) {
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
+  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? "Visual"} html={ev.html} folded={ev.folded} />;
   const Icon = ACT_ICON[ev.act] ?? I.clock;
   return (
     <div className="act-row" data-act={ev.act}>
@@ -2100,7 +2103,7 @@ export function Chat(props: {
     case "orchestrator":
       return <OrchestratorNote key={ev.id} ev={ev} />;
     case "activity":
-      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} />;
+      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} taskId={task.id} />;
     case "compact":
       return <CompactRow key={ev.id} ev={ev} />;
     case "status":
