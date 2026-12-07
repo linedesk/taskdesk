@@ -512,6 +512,7 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
       // Linking ended without a scan (the QR codes ran out): stop until the person starts it again.
       if (!linked(person) && conn.state === 'linking' && code !== B.DisconnectReason.restartRequired) {
         conn.state = 'off';
+        dropQrFile(conn);
         conn.error = 'The QR code ran out. Start the link again.';
         return;
       }
