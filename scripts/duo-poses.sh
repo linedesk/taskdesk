@@ -34,10 +34,12 @@ on press(l, want)
       if my press(x, want) then return true
     else
       try
-        if help of x is want then
-          click x
-          return true
-        end if
+        tell application "System Events"
+          if help of x is want then
+            click x
+            return true
+          end if
+        end tell
       end try
     end if
   end repeat
