@@ -16,3 +16,5 @@
 @media (max-width: 1180px) {
   .app.with-preview .chat-head { padding-left: calc(var(--mac-buttons) + 108px); }
 }
+/* To-dos beside the task (with-split) has its own columns: the hidden sidebar takes no room there too. */
+.app.side-off.with-split { grid-template-columns: 0 minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
