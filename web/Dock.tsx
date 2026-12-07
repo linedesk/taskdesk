@@ -67,7 +67,7 @@ export function OpenCards(p: DockProps) {
     const ask = dock.asks[0];
     return (
       <section className="dock" aria-label="Needs you">
-        <DockAsk key={ask.id} p={p} ask={ask} />
+        {ask.offer && ask.options.length >= 2 && !ask.commands.length ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
       </section>
     );
   }
@@ -371,6 +371,51 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
         </button>
         <button type="button" className="btn primary" disabled={!ok} onClick={() => next()} data-tip={last ? "Send all answers" : "Next question"}>
           {last ? "Submit" : "Next"} <kbd>⌘↵</kbd>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** ⌘↵ (Ctrl+↵) calls `f` while `on`; not while a text field holds text (↵ sends that). */
+export function useModEnter(on: boolean, f: () => void) {
+  const ref = useRef(f);
+  ref.current = f;
+  useEffect(() => {
+    if (!on) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !modKey(e)) return;
+      const t = e.target as HTMLInputElement | null;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && t.value.trim()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      ref.current();
+    };
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, [on]);
+}
+
+/** A next-step box (ask_user `offer`), like Claude's: a short recap, one question, the action (⌘↵) and Not now; the ×
+ *  is Not now too. */
+function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const [yes, no] = ask.options;
+  const send = (o: typeof yes) => p.onPick(o.reply || o.label, ask.id, "");
+  useDockKey(true, (n) => (n === 1 ? send(yes) : n === 2 ? send(no) : undefined));
+  useModEnter(true, () => send(yes));
+  return (
+    <div className="dock-card offer">
+      <button type="button" className="icon-btn sm offer-x" onClick={() => send(no)} aria-label="Not now" data-tip="Not now · 2">
+        <I.close />
+      </button>
+      {ask.context && <Md text={ask.context} className="offer-recap" />}
+      <Md text={ask.question} className="offer-q" />
+      <div className="offer-btns">
+        <button type="button" className="btn primary" onClick={() => send(yes)} data-tip={yes.description}>
+          {yes.label} <kbd>⌘↵</kbd>
+        </button>
+        <button type="button" className="btn" onClick={() => send(no)}>
+          {no.label}
         </button>
       </div>
     </div>
