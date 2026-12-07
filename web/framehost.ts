@@ -15,6 +15,24 @@ export function frameSrc(url: string): string {
   return url.startsWith('/') ? url : url.replace(/^https?:\/\/[^/]+/, '');
 }
 
+/**
+ * The page's own word for where it is, when it is a place of this preview: an http(s) address on this server under the
+ * same /preview/<token>/. Anything else (another token, another site, javascript:) is null.
+ */
+export function framePlace(start: string, said: string, origin: string = location.origin): string | null {
+  let u: URL;
+  let s: URL;
+  try {
+    u = new URL(said);
+    s = new URL(frameSrc(start), origin);
+  } catch {
+    return null;
+  }
+  const scope = /^\/preview\/[\w-]+\//.exec(s.pathname)?.[0];
+  if (!scope || (u.protocol !== 'http:' && u.protocol !== 'https:') || u.origin !== s.origin || !u.pathname.startsWith(scope)) return null;
+  return u.href;
+}
+
 type Msg = { taskdesk: 1; kind: string; id?: number; pick?: Picked | null; title?: string; url?: string };
 
 export type FrameEvents = { onPage?: (title: string, url: string) => void };

@@ -36,7 +36,7 @@ import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
-import { MCP_TOKEN_HEADER, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
+import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
@@ -224,7 +224,11 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    servePreview(req, res, url);
+    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat).
+    servePreview(req, res, url, (root) => {
+      const t = getTask(root.task);
+      return !!t && can(ctx, t, 'read');
+    });
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {

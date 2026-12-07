@@ -8,7 +8,7 @@ import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
-import { FrameHost, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
+import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
@@ -314,9 +314,13 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   useEffect(() => {
     if (!framed) return;
     const h = new FrameHost(() => frameRef.current, {
-      onPage: (t, u) => {
+      onPage: (t, said) => {
+        // The page says where it is; it could say anything (a javascript: address for Reload or Open). Only an
+        // address under this preview's own token counts.
+        const u = framePlace(preview.url, said);
+        if (!u) return;
         setTalks(true);
-        if (t) setTitle(t);
+        if (t) setTitle(t.slice(0, 200));
         setFrameUrl((old) => {
           if (old && old.split("#")[0] !== u.split("#")[0] && run.current) {
             run.current = 0;
@@ -365,9 +369,14 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   }, [hidden]);
   useEffect(() => () => pickRef.current.stopPick(), [preview.url]);
 
+  // A new page starts with its label; the same page with a new label keeps the title its page told (a file preview).
+  const lastUrl = useRef("");
   useEffect(() => {
+    const same = lastUrl.current === preview.url;
+    lastUrl.current = preview.url;
+    if (same && framed && talks) return;
     setTitle(preview.label || "Claude artifact");
-    setLoading(canPreview(preview.url));
+    if (!same) setLoading(canPreview(preview.url));
   }, [preview.url, preview.label]);
 
   useEffect(() => {

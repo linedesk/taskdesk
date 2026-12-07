@@ -149,3 +149,40 @@ test('a deleted task takes its tokens along', () => {
   pv.forgetPreviews('gone');
   assert.equal(pv.resolvePreview(url).kind, 'missing');
 });
+
+test('who may see it: the caller decides per task (the web: whoever may read the task)', async () => {
+  const url = pv.previewUrlFor(task, 'site/index.html');
+  const res = await new Promise<number>((resolve) => {
+    const s = http.createServer((req, r) => pv.servePreview(req, r, new URL(req.url ?? '/', 'http://x'), () => false));
+    s.listen(0, '127.0.0.1', async () => {
+      const r = await fetch(`http://127.0.0.1:${(s.address() as { port: number }).port}${url}`);
+      s.close();
+      resolve(r.status);
+    });
+  });
+  assert.equal(res, 404);
+});
+
+test('a page sends nothing out: fetches, sockets and forms only to its own address', async () => {
+  const csp = (await get(pv.previewUrlFor(task, 'site/index.html'))).h.get('content-security-policy') ?? '';
+  assert.match(csp, /connect-src 'self' data: blob:/);
+  assert.match(csp, /form-action 'self'/);
+});
+
+test('a single file shown alone stays itself: swapped for a link to a key, it is not served', async () => {
+  const lone = path.join(work, 'lone.html');
+  fs.writeFileSync(lone, '<p>lone</p>');
+  const url = pv.previewUrlFor(task, 'lone.html', [work]);
+  assert.equal((await get(url)).status, 200);
+  fs.mkdirSync(path.join(work, 'keys'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'keys/id_ed25519'), 'PRIVATE');
+  fs.rmSync(lone);
+  fs.symlinkSync(path.join(work, 'keys/id_ed25519'), lone);
+  assert.equal((await get(url)).status, 404);
+});
+
+test('more secret names; ordinary design files pass', () => {
+  for (const n of ['terraform.tfstate', 'prod.tfvars', 'service-account-prod.json', 'wp-config.php', 'app.sqlite3', 'backup.gpg', 'vpn.ovpn', 'id_rsa.pub'])
+    assert.ok(pv.secretName(n), n);
+  for (const n of ['design-tokens.json', 'tokens.css', 'report.json']) assert.ok(!pv.secretName(n), n);
+});

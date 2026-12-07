@@ -48,7 +48,11 @@ const ACTIVE = new Set(['text/html', 'image/svg+xml', 'application/xml', 'applic
 
 /** A file that is never served, wherever it is: hidden files and folders, keys, env files, credentials. */
 export function secretName(rel: string): boolean {
-  return rel.split('/').some((seg) => seg.startsWith('.') || /^(id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|key|p12|pfx|keystore|jks|kdbx|sqlite|db)|credentials.*|secrets?(\..*)?|.*\.env|env\.local|node_modules)$/i.test(seg));
+  return rel.split('/').some(
+    (seg) =>
+      seg.startsWith('.') ||
+      /^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|keystore|jks|kdbx|keychain(-db)?|sqlite3?|db|gpg|asc|ovpn|tfstate|tfvars|tfstate\.backup|htpasswd|netrc)|credentials.*|secrets?(\..*)?|.*\.env|env\.local|service[-_]?account.*\.json|wp-config\.php|kubeconfig|node_modules)$/i.test(seg),
+  );
 }
 
 /** Folders too wide to share as a root: /, a home, the data folder. Their files are shown from their own folder. */
@@ -96,6 +100,8 @@ export function previewUrlFor(task: { id: string; owner?: string; cwd: string },
     throw new Error(`${abs} does not exist.`);
   }
   const st = fs.statSync(real);
+  // Multiplayer: only the owner's own files; the same answer as for a missing one (no probing of other homes).
+  if (!ownedByOwner(st, { owner: task.owner })) throw new Error(`${abs} does not exist.`);
   let root = st.isDirectory() ? real : path.dirname(real);
   let entry = st.isDirectory() ? '' : path.basename(real);
   if (tooWide(root, homes)) {
@@ -125,7 +131,8 @@ export function forgetPreviews(taskId: string) {
 }
 
 export type Resolved =
-  | { kind: 'file'; file: string; root: PreviewRoot; rel: string }
+  /** `fd`: the file opened once, checked as opened; read only through it (the caller closes it). */
+  | { kind: 'file'; file: string; fd: number; size: number; root: PreviewRoot; rel: string }
   | { kind: 'dir'; dir: string; root: PreviewRoot; rel: string }
   | { kind: 'missing' };
 
@@ -142,25 +149,50 @@ export function resolvePreview(pathname: string): Resolved {
     return { kind: 'missing' };
   }
   if (rel.includes('\0') || rel.split('/').includes('..') || secretName(rel)) return { kind: 'missing' };
+  let realRoot: string;
   let file: string;
   try {
-    const realRoot = fs.realpathSync(root.root);
+    realRoot = fs.realpathSync(root.root);
     file = fs.realpathSync(path.join(realRoot, rel));
-    // A link inside the folder that leads out of it is refused like a path with "..".
-    if (file !== realRoot && !file.startsWith(realRoot + path.sep)) return { kind: 'missing' };
-    if (secretName(path.relative(realRoot, file).split(path.sep).join('/'))) return { kind: 'missing' };
-    const st = fs.statSync(file);
-    if (!ownedByOwner(st, root)) return { kind: 'missing' };
-    if (st.isDirectory()) return { kind: 'dir', dir: file, root, rel };
-    if (!st.isFile()) return { kind: 'missing' };
   } catch {
     return { kind: 'missing' };
   }
-  return { kind: 'file', file, root, rel };
+  if (!inside(realRoot, file)) return { kind: 'missing' };
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch {
+    return { kind: 'missing' };
+  }
+  // Check what was opened, not what the name points to by now (a folder on the way may have been swapped for a link
+  // since the realpath): its owner and type from the open file, and on Linux its real place from /proc.
+  let keep = false;
+  try {
+    const st = fs.fstatSync(fd);
+    if (!ownedByOwner(st, root)) return { kind: 'missing' };
+    const opened = process.platform === 'linux' ? fs.readlinkSync(`/proc/self/fd/${fd}`) : file;
+    if (!inside(realRoot, opened)) return { kind: 'missing' };
+    if (st.isDirectory()) return { kind: 'dir', dir: opened, root, rel };
+    if (!st.isFile()) return { kind: 'missing' };
+    keep = true;
+    return { kind: 'file', file: opened, fd, size: st.size, root, rel };
+  } catch {
+    return { kind: 'missing' };
+  } finally {
+    if (!keep) fs.closeSync(fd);
+  }
+}
+
+/** Whether `file` is the root or below it, and no part of it below the root (or the root's own name, when the root is
+ *  a single file) looks like a secret. */
+function inside(realRoot: string, file: string): boolean {
+  if (file !== realRoot && !file.startsWith(realRoot + path.sep)) return false;
+  const rel = file === realRoot ? path.basename(file) : path.relative(realRoot, file).split(path.sep).join('/');
+  return !secretName(rel);
 }
 
 /** Multiplayer: only files of the task's owner (their home's owner). Elsewhere every file the service can read. */
-function ownedByOwner(st: fs.Stats, root: PreviewRoot): boolean {
+function ownedByOwner(st: fs.Stats, root: { owner?: string }): boolean {
   if (!isMultiplayer()) return true;
   const p = root.owner ? getPerson(root.owner) : undefined;
   if (!p) return false;
@@ -243,7 +275,11 @@ export function listPage(rel: string, names: { name: string; dir: boolean }[], s
 
 /** The sandbox of active pages; Markdown and text pages also get no scripts but the shim (by its hash would need
  *  the hash of each build, so the shim runs by `unsafe-inline` there and the page has no other script). */
-const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock';
+const SANDBOX =
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock; " +
+  // Its scripts may read the folder's files, but send nothing out: fetches, sockets and forms only to this address.
+  // (Styles, fonts, pictures and scripts from a CDN still load, so mockups look right.)
+  "connect-src 'self' data: blob:; form-action 'self'";
 
 function headers(type: string, active: boolean): Record<string, string> {
   return {
@@ -259,17 +295,20 @@ function headers(type: string, active: boolean): Record<string, string> {
 
 const MAX_RENDER = 2 * 1024 * 1024;
 
-/** Answers a /preview/ request. The caller has checked who asks (index.ts: the person, the Host). */
-export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+/** Answers a /preview/ request. The caller has checked the Host; `allow` says whether the asker may see the
+ *  task's files (the web: whoever may read the task; the phone listener checks its own way). */
+export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, allow: (root: PreviewRoot) => boolean = () => true) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' }).end();
     return;
   }
-  const r = resolvePreview(url.pathname);
-  if (r.kind === 'missing') {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
-    return;
+  const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
+  let r = resolvePreview(url.pathname);
+  if (r.kind !== 'missing' && !allow(r.root)) {
+    if (r.kind === 'file') fs.closeSync(r.fd);
+    r = { kind: 'missing' };
   }
+  if (r.kind === 'missing') return void notFound();
   const shim = shimOf();
   const send = (type: string, body: string) => {
     const buf = Buffer.from(body);
@@ -282,8 +321,11 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
       res.writeHead(301, { location: `${url.pathname}/${url.search}` }).end();
       return;
     }
-    const index = ['index.html', 'index.htm'].map((n) => path.join(r.dir, n)).find((f) => fs.existsSync(f));
-    if (index) return sendFile(req, res, index, shim);
+    // Its index page goes through every check of a file of its own.
+    for (const n of ['index.html', 'index.htm']) {
+      const index = resolvePreview(url.pathname + n);
+      if (index.kind === 'file') return sendFile(req, res, index, shim);
+    }
     let names: { name: string; dir: boolean }[] = [];
     try {
       names = fs
@@ -297,24 +339,41 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     return send('text/html', listPage(r.rel.replace(/\/$/, ''), names, shim));
   }
   const ext = path.extname(r.file).toLowerCase();
-  if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || (TEXT.has(ext) && !MIME[ext]?.includes('javascript')))) {
-    // Code and text as a readable page; ?raw=1 gives the file itself (a page's own fetch of its .md or .csv).
-    const st = fs.statSync(r.file);
-    if (st.size <= MAX_RENDER && !(req.headers['sec-fetch-dest'] && req.headers['sec-fetch-dest'] !== 'iframe' && req.headers['sec-fetch-dest'] !== 'document')) {
-      const text = fs.readFileSync(r.file, 'utf8');
-      return send('text/html', MARKDOWN.has(ext) ? markdownPage(path.basename(r.file), text, shim) : textPage(path.basename(r.file), text, shim));
+  const dest = req.headers['sec-fetch-dest'];
+  // Code and text as a readable page when opened as a page; ?raw=1 and a page's own fetch get the file itself.
+  if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {
+    let text: string;
+    try {
+      text = fs.readFileSync(r.fd, 'utf8');
+    } finally {
+      fs.closeSync(r.fd);
     }
+    return send('text/html', MARKDOWN.has(ext) ? markdownPage(path.basename(r.file), text, shim) : textPage(path.basename(r.file), text, shim));
   }
-  return sendFile(req, res, r.file, shim);
+  return sendFile(req, res, r, shim);
 }
 
-function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: string, shim: string) {
-  const ext = path.extname(file).toLowerCase();
+/** Sends an opened file (and closes it). */
+function sendFile(req: http.IncomingMessage, res: http.ServerResponse, f: { file: string; fd: number; size: number }, shim: string) {
+  const ext = path.extname(f.file).toLowerCase();
   const type = MIME[ext] ?? (TEXT.has(ext) || MARKDOWN.has(ext) ? 'text/plain' : 'application/octet-stream');
   const active = ACTIVE.has(type);
-  const size = fs.statSync(file).size;
+  const size = f.size;
+  const stream = (start: number, end: number) => {
+    if (req.method === 'HEAD' || size === 0) {
+      fs.closeSync(f.fd);
+      return void res.end();
+    }
+    pipeline(fs.createReadStream('', { fd: f.fd, start, end, autoClose: true }), res, () => {});
+  };
   if (type === 'text/html' && size <= MAX_RENDER) {
-    const body = Buffer.from(withShim(fs.readFileSync(file, 'utf8'), shim));
+    let html: string;
+    try {
+      html = fs.readFileSync(f.fd, 'utf8');
+    } finally {
+      fs.closeSync(f.fd);
+    }
+    const body = Buffer.from(withShim(html, shim));
     res.writeHead(200, { ...headers(type, true), 'content-length': String(body.length) });
     res.end(req.method === 'HEAD' ? undefined : body);
     return;
@@ -324,15 +383,13 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
     const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
     const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
     if (start >= size || start > end) {
+      fs.closeSync(f.fd);
       res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
       return;
     }
     res.writeHead(206, { ...headers(type, active), 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) });
-    if (req.method === 'HEAD') return void res.end();
-    pipeline(fs.createReadStream(file, { start, end }), res, () => {});
-    return;
+    return stream(start, end);
   }
   res.writeHead(200, { ...headers(type, active), 'accept-ranges': 'bytes', 'content-length': String(size) });
-  if (req.method === 'HEAD') return void res.end();
-  pipeline(fs.createReadStream(file), res, () => {});
+  stream(0, Math.max(0, size - 1));
 }
