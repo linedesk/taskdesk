@@ -43,7 +43,7 @@ import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, ELEMENT_PICK, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
-import type { BotStats, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
@@ -68,6 +68,7 @@ import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
+import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
@@ -441,6 +442,23 @@ export function App() {
     const t = setInterval(loadWa, 60_000);
     return () => clearInterval(t);
   }, [waOn, loadWa]);
+  // The other messengers of the assistant chat (Messenger.tsx, server/channels.ts): which ones this server offers.
+  const [chat, setChat] = useState<ChatSummary | null>(null);
+  const loadChat = useCallback(() => {
+    api
+      .chat()
+      .then(setChat)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (privateSide) return;
+    loadChat();
+    const t = setInterval(loadChat, 60_000);
+    return () => clearInterval(t);
+  }, [privateSide, loadChat]);
+  const tg = chat?.channels.find((c) => c.id === "telegram");
+  // The assistant's settings: the messenger it is linked on (WhatsApp first, as before).
+  const assistantSection = (): "whatsapp" | "telegram" => (waOn && (wa?.linked || !tg?.linked) ? "whatsapp" : tg ? "telegram" : "whatsapp");
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -2868,6 +2886,15 @@ export function App() {
         run: () => setSettings("whatsapp"),
       },
       {
+        id: "telegram",
+        label: tg?.linked ? "Telegram…" : "Add Telegram…",
+        group: "Taskdesk",
+        keys: undefined,
+        hint: tg?.linked ? "Your agent's Telegram bot" : "Talk to your agent from Telegram",
+        when: !!tg,
+        run: () => setSettings("telegram"),
+      },
+      {
         id: "find",
         label: "Find in this task",
         group: "This task",
@@ -3008,7 +3035,7 @@ export function App() {
     who,
     macPage,
     brokenLogins,
-    waOn, wa,
+    waOn, wa, tg,
     notifyOn,
     stopTask,
   ]);
@@ -3436,6 +3463,7 @@ export function App() {
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
     ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
+    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Devices", state: tg.linked ? "Linked" : undefined }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -3658,6 +3686,8 @@ export function App() {
         );
       case "whatsapp":
         return <WhatsAppPage onChanged={loadWa} flash={flash} />;
+      case "telegram":
+        return <MessengerPage id="telegram" onChanged={loadChat} flash={flash} />;
       case "browser":
         return server ? (
           <>
@@ -3954,6 +3984,7 @@ export function App() {
                     pending={t.pending}
                     status={t.status}
                     view={v}
+                    loginExpired={t.limitLogin}
                   />
                   <span className="srow-text">
                     <span className="srow-title">
@@ -4216,7 +4247,7 @@ export function App() {
           />
           </>
         ) : botsBoard && botsShown ? (
-          <BotsBoard bots={myBots} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings("whatsapp")} />
+          <BotsBoard bots={myBots} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} />
         ) : task ? (
           <Chat
             key={task.id}
@@ -4273,7 +4304,7 @@ export function App() {
               const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
               return b ? (
                 <>
-                  <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings("whatsapp") : setBotEdit(task.id))} />
+                  <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
                 </>
               ) : undefined;
             })()}
