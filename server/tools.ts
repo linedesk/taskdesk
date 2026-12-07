@@ -24,6 +24,7 @@ import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval } from './approval.ts';
 import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
@@ -370,6 +371,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
     ),
     closeQuestionTool(taskId, n, outcome),
+    reactTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
@@ -955,6 +957,26 @@ export function matchAsks<T extends { question: string }>(open: T[], quoted: str
   if (!q) return [];
   const exact = open.filter((a) => norm(a.question) === q);
   return exact.length ? exact : open.filter((a) => norm(a.question).startsWith(q));
+}
+
+/** `react`: an emoji on one of the person's messages (web/reactions.ts), like a thumbs up in a chat app. */
+export function reactTool(taskId: string, n: string): ToolDef {
+  return def(
+    'react',
+    `Put an emoji reaction on one of ${n}'s messages, like in a chat app: 👍 for "got it, doing it", 👀 for "looking at it", ✅ when it is done, ❤️ or 🎉 for thanks or good news. Use it instead of a short text that only acknowledges, never instead of an answer ${n} needs. Without \`message\` it goes on ${n}'s newest message.`,
+    {
+      emoji: z.string().min(1).max(16).describe('One emoji, e.g. "👍".'),
+      message: z.string().optional().describe(`A few words from the message you react to, when it is not ${n}'s newest one.`),
+      remove: z.boolean().optional().describe('true: take your reaction back.'),
+    },
+    async (args) => {
+      if (!isEmoji(args.emoji)) return text('Give exactly one emoji, e.g. "👍".', true);
+      const target = reactTarget(getEvents(taskId), args.message);
+      if (!target) return text(args.message ? `No message of ${n} contains "${args.message}".` : `${n} has written no message yet.`, true);
+      patchEvent(taskId, target.id, { reactions: toggleReaction(target.reactions, { emoji: args.emoji, by: 'agent' }, !args.remove, Date.now()) });
+      return text(`${args.remove ? 'Took back' : 'Reacted with'} ${args.emoji} on "${('text' in target ? target.text : '').slice(0, 60)}".`);
+    },
+  );
 }
 
 /** `close_question`: the agent retires its own open question cards that no longer fit the state. */

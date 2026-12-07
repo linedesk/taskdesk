@@ -13,6 +13,7 @@ import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { applyPlan, doneTodosOf, isPlanTool, nowOf, openTodosOf, type PlanItem } from './now.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+import type { Reaction } from '../web/reactions.ts';
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const EVENTS_DIR = path.join(DATA_DIR, 'events');
 fs.mkdirSync(EVENTS_DIR, { recursive: true });
@@ -230,7 +231,7 @@ export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?
 
 /** `hidden`: the person rewound the conversation to before this event, or cancelled this queued message. Hidden events
  *  stay in the file but getEvents leaves them out. */
-export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' } & (
+export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
   | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }

@@ -1,3 +1,4 @@
+import type { Reaction } from './reactions.ts';
 // Client side of the Taskdesk service.
 import type { ComputerPlatform } from './device.ts';
 import { asList } from './lists.ts';
@@ -222,7 +223,7 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report';
-export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' } & (
+export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
   | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
@@ -396,6 +397,7 @@ export const api = {
   rewindPreview: (id: string, eventId: string) => call<RewindPreview>('POST', `/api/tasks/${id}/rewind-preview`, { eventId }),
   rewind: (id: string, eventId: string, opts: { code: boolean; conversation: boolean }) => call<{ text: string; files: FilesPreview | null }>('POST', `/api/tasks/${id}/rewind`, { eventId, ...opts }),
   fork: (id: string, eventId: string, newId?: string) => call<{ ok: boolean; newTaskId: string; text: string }>('POST', `/api/tasks/${id}/fork`, { eventId, id: newId }),
+  react: (id: string, eventId: string, emoji: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/react`, { eventId, emoji, on }),
   cancelQueued: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/cancel-queued`, { eventId }),
   /** The agent stops its current step and reads the queued messages now. */
   sendNow: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/send-now`, { eventId }),
