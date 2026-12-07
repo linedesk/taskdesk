@@ -221,7 +221,7 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'agent' | 'coordinat
 export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true };
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'widget';
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' } & (
   | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
@@ -234,7 +234,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** The session compacted: what the agent keeps of the conversation from now on (server/runner.ts). */
   | { kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' }
   /** Something done to the task without a chat message (server/activity.ts): a quiet one-line row. */
-  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string }
+  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; title?: string; html?: string; folded?: boolean }
   | { kind: 'error'; text: string }
   /** A message between two tasks' agents. Not rendered yet: the chat skips kinds it does not know. */
   | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }

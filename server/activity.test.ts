@@ -130,3 +130,16 @@ test('undo (restore) leaves its own row: Archive then Undo shows Unarchived (und
   assert.ok(!(await own.task_action({ taskId: t.id, action: 'restore', status: 'archived' })).isError);
   assert.match(acts(t.id).at(-1)![1], /^Archived again \(undo\)/);
 });
+
+test('widget: one row with the title and the html; empty or too big is refused', async () => {
+  const a = task('Widgets');
+  const t = tools(a.id);
+  const ok = await t.widget({ title: 'Calls per month', html: '<input type="range">', folded: true });
+  assert.ok(!ok.isError);
+  const bad = await t.widget({ title: 'x', html: '  ' });
+  assert.ok(bad.isError);
+  const big = await t.widget({ title: 'x', html: 'a'.repeat(201 * 1024) });
+  assert.ok(big.isError);
+  const rows = store.getEvents(a.id).flatMap((e) => (e.kind === 'activity' && e.act === 'widget' ? [[e.text, e.title, e.html, e.folded]] : []));
+  assert.deepEqual(rows, [['Made a visual: Calls per month', 'Calls per month', '<input type="range">', true]]);
+});
