@@ -353,8 +353,14 @@ export async function status(person: string | null): Promise<WaStatus> {
     // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
     const dir = path.join(DATA_DIR, 'uploads', 'whatsapp');
     fs.mkdirSync(dir, { recursive: true });
-    out.qrFile = path.join(dir, `link-${keyOf(person)}.png`);
-    await QRCode.toFile(out.qrFile, c.qr, { margin: 2, width: 480 });
+    // An unguessable name: /media serves every file under <data>/uploads to every person of the server, and the link
+    // QR is a sign-in to this WhatsApp account. One file per person: the older ones go.
+    const own = `link-${keyOf(person)}-`;
+    const file = path.join(dir, `${own}${randomBytes(12).toString('hex')}.png`);
+    await QRCode.toFile(file, c.qr, { margin: 2, width: 480 });
+    const mine = (f: string) => f === `link-${keyOf(person)}.png` || (f.startsWith(own) && /^[0-9a-f]{24}\.png$/.test(f.slice(own.length)));
+    for (const f of fs.readdirSync(dir)) if (mine(f) && path.join(dir, f) !== file) fs.rmSync(path.join(dir, f), { force: true });
+    out.qrFile = file;
   }
   if (c?.state === 'linking' && c.code) out.code = c.code;
   return out;
