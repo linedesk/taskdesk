@@ -18,7 +18,8 @@ type RelayInfo = { topic: string | null; fcm: string | null };
 const infos = new Map<string, RelayInfo & { at: number }>();
 async function relayInfo(base: string): Promise<RelayInfo> {
   const have = infos.get(base);
-  if (have && Date.now() - have.at < (have.topic || have.fcm ? 12 * 3600_000 : 600_000)) return have;
+  // A relay that does not serve both apps (yet) is asked again after 10 minutes, so a new app reaches servers soon.
+  if (have && Date.now() - have.at < (have.topic && have.fcm ? 12 * 3600_000 : 600_000)) return have;
   const info: RelayInfo = { topic: null, fcm: null };
   try {
     const r = await fetch(base, { headers: { 'user-agent': 'taskdesk-server' }, signal: AbortSignal.timeout(10_000) });
