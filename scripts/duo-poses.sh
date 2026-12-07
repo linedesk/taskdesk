@@ -58,8 +58,7 @@ outer() { xcrun simctl io "$DEV" screenshot --display=primary --mask=black "$OUT
 FAIL=0
 # The open Duo with no task open: the bottom of the right page (left of the side strip) is plain background.
 # Left-behind bar buttons show there as glass circles and capsules.
-clear_bottom() {
-  local r; r="$(python3 - "$OUT/$1.png" <<'PY'
+cat > "$OUT/check.py" <<'PY'
 import struct, sys, zlib
 def png(path):
     d = open(path, 'rb').read(); i = 8; w = h = 0; ct = 0; idat = b''
@@ -87,7 +86,8 @@ bg = sorted(px)[len(px) // 2]
 off = sum(1 for q in px if max(abs(q[k] - bg[k]) for k in range(3)) > 5)
 print(f'{off / len(px):.4f}')
 PY
-)"
+clear_bottom() {
+  local r; r="$(python3 "$OUT/check.py" "$OUT/$1.png")"
   if python3 -c "import sys; sys.exit(0 if float('$r') < 0.003 else 1)"; then echo "ok    $1 (bottom clear)"; else echo "FAIL  $1: something is drawn at the bottom of the empty right page ($r)"; FAIL=1; fi
 }
 
