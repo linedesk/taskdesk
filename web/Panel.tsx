@@ -533,7 +533,7 @@ export function Panel({ task, events, info, onConnectors, onPreview }: PanelProp
       {onPreview && <PreviewsPanel task={task} onOpen={onPreview} />}
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
-      {showPlan(steps) && <StepsPanel plan={steps} />}
+      {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
       <Movable
         sections={{
           work: task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />,

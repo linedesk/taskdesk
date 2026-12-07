@@ -35,15 +35,24 @@ export function previewCommand(env: NodeJS.ProcessEnv = process.env): string {
 
 /** What the task owner has paired: `computer` = the platform of their paired computer (macchannel.ts `computerPlatform`),
  *  null or missing = none, and then the agent hears nothing of a computer of theirs (no run_on_mac, no Mac). */
-export type AgentDevices = { computer?: ComputerPlatform | null };
+export type AgentDevices = { computer?: ComputerPlatform | null; /** The Cua Driver connector its tasks get (computercua.ts). */ cua?: 'cua_mac' | 'cua_pc' | null };
 
-/** The prompt's line about the person's paired computer; without one, that there is none (say "your computer"). Mac-only tools (Cua Driver, the Mac's
- *  Chrome) and macOS builds only for a Mac. */
+/** The prompt's line about the person's paired computer; without one, that there is none (say "your computer"). Mac-only tools (`cua_mac`, the Mac's
+ *  Chrome) and macOS builds only for a Mac; Cua Driver on a Windows PC or a Linux desktop is `cua_pc`. */
 export function computerLine(n: string, devices: AgentDevices): string {
   const p = devices.computer;
   if (!p) return `\n- ${n}'s own computer: none is paired with this server, so you have no tools on it (${n} may use any kind of computer, or only the phone). Call it "your computer" in cards and texts. A step that must run there goes on an \`ask_user\` card with the command for ${n} to run.`;
   const mac = p === 'mac';
-  return `\n- ${n}'s computer (${p === 'windows' ? 'a Windows PC' : p === 'linux' ? 'a Linux computer' : 'a Mac'}): \`run_on_mac\` for steps on that ${computerName(p)}${mac ? `, \`cua_mac\` for Mac apps (background only; you have it only while ${n} lets the Mac run without asking; open a web page there with cua_mac \`launch_app\` and \`urls\`, never \`open <url>\` in run_on_mac: that brings Chrome to the front), \`browser_mac\` only for sites that refuse the server browser. macOS builds run there while it is connected (a worktree under ~/Source); when build and tests pass, mark the PR's head: \`gh api repos/<owner>/<repo>/statuses/<sha> -f state=success -f context="mac-build/<CI check name>" -f description="Built and tested on the Mac"\`` : ''}.`;
+  // Windows PC, Linux desktop: Cua Driver through `cua_pc` while the desktop app has it there.
+  const pc = !mac && devices.cua === 'cua_pc' ? `, \`cua_pc\` for the apps on that ${computerName(p)} (Cua Driver; background only, never ${n}'s pointer, keyboard focus or window order; you have it only while ${n} lets the computer run without asking)` : '';
+  return `\n- ${n}'s computer (${p === 'windows' ? 'a Windows PC' : p === 'linux' ? 'a Linux computer' : 'a Mac'}): \`run_on_mac\` for steps on that ${computerName(p)}${pc}${mac ? `, \`cua_mac\` for Mac apps (background only; you have it only while ${n} lets the Mac run without asking; open a web page there with cua_mac \`launch_app\` and \`urls\`, never \`open <url>\` in run_on_mac: that brings Chrome to the front), \`browser_mac\` only for sites that refuse the server browser. macOS builds run there while it is connected (a worktree under ~/Source); when build and tests pass, mark the PR's head: \`gh api repos/<owner>/<repo>/statuses/<sha> -f state=success -f context="mac-build/<CI check name>" -f description="Built and tested on the Mac"\`` : ''}.`;
+}
+
+/** The default order of tools: server first, then the person's computer, there the browser connection, then Cua Driver. */
+export function whereToWork(n: string, devices: AgentDevices = {}): string {
+  if (!devices.computer) return '';
+  if (devices.computer !== 'mac') return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)} (\`run_on_mac\`). Never jump ahead without a reason you can name.`;
+  return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)}. 3) There, work in the browser through the browser connection (\`browser_mac\`, in the background; other agents may work in the same browser at once, so only touch the tabs your task needs and never close or navigate a tab you did not open or were not asked to use). 4) Only when the browser connection does not work, or the work is not in Chrome, use Cua Driver (\`cua_mac\`) computer use. Never jump ahead to a later step without a reason you can name.`;
 }
 
 /** Plain chat text is a normal reply; cards only for Needs you (ask_user) and Done (report_done). */
@@ -66,8 +75,15 @@ ${S ? `
 ## This server
 ${hubName()} has no screen, and ${n} cannot open its localhost. A file needs no port (\`ui\` open_artifact \`path\`). To show a page you run here (a dev server), put its port on the tailnet: \`${previewCommand()}\` (tailnet only, never public; the page is then https://<this server's .ts.net name>:<port>), and open that in the preview. Screenshots are fine too.
 - Web: the server browser (\`browser\` tools, saved sign-ins, ${n} can watch it live) for your own browsing. Show ${n} a page there (\`ui\` open_browser) only when the preview cannot show it (an outside site, a sign-in). Open your own tab with \`new_page\`, close it with \`close_page\`.
-- Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys: ${n} types them with \`taskdesk secret set <NAME>\` (a \`secret\` command on an \`ask_user\` card; a connector's key also with "Replace key" on the Connectors page); use one with \`"$(taskdesk secret get <NAME>)"\` in the command that needs it. The server's env file holds only Taskdesk's own settings (an admin's).${browserNetNote(n)}${sudoBlocked() ? `\n- No sudo here: your processes and the embedded terminal run with the "no new privileges" flag, so sudo always fails, also in a card's commands. Do it without root, or write the exact command for an admin of this server to run over SSH.` : ''}${computerLine(n, devices)}` : ''}
+- Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys: ${n} types them with \`taskdesk secret set <NAME>\` (a \`secret\` command on an \`ask_user\` card; a connector's key also with "Replace key" on the Connectors page); use one with \`"$(taskdesk secret get <NAME>)"\` in the command that needs it. The server's env file holds only Taskdesk's own settings (an admin's).${browserNetNote(n)}${sudoBlocked() ? `\n- No sudo here: your processes and the embedded terminal run with the "no new privileges" flag, so sudo always fails, also in a card's commands. Do it without root, or write the exact command for an admin of this server to run over SSH.` : ''}${computerLine(n, devices)}${whereToWork(n, devices)}` : ''}
 `;
+/** Next to the person's message while the agent's step list still has open steps: it updates them, so the list the
+ *  person sees stays true (`stepListHooks` in runner.ts). */
+export function openStepsNote(open: { id: string; content: string; status: string }[]): string {
+  const list = open.map((p) => `#${p.id} ${p.content}${p.status === 'in_progress' ? ' (in progress)' : ''}`).join('; ');
+  return `Your step list still has open steps: ${list}. Keep it true: TaskUpdate each to completed when it is done, or deleted when it no longer applies; new work in this message gets its own steps.`;
+}
+
 /** The step list's rule, next to each message of the person (a `UserPromptSubmit` hook, `stepListHooks` in runner.ts). */
 export const STEP_LIST_NOTE = 'Step list: count the main tasks in this message first. Two or more, also small ones: before any other tool call, load the tools (ToolSearch `select:TaskCreate,TaskUpdate`) and make one `TaskCreate` per task (short subject, `activeForm`); then `TaskUpdate` each to in_progress when you start it and to completed when it is done and checked. One task, or only a question: no list.';
 
