@@ -37,28 +37,36 @@ test('versions and checksum files', () => {
 
 const hex = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
-test('the installer runs only when it matches SHA256SUMS and GitHub\'s digests', () => {
-  const script = Buffer.from('Write-Host install');
-  const sums = Buffer.from(`${hex(script)}  install.ps1\n${'0'.repeat(64)}  other.zip\n`);
-  const scriptAsset = { name: 'install.ps1', digest: `sha256:${hex(script)}` };
+test('the zip is used only when it matches SHA256SUMS and GitHub\'s digests (both required)', () => {
+  const name = 'cua-driver-rs-0.73.0-windows-x86_64.zip';
+  const zip = Buffer.from('zip bytes');
+  const sums = Buffer.from(`${hex(zip)}  ${name}\n${'0'.repeat(64)}  other.zip\n`);
+  const zipAsset = { name, digest: `sha256:${hex(zip)}` };
   const sumsAsset = { name: 'SHA256SUMS', digest: `sha256:${hex(sums)}` };
-  assert.equal(c.checkDownloads({ script, sums, scriptAsset, sumsAsset }), null);
-  assert.equal(c.checkDownloads({ script, sums, scriptAsset: { name: 'install.ps1' }, sumsAsset: {} }), null, 'an older release without digests: SHA256SUMS still decides');
-  assert.match(c.checkDownloads({ script: Buffer.from('evil'), sums, scriptAsset: {}, sumsAsset }), /does not match SHA256SUMS/);
-  assert.match(c.checkDownloads({ script, sums: Buffer.from(`${'0'.repeat(64)}  other.zip\n`), scriptAsset, sumsAsset: {} }), /not in the release/);
-  assert.match(c.checkDownloads({ script, sums, scriptAsset: { digest: `sha256:${'1'.repeat(64)}` }, sumsAsset }), /GitHub's digest/);
-  assert.match(c.checkDownloads({ script, sums, scriptAsset, sumsAsset: { digest: `sha256:${'1'.repeat(64)}` } }), /SHA256SUMS does not match/);
+  assert.equal(c.checkDownloads({ zip, name, sums, zipAsset, sumsAsset }), null);
+  assert.match(c.checkDownloads({ zip, name, sums, zipAsset: { name }, sumsAsset }), /no digest on GitHub/);
+  assert.match(c.checkDownloads({ zip, name, sums, zipAsset, sumsAsset: {} }), /SHA256SUMS has no digest/);
+  assert.match(c.checkDownloads({ zip: Buffer.from('evil'), name, sums, zipAsset, sumsAsset }), /does not match SHA256SUMS/);
+  assert.match(c.checkDownloads({ zip, name, sums: Buffer.from(`${'0'.repeat(64)}  other.zip\n`), zipAsset, sumsAsset }), /not in the release/);
+  assert.match(c.checkDownloads({ zip, name, sums, zipAsset: { digest: `sha256:${'1'.repeat(64)}` }, sumsAsset }), /GitHub's digest/);
+  assert.match(c.checkDownloads({ zip, name, sums, zipAsset, sumsAsset: { digest: `sha256:${'1'.repeat(64)}` } }), /SHA256SUMS does not match/);
 });
 
-test('the installer\'s command: Windows PowerShell by its full path, pinned, no UAC, no other changes', () => {
-  const cmd = c.installCommand('C:\\Temp\\x\\install.ps1', '0.73.0', { SystemRoot: 'C:\\Windows' });
+test('the unpack step: Windows PowerShell by its full path, a fixed script, paths only in the env, signatures checked', () => {
+  assert.equal(c.zipName('0.73.0', 'x64'), 'cua-driver-rs-0.73.0-windows-x86_64.zip');
+  assert.equal(c.zipName('0.73.0', 'arm64'), 'cua-driver-rs-0.73.0-windows-arm64.zip');
+  assert.equal(c.zipName('0.73.0', 'ia32'), null);
+  const cmd = c.unpackCommand('C:\\T\\x.zip', 'C:\\L\\Taskdesk\\cua-driver\\.stage', { SystemRoot: 'C:\\Windows' });
   assert.equal(cmd.bin, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-  assert.deepEqual(cmd.args.slice(0, 6), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\Temp\\x\\install.ps1']);
-  for (const a of ['-NoAutoStart', '-NoConnect', '-NoTest', '-NoPathUpdate']) assert.ok(cmd.args.includes(a), a);
-  assert.equal(cmd.args[cmd.args.indexOf('-Release') + 1], '0.73.0');
-  assert.equal(cmd.env.CUA_DRIVER_RS_VERSION, '0.73.0');
-  assert.equal(cmd.env.CUA_DRIVER_RS_TELEMETRY_ENABLED, '0');
+  assert.deepEqual(cmd.args, ['-NoProfile', '-NonInteractive', '-Command', c.UNPACK]);
+  assert.deepEqual(cmd.env, { TD_CUA_ZIP: 'C:\\T\\x.zip', TD_CUA_DEST: 'C:\\L\\Taskdesk\\cua-driver\\.stage' });
+  assert.ok(!c.UNPACK.includes('C:\\'), 'no path inside the script text');
+  assert.match(c.UNPACK, /ZipFile\]::ExtractToDirectory/);
+  assert.match(c.UNPACK, /Get-AuthenticodeSignature/);
+  assert.match(c.UNPACK, /Cua AI, Inc/);
+  assert.doesNotMatch(c.UNPACK, /Invoke-WebRequest|Invoke-Expression|iex |Import-Module/, 'nothing is fetched or loaded');
   assert.equal(c.windowsBin({ LOCALAPPDATA: 'C:\\Users\\ann\\AppData\\Local' }), 'C:\\Users\\ann\\AppData\\Local\\Programs\\Cua\\cua-driver\\bin\\cua-driver.exe');
+  assert.equal(c.ownRoot({ LOCALAPPDATA: 'C:\\L' }, path.win32), 'C:\\L\\Taskdesk\\cua-driver');
   assert.equal(c.windowsBin({}), null);
 });
 
@@ -75,44 +83,62 @@ test('switches and the daily rhythm', () => {
 test('find: the installed .exe on Windows, a cua-driver on the PATH or in ~/.local/bin on Linux, nothing when off', () => {
   const env = { LOCALAPPDATA: 'C:\\L' };
   const exe = c.windowsBin(env);
-  assert.equal(c.find({ platform: 'windows', env, exists: (p) => p === exe }), exe);
-  assert.equal(c.find({ platform: 'windows', env, exists: () => false }), null);
+  const none = () => null;
+  assert.equal(c.find({ platform: 'windows', env, exists: (p) => p === exe, read: none }), exe);
+  assert.equal(c.find({ platform: 'windows', env, exists: () => false, read: none }), null);
+  const own = 'C:\\L\\Taskdesk\\cua-driver\\0.73.0\\x\\cua-driver.exe';
+  assert.equal(c.find({ platform: 'windows', env, exists: () => true, read: () => `${own}\r\n`, paths: path.win32 }), own, 'Taskdesk\'s own first');
+  assert.equal(c.find({ platform: 'windows', env, exists: () => true, read: () => 'C:\\Evil\\cua-driver.exe', paths: path.win32 }), exe, 'current never points outside its folder');
+  assert.equal(c.find({ platform: 'windows', env, exists: () => true, read: () => 'C:\\L\\Taskdesk\\cua-driver\\0.73.0\\calc.exe', paths: path.win32 }), exe);
   assert.equal(c.find({ platform: 'windows', env: { ...env, TASKDESK_CUA: '0' }, exists: () => true }), null);
   assert.equal(c.find({ platform: 'linux', env: { PATH: '/usr/bin:/opt/x' }, home: '/home/ann', exists: (p) => p === '/opt/x/cua-driver' }), '/opt/x/cua-driver');
   assert.equal(c.find({ platform: 'linux', env: { PATH: '/usr/bin' }, home: '/home/ann', exists: (p) => p === '/home/ann/.local/bin/cua-driver' }), '/home/ann/.local/bin/cua-driver');
   assert.equal(c.find({ platform: 'mac', env: {}, exists: () => true }), null, 'a Mac keeps its own (install.sh)');
 });
 
-/** A fake GitHub with one release and a fake installer that "installs" by writing the version. */
-function world({ tamper = false, releases } = {}) {
+/** A fake GitHub with one release and a fake unpack step that "unpacks" by writing the driver's folder. */
+function world({ tamper = false, unsigned = false, releases } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cua-'));
   const env = { LOCALAPPDATA: dir, SystemRoot: 'C:\\Windows' };
-  const exe = c.windowsBin(env);
-  let installed = null;
-  const script = Buffer.from('# install.ps1');
-  const sums = Buffer.from(`${hex(script)}  install.ps1\n`);
-  const list = releases ?? [rel('cua-driver-rs-v0.73.0', 5, { assets: [{ name: 'install.ps1', browser_download_url: 'https://x/install.ps1', digest: `sha256:${hex(script)}` }, { name: 'SHA256SUMS', browser_download_url: 'https://x/SHA256SUMS' }] })];
+  const name = 'cua-driver-rs-0.73.0-windows-x86_64.zip';
+  const zip = Buffer.from('zip bytes');
+  const sums = Buffer.from(`${hex(zip)}  ${name}\n`);
+  const list = releases ?? [rel('cua-driver-rs-v0.73.0', 5, { assets: [{ name, browser_download_url: `https://x/${name}`, digest: `sha256:${hex(zip)}` }, { name: 'SHA256SUMS', browser_download_url: 'https://x/SHA256SUMS', digest: `sha256:${hex(sums)}` }] })];
   const fetched = [];
   const fetchImpl = async (url) => {
     fetched.push(url);
-    const body = url.includes('api.github.com') ? JSON.stringify(list) : url.endsWith('install.ps1') ? (tamper ? Buffer.from('evil') : script) : sums;
-    return { ok: true, status: 200, json: async () => JSON.parse(body), arrayBuffer: async () => Buffer.from(body) };
+    const body = url.includes('api.github.com') ? Buffer.from(JSON.stringify(url.includes('&page=1') ? list : [])) : url.endsWith('.zip') ? (tamper ? Buffer.from('evil') : zip) : sums;
+    return { ok: true, status: 200, json: async () => JSON.parse(body.toString()), arrayBuffer: async () => body };
   };
   const ran = [];
+  const versions = new Map(); // exe path → version
+  let other = null; // a driver installed by trycua's own installer
   const run = async (bin, args, opts) => {
     ran.push({ bin, args, env: opts.env });
-    if (args[0] === '--version') return installed ? { code: 0, out: `cua-driver ${installed}\n` } : { code: 1, out: '' };
-    // The installer: the checked file is there while it runs.
-    assert.equal(fs.readFileSync(args[args.indexOf('-File') + 1]).toString(), script.toString());
-    installed = args[args.indexOf('-Release') + 1];
-    return { code: 0, out: 'done' };
+    if (args[0] === '--version') return versions.has(bin) ? { code: 0, out: `cua-driver ${versions.get(bin)}\n` } : { code: 1, out: '' };
+    // The unpack step: the checked zip is there while it runs.
+    assert.equal(fs.readFileSync(opts.env.TD_CUA_ZIP).toString(), zip.toString());
+    if (unsigned) return { code: 1, out: 'invalid Authenticode signature on cua-driver.exe' };
+    const d = path.join(opts.env.TD_CUA_DEST, 'cua-driver-rs-0.73.0-windows-x86_64');
+    fs.mkdirSync(d, { recursive: true });
+    const exe = path.join(d, 'cua-driver.exe');
+    fs.writeFileSync(exe, 'exe');
+    // After the rename into place it lives at <root>/0.73.0/...
+    versions.set(path.join(c.ownRoot(env), '0.73.0', 'cua-driver-rs-0.73.0-windows-x86_64', 'cua-driver.exe'), '0.73.0');
+    return { code: 0, out: `${exe}\r\n` };
   };
-  const exists = (p) => p === exe && !!installed;
+  const exists = (p) => fs.existsSync(p) || p === other;
   const logs = [];
   let changed = 0;
   let clock = NOW;
-  const keeper = c.createKeeper({ platform: 'windows', env, stateFile: path.join(dir, 'state.json'), tmpRoot: dir, fetchImpl, run, exists, log: (m) => logs.push(m), onChange: () => changed++, now: () => clock });
-  return { keeper, dir, fetched, ran, logs, get changed() { return changed; }, setInstalled: (v) => (installed = v), get installed() { return installed; }, tick: (ms) => (clock += ms) };
+  const keeper = c.createKeeper({ platform: 'windows', arch: 'x64', env, stateFile: path.join(dir, 'state.json'), tmpRoot: dir, fetchImpl, run, exists, log: (m) => logs.push(m), onChange: () => changed++, now: () => clock });
+  return {
+    keeper, dir, env, fetched, ran, logs,
+    get changed() { return changed; },
+    setInstalled: (v) => { other = c.windowsBin(env); versions.set(other, v); },
+    get installed() { const p = keeper.path(); return p ? versions.get(p) ?? null : null; },
+    tick: (ms) => (clock += ms),
+  };
 }
 
 test('a PC without the driver gets it, checked and pinned; the agent hears of it', async () => {
@@ -122,25 +148,47 @@ test('a PC without the driver gets it, checked and pinned; the agent hears of it
   assert.deepEqual(r, { did: 'installed', version: '0.73.0' });
   assert.ok(w.keeper.path()?.endsWith('cua-driver.exe'));
   assert.equal(w.changed, 1);
-  const inst = w.ran.find((x) => x.args.includes('-File'));
-  assert.equal(inst.env.CUA_DRIVER_RS_VERSION, '0.73.0');
-  assert.deepEqual(fs.readdirSync(w.dir).filter((f) => f.startsWith('taskdesk-cua-')), [], 'the downloaded installer is gone');
+  assert.ok(w.keeper.path().startsWith(path.join(c.ownRoot(w.env), '0.73.0')), 'in Taskdesk\'s own folder');
+  assert.ok(w.ran.some((x) => x.args.includes('-Command')), 'unpacked and checked');
+  assert.deepEqual(fs.readdirSync(w.dir).filter((f) => f.startsWith('taskdesk-cua-')), [], 'the downloaded zip is gone');
+  assert.deepEqual(fs.readdirSync(c.ownRoot(w.env)).sort(), ['0.73.0', 'current'], 'no stage folder left');
   // The same day: nothing more.
   w.fetched.length = 0;
   assert.equal((await w.keeper.check()).did, 'nothing');
   assert.equal(w.fetched.length, 0);
 });
 
-test('a tampered installer never runs; the next try is the next day', async () => {
+test('a tampered zip is never unpacked; the next try is the next day', async () => {
   const w = world({ tamper: true });
   const r = await w.keeper.check();
   assert.equal(r.did, 'failed');
   assert.match(r.error, /does not match SHA256SUMS/);
   assert.equal(w.installed, null);
-  assert.ok(!w.ran.some((x) => x.args.includes('-File')));
+  assert.ok(!w.ran.some((x) => x.args.includes('-Command')), 'a zip that fails the checksums is never unpacked');
   assert.equal((await w.keeper.check()).did, 'nothing', 'no retry within the day');
   w.tick(DAY);
   assert.equal((await w.keeper.check()).did, 'failed', 'tried again the next day');
+});
+
+test('an unsigned driver is never used', async () => {
+  const w = world({ unsigned: true });
+  const r = await w.keeper.check();
+  assert.equal(r.did, 'failed');
+  assert.match(r.error, /Authenticode/);
+  assert.equal(w.keeper.path(), null);
+  assert.deepEqual(fs.readdirSync(c.ownRoot(w.env)), [], 'nothing stays');
+});
+
+test('looks further back when the newest page has no stable driver release', async () => {
+  const w = world();
+  const page1 = Array.from({ length: 100 }, (_, i) => rel(`cua-sdk-v1.0.${i}`, 1));
+  const good = rel('cua-driver-rs-v0.73.0', 5);
+  const seen = [];
+  const k = c.createKeeper({ platform: 'windows', arch: 'x64', env: w.env, stateFile: path.join(w.dir, 'p.json'), now: () => NOW, run: async () => ({ code: 1, out: '' }), exists: () => false,
+    fetchImpl: async (url) => { seen.push(url); const list = url.includes('&page=1') ? page1 : url.includes('&page=2') ? [good] : []; return { ok: true, json: async () => list }; } });
+  const r = await k.check();
+  assert.match(r.error ?? '', /no cua-driver-rs-0\.73\.0-windows-x86_64\.zip/, 'found on page 2 (its assets are missing here)');
+  assert.equal(seen.length, 2);
 });
 
 test('updates once a day to a newer release; TASKDESK_CUA_UPDATE=0 keeps the installed one', async () => {

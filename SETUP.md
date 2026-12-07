@@ -168,9 +168,10 @@ claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works; for 
 clipboard).
 
 **Computer use (Cua Driver):** while the app shows a server, it installs [Cua Driver](https://github.com/trycua/cua)
-for you alone (no admin, no prompt) into `%LOCALAPPDATA%\Programs\Cua\cua-driver` and updates it once a day to the
-newest stable release that is out for 3 days (`electron/cuadriver.cjs`: the release's own `install.ps1`, pinned to that
-version and checked against the release's `SHA256SUMS` before it runs). When you turn on "Run on my computer without
+for you alone (no admin, no prompt) into `%LOCALAPPDATA%\Taskdesk\cua-driver` and updates it once a day to the
+newest stable release that is out for 3 days (`electron/cuadriver.cjs`: the release's own zip for this PC, checked
+against the release's `SHA256SUMS` and GitHub's digests, used only when every program in it is signed by Cua AI, Inc.;
+no script of trycua runs). A driver you installed with trycua's own installer is used too. When you turn on "Run on my computer without
 asking" (Settings › Your computer), your agents get `cua_pc`: they use the apps on this PC in the background, never your
 mouse, keyboard focus or window order. `TASKDESK_CUA=0` turns it off, `TASKDESK_CUA_UPDATE=0` only the updates. On a
 Linux desktop nothing is installed; a `cua-driver` you installed yourself (on the PATH or in `~/.local/bin`) is offered

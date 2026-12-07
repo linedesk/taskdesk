@@ -5,11 +5,13 @@
 //   - Missing: installed. Present: once a day, updated to the newest stable release (`cua-driver-rs-v<x.y.z>`, the
 //     tag decides: trycua marks every release as a prerelease on GitHub) that is out for 3 days (the repo's
 //     supply-chain rule), never an older one.
-//   - How: the release's own install.ps1 of exactly that version (pinned with CUA_DRIVER_RS_VERSION and -Release),
-//     downloaded to a file and checked against the release's SHA256SUMS and GitHub's digest before it runs; it checks
-//     the driver's zip against SHA256SUMS and its Authenticode signature itself. No admin, no UAC prompt
-//     (-NoAutoStart: a bare `cua-driver mcp` owns its runtime on Windows, no daemon needed), no change to other
-//     agents' settings (-NoConnect), no PATH change (-NoPathUpdate: Taskdesk starts it by its full path), no test run.
+//   - How: the release's own zip of exactly that version for this PC (`cua-driver-rs-<v>-windows-<arch>.zip`), checked
+//     against the release's SHA256SUMS and GitHub's digest of both files, unpacked by .NET's ZipFile (it refuses
+//     entries outside the folder) into a folder of Taskdesk's own (%LOCALAPPDATA%\Taskdesk\cua-driver\<version>), and
+//     used only when every .exe in it carries a valid Authenticode signature of Cua AI, Inc. (as trycua's install.ps1
+//     checks). No script of trycua runs: install.ps1 loads a helper module from the cua.ai website, unpinned and
+//     unchecked. No admin, no UAC prompt, no daemon (a bare `cua-driver mcp` owns its runtime on Windows), no change
+//     to the PATH or to other agents' settings. `current` in that folder names the driver in use; older versions go.
 //   - Quiet: never blocks the app, never asks; one line per step in the app's log. A failed try is tried again the
 //     next day. TASKDESK_CUA=0: nothing (no install, no computer use); TASKDESK_CUA_UPDATE=0: no updates (as on a Mac).
 //
@@ -27,6 +29,8 @@ const DAY = 24 * 3600_000;
 /** A release is used only once it is out this long (pnpm's minimumReleaseAge, Dependabot's cooldown). */
 const MIN_AGE_MS = 3 * DAY;
 const RELEASES = 'https://api.github.com/repos/trycua/cua/releases?per_page=100';
+/** trycua's monorepo publishes many kinds of releases (100 are about 10 days): look further back, up to this many pages. */
+const RELEASE_PAGES = 5;
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
 const parse = (v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? '').trim())?.slice(1).map(Number) ?? null;
@@ -75,24 +79,37 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 /** GitHub's own digest of an asset ("sha256:<hex>"), or null when the release has none. */
 const digestOf = (asset) => /^sha256:([a-f0-9]{64})$/i.exec(asset?.digest ?? '')?.[1].toLowerCase() ?? null;
 
+/** The zip of this PC's build ("x64" → x86_64, "arm64"), or null when trycua has none for it. */
+function zipName(version, arch = process.arch) {
+  const a = arch === 'x64' ? 'x86_64' : arch === 'arm64' ? 'arm64' : null;
+  return a ? `cua-driver-rs-${version}-windows-${a}.zip` : null;
+}
+
 /**
- * Why these downloads must not run, or null: install.ps1 must be listed in SHA256SUMS with its exact hash, and both
- * files must match GitHub's digest of the asset where the release has one.
+ * Why these downloads must not be used, or null: the zip must be listed in SHA256SUMS with its exact hash, and both
+ * files must match GitHub's own digest of the asset (required: every cua-driver-rs release has them).
  */
-function checkDownloads({ script, sums, scriptAsset, sumsAsset }) {
-  const want = parseSums(sums.toString('utf8')).get('install.ps1');
-  if (!want) return 'install.ps1 is not in the release\'s SHA256SUMS';
-  if (sha256(script) !== want) return 'install.ps1 does not match SHA256SUMS';
-  const d1 = digestOf(scriptAsset);
-  if (d1 && sha256(script) !== d1) return 'install.ps1 does not match GitHub\'s digest';
+function checkDownloads({ zip, name, sums, zipAsset, sumsAsset }) {
+  const want = parseSums(sums.toString('utf8')).get(name);
+  if (!want) return `${name} is not in the release's SHA256SUMS`;
+  if (sha256(zip) !== want) return `${name} does not match SHA256SUMS`;
+  const d1 = digestOf(zipAsset);
+  if (!d1) return `${name} has no digest on GitHub`;
+  if (sha256(zip) !== d1) return `${name} does not match GitHub's digest`;
   const d2 = digestOf(sumsAsset);
-  if (d2 && sha256(sums) !== d2) return 'SHA256SUMS does not match GitHub\'s digest';
+  if (!d2) return 'SHA256SUMS has no digest on GitHub';
+  if (sha256(sums) !== d2) return 'SHA256SUMS does not match GitHub\'s digest';
   return null;
 }
 
-/** Where install.ps1 puts the driver (its visible bin folder, a junction to the current release), or null. */
+/** Where trycua's own installer puts the driver (a person who installed it themselves), or null. */
 function windowsBin(env = process.env) {
   return env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') : null;
+}
+
+/** Taskdesk's own folder for the driver: one folder per version, `current` names the .exe in use. */
+function ownRoot(env = process.env, paths = path) {
+  return env.LOCALAPPDATA ? paths.join(env.LOCALAPPDATA, 'Taskdesk', 'cua-driver') : null;
 }
 
 /** Windows PowerShell by its full path (always there on Windows 10 and 11): no program of the PATH stands in for it. */
@@ -100,12 +117,34 @@ function powershellPath(env = process.env) {
   return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 }
 
-/** The installer's command line: exactly this version, nothing but the driver's own files. */
-function installCommand(script, version, env = process.env) {
+/**
+ * Unpacks the checked zip into `dest` and checks it: nothing outside `dest`, a cua-driver.exe, and every .exe signed
+ * by Cua AI, Inc. (valid Authenticode). A fixed script; the paths go in through the environment, never into its text.
+ */
+const UNPACK = [
+  "$ErrorActionPreference = 'Stop'",
+  'Add-Type -AssemblyName System.IO.Compression.FileSystem',
+  '[System.IO.Compression.ZipFile]::ExtractToDirectory($env:TD_CUA_ZIP, $env:TD_CUA_DEST)',
+  "$root = [System.IO.Path]::GetFullPath($env:TD_CUA_DEST).TrimEnd('\\') + '\\'",
+  '$files = @(Get-ChildItem -LiteralPath $env:TD_CUA_DEST -Recurse -File -Force)',
+  'foreach ($f in $files) { if (-not $f.FullName.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { throw "outside the folder: $($f.FullName)" } }',
+  "$exes = @($files | Where-Object { $_.Extension -eq '.exe' })",
+  "$main = @($exes | Where-Object { $_.Name -eq 'cua-driver.exe' })",
+  "if ($main.Count -ne 1) { throw 'no single cua-driver.exe in the zip' }",
+  'foreach ($f in $exes) {',
+  '  $s = Get-AuthenticodeSignature -LiteralPath $f.FullName',
+  '  if ($s.Status -ne \'Valid\') { throw "invalid Authenticode signature on $($f.Name): $($s.StatusMessage)" }',
+  '  if ($s.SignerCertificate.Subject -notmatch \'CN="?Cua AI, Inc\\."?\') { throw "unexpected signer on $($f.Name): $($s.SignerCertificate.Subject)" }',
+  '}',
+  'Write-Output $main[0].FullName',
+].join('\n');
+
+/** The unpack step's command line: Windows PowerShell by its full path, the fixed script, the paths in the env. */
+function unpackCommand(zip, dest, env = process.env) {
   return {
     bin: powershellPath(env),
-    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Release', version, '-NoAutoStart', '-NoConnect', '-NoTest', '-NoPathUpdate'],
-    env: { CUA_DRIVER_RS_VERSION: version, CUA_DRIVER_NO_CONNECT: '1', CUA_DRIVER_NO_TEST: '1', ...TELEMETRY_OFF },
+    args: ['-NoProfile', '-NonInteractive', '-Command', UNPACK],
+    env: { TD_CUA_ZIP: zip, TD_CUA_DEST: dest },
   };
 }
 
@@ -121,10 +160,25 @@ function wanted(env = process.env) {
 /** A check is due once a day (from the last try, failed or not). */
 const due = (state, now = Date.now()) => !(Number(state?.checked) > 0) || now - Number(state.checked) >= DAY || Number(state.checked) > now;
 
-/** The driver here: Windows its installed .exe; Linux a `cua-driver` on the PATH or in ~/.local/bin. null when none. */
-function find({ platform, env = process.env, home = os.homedir(), exists = fs.existsSync } = {}) {
+const readText = (p) => {
+  try {
+    return fs.readFileSync(p, 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The driver here: Windows the one Taskdesk keeps (`current`, only a path inside its own folder), else one trycua's
+ * installer put there; Linux a `cua-driver` on the PATH or in ~/.local/bin. null when none.
+ */
+function find({ platform, env = process.env, home = os.homedir(), exists = fs.existsSync, read = readText, paths = path } = {}) {
   if (!wanted(env).on) return null;
   if (platform === 'windows') {
+    const root = ownRoot(env, paths);
+    const cur = root ? String(read(paths.join(root, 'current')) ?? '').trim() : '';
+    const rel = cur && paths.isAbsolute(cur) ? paths.relative(root, cur) : '';
+    if (rel && !rel.startsWith('..') && !paths.isAbsolute(rel) && paths.basename(cur).toLowerCase() === 'cua-driver.exe' && exists(cur)) return cur;
     const p = windowsBin(env);
     return p && exists(p) ? p : null;
   }
@@ -154,7 +208,7 @@ async function download(fetchImpl, url) {
  * Keeps the driver on this computer. `onChange` after an install or update (the computer agent then tells the server
  * at once). Everything is injectable for the tests.
  */
-function createKeeper({ platform, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000 } = {}) {
+function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000 } = {}) {
   let busy = null;
   let timer = null;
   let first = null;
@@ -173,7 +227,7 @@ function createKeeper({ platform, env = process.env, stateFile, tmpRoot = os.tmp
       // next time
     }
   };
-  const bin = () => find({ platform, env, exists });
+  const bin = () => find({ platform, env, exists, read });
 
   async function installedVersion(p) {
     const r = await run(p, ['--version'], { env: TELEMETRY_OFF, timeout: 20_000 });
@@ -191,32 +245,62 @@ function createKeeper({ platform, env = process.env, stateFile, tmpRoot = os.tmp
     // Missing (or broken): at once, but after a failed try only the next day.
     if (!version && state.failed && !due(state, now())) return { did: 'nothing' };
     writeState({ ...state, checked: now() });
-    const res = await fetchImpl(RELEASES, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-desktop' }, signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
-    const pick = pickRelease(await res.json(), version, now());
-    if (!pick) return { did: 'nothing', version };
-    const assets = Array.isArray(pick.release.assets) ? pick.release.assets : [];
-    const scriptAsset = assets.find((x) => x?.name === 'install.ps1');
-    const sumsAsset = assets.find((x) => x?.name === 'SHA256SUMS');
-    if (!scriptAsset || !sumsAsset) throw new Error(`${pick.version} has no install.ps1 or SHA256SUMS`);
-    log(`${version ? `updating ${version} →` : 'installing'} ${pick.version}`);
-    const [script, sums] = await Promise.all([download(fetchImpl, scriptAsset.browser_download_url), download(fetchImpl, sumsAsset.browser_download_url)]);
-    const bad = checkDownloads({ script, sums, scriptAsset, sumsAsset });
-    if (bad) throw new Error(`refused: ${bad}`);
-    // A folder of its own for the checked file; nothing else in it runs.
-    const dir = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
-    try {
-      const file = path.join(dir, 'install.ps1');
-      fs.writeFileSync(file, script);
-      const cmd = installCommand(file, pick.version, env);
-      const r = await run(cmd.bin, cmd.args, { env: cmd.env, timeout: INSTALL_TIMEOUT_MS });
-      if (r.code !== 0) throw new Error(`installer exit ${r.code ?? 'none'}${r.error ? ` (${r.error})` : ''}: ${String(r.out).trim().split(/\r?\n/).slice(-3).join(' | ')}`);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+    let pick = null;
+    for (let page = 1; page <= RELEASE_PAGES && !pick; page++) {
+      const res = await fetchImpl(`${RELEASES}&page=${page}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-desktop' }, signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
+      const list = await res.json();
+      pick = pickRelease(list, version, now());
+      // A newer stable release on a later page than an older one is not possible (newest first): the first hit wins.
+      if (!Array.isArray(list) || list.length < 100) break;
     }
-    const now2 = bin();
-    const got = now2 ? await installedVersion(now2) : null;
-    if (got !== pick.version) throw new Error(`installed, but cua-driver reports ${got ?? 'nothing'} instead of ${pick.version}`);
+    if (!pick) return { did: 'nothing', version };
+    const name = zipName(pick.version, arch);
+    if (!name) throw new Error(`Cua Driver has no Windows build for ${arch}`);
+    const root = ownRoot(env);
+    if (!root) throw new Error('no LOCALAPPDATA');
+    const assets = Array.isArray(pick.release.assets) ? pick.release.assets : [];
+    const zipAsset = assets.find((x) => x?.name === name);
+    const sumsAsset = assets.find((x) => x?.name === 'SHA256SUMS');
+    if (!zipAsset || !sumsAsset) throw new Error(`${pick.version} has no ${name} or SHA256SUMS`);
+    log(`${version ? `updating ${version} →` : 'installing'} ${pick.version}`);
+    const [zip, sums] = await Promise.all([download(fetchImpl, zipAsset.browser_download_url), download(fetchImpl, sumsAsset.browser_download_url)]);
+    const bad = checkDownloads({ zip, name, sums, zipAsset, sumsAsset });
+    if (bad) throw new Error(`refused: ${bad}`);
+    // A folder of its own for the checked zip; the driver goes into a fresh folder, renamed into place once checked.
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
+    fs.mkdirSync(root, { recursive: true });
+    const stage = fs.mkdtempSync(path.join(root, `.stage-${pick.version}-`));
+    const dest = path.join(root, pick.version);
+    let exe;
+    try {
+      const file = path.join(tmp, name);
+      fs.writeFileSync(file, zip);
+      const cmd = unpackCommand(file, stage, env);
+      const r = await run(cmd.bin, cmd.args, { env: cmd.env, timeout: INSTALL_TIMEOUT_MS });
+      if (r.code !== 0) throw new Error(`unpack exit ${r.code ?? 'none'}${r.error ? ` (${r.error})` : ''}: ${String(r.out).trim().split(/\r?\n/).slice(-3).join(' | ')}`);
+      const staged = String(r.out).trim().split(/\r?\n/).pop() ?? '';
+      const rel = path.relative(stage, staged);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`unpack named ${staged || 'nothing'}`);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(stage, dest);
+      exe = path.join(dest, rel);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(stage, { recursive: true, force: true });
+    }
+    const got = await installedVersion(exe);
+    if (got !== pick.version) throw new Error(`unpacked, but cua-driver reports ${got ?? 'nothing'} instead of ${pick.version}`);
+    fs.writeFileSync(path.join(root, 'current'), exe);
+    // Older versions go (one still running keeps its files locked: it goes the next time).
+    for (const d of fs.readdirSync(root)) {
+      if (d === pick.version || d === 'current') continue;
+      try {
+        fs.rmSync(path.join(root, d), { recursive: true, force: true });
+      } catch {
+        // in use
+      }
+    }
     writeState({ checked: now(), version: got });
     log(`ready: ${got}`);
     onChange();
@@ -255,4 +339,4 @@ function createKeeper({ platform, env = process.env, stateFile, tmpRoot = os.tmp
   };
 }
 
-module.exports = { MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, checkDownloads, windowsBin, powershellPath, installCommand, wanted, due, find, createKeeper, TELEMETRY_OFF };
+module.exports = { MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF };

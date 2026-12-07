@@ -80,6 +80,8 @@ jobs:
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
         run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs
+      - name: Cua Driver installs for real (checksums, signatures)
+        run: node scripts/windows-cua-check.mjs
       - name: Build, start once, zip, installer
         run: node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer --require-net
       # The second version is signed with a throwaway self-signed certificate: the signing path (our files, Squirrel's
