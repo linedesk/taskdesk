@@ -31,7 +31,9 @@ final class PasskeyTests: XCTestCase {
         let key = try PwCrypto.key(fromToken: String(decoding: token, as: UTF8.self), person: c.person, vault: vault)
         let raw = try PwCrypto.open(XCTUnwrap(c.item.fields["passkey"]), key: key, person: c.person, vault: c.vault, item: c.item.id, field: "passkey")
         let pk = try PwPasskey.parse(raw)
-        XCTAssertEqual(pk, c.passkey)
+        var expected = c.passkey
+        expected.key = Data(SHA256.hash(data: Data(expected.key.utf8))).base64url
+        XCTAssertEqual(pk, expected)
         XCTAssertEqual(c.item.kind, "passkey")
         XCTAssertEqual(c.item.hosts, [pk.rpId])
 

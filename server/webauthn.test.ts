@@ -20,7 +20,8 @@ const phone = createECDH('prime256v1');
 phone.generateKeys();
 const phonePub = phone.getPublicKey().toString('base64');
 
-const KEY = createHash('sha256').update('taskdesk passkey case').digest();
+const KEY_SEED = 'taskdesk passkey case';
+const KEY = createHash('sha256').update(KEY_SEED).digest();
 const CRED = createHash('sha256').update('taskdesk credential id').digest().subarray(0, 16);
 const USER = Buffer.from('user-handle-0001', 'utf8');
 const passkeyOf = (rpId = 'example.com') => ({ v: 1, rpId, credentialId: CRED.toString('base64url'), userHandle: USER.toString('base64url'), userName: 'casey@example.com', userDisplayName: 'Casey', key: KEY.toString('base64url'), alg: -7, createdAt: 1_765_000_000_000 });
@@ -99,7 +100,7 @@ test('passkey.cases.json (opened by the phone tests): the vault field and the We
     const a = wa.assert(KEY, 'example.com', cdh);
     const cases = {
       person: Q, vault: v.slug, publicKey: shown.publicKey, phonePrivate: phone.getPrivateKey().toString('base64'), phonePublic: phonePub, keep: shown.keep,
-      item: shown.items.find((i) => i.id === it.id), passkey: passkeyOf(),
+      item: shown.items.find((i) => i.id === it.id), passkey: { ...passkeyOf(), key: KEY_SEED },
       aaguid: wa.AAGUID, x: x.toString('base64url'), y: y.toString('base64url'), cose: wa.coseKey(x, y).toString('hex'),
       clientDataJSON: client.toString('utf8'), clientDataHash: cdh.toString('hex'),
       assertion: { authenticatorData: a.authenticatorData.toString('hex'), signature: a.signature.toString('hex') },
@@ -111,7 +112,8 @@ test('passkey.cases.json (opened by the phone tests): the vault field and the We
   const token = sealed.open(Buffer.from(c.phonePrivate, 'base64'), c.phonePublic, c.keep, sealed.aadFor('keep', c.person, c.vault));
   const priv = Buffer.from(JSON.parse(Buffer.from(token.slice(4), 'base64url').toString('utf8')).k, 'base64url');
   const pk = JSON.parse(sealed.open(priv, c.publicKey, c.item.fields.passkey, pw.fieldAad(c.person, c.vault, c.item.id, 'passkey')));
-  assert.deepEqual(pk, c.passkey);
+  // The expected passkey stores a public seed in place of the test key.
+  assert.deepEqual(pk, { ...c.passkey, key: createHash('sha256').update(c.passkey.key).digest('base64url') });
   const key = Buffer.from(pk.key, 'base64url');
   const cred = Buffer.from(pk.credentialId, 'base64url');
   // The fixed vectors are what this code makes now (the phones match them byte for byte).

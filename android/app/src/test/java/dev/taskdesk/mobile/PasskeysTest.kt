@@ -53,7 +53,8 @@ class PasskeysTest {
         val item = json.decodeFromJsonElement(PwItem.serializer(), c["item"]!!)
         assertEquals("passkey", item.kind)
         val p = PwPasskeySave.open(key, v.publicKey, item)
-        assertEquals(json.decodeFromJsonElement(PwPasskey.serializer(), c["passkey"]!!), p)
+        val expected = json.decodeFromJsonElement(PwPasskey.serializer(), c["passkey"]!!)
+        assertEquals(expected.copy(key = WebAuthn.b64u(Crypto.sha256(expected.key.toByteArray()))), p)
         assertEquals(listOf(p.rpId), item.hosts)
 
         val pub = WebAuthn.publicKey(WebAuthn.unb64u(s("x")), WebAuthn.unb64u(s("y")))
