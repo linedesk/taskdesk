@@ -257,6 +257,9 @@ struct TaskDetailView: View {
         return out
     }
 
+    /// The agent's step list (Plan.swift), the same rules as the web's.
+    private var steps: [PlanItem]? { Plan.of(events) }
+
     private var isWorking: Bool { task?.busy == true || task?.status == "working" || outbox.contains { $0.accepted } }
     private var showSkeleton: Bool { !loaded && events.isEmpty && firstMessage == nil }
 
@@ -378,6 +381,8 @@ struct TaskDetailView: View {
                 // Offline: view only. The cards and the reply box show, but nothing can be picked or sent.
                 Group {
                     dockArea
+                    // The agent's steps (Claude Code's own list), from two on, while one is open.
+                    if let s = steps, Plan.shows(s) { StepStrip(plan: s).padding(.horizontal, 12) }
                     composer
                 }
                 .disabled(store.offline)
