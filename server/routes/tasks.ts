@@ -155,6 +155,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return action;
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
+    case 'clear': // a new conversation (/clear): like a model change
       return 'model';
     case 'restore': // undo: puts back status and reminder, like unarchive
       return 'unarchive';
@@ -871,6 +872,15 @@ export function register(router: Router) {
           const when = isRunning(task.id) ? ' from the next message' : '';
           activity(task.id, 'provider', full ? `Context window: 1M, compacts only near it${when}` : `Context window: default (${Math.round((task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000)) / 1000)}k)${when}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true, contextWindow: full ? FULL_WINDOW : null });
+        }
+        if (action === 'clear') {
+          // Claude Code's /clear: the next message starts a new session; the chat stays as it is.
+          if (task.incognito) return json(res, 400, { error: 'An incognito task keeps its session to itself.' });
+          if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
+          if (!task.sessionId) return json(res, 200, { ok: true, already: true });
+          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined });
+          activity(task.id, 'provider', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true });
         }
         if (action === 'compact') {
           // Compact the session by hand (Claude Code's /compact): the agent summarizes the conversation and goes on

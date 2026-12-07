@@ -1,6 +1,7 @@
 import type { Reaction } from './reactions.ts';
 // Client side of the Taskdesk service.
 import type { ComputerPlatform } from './device.ts';
+import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
 
@@ -73,6 +74,8 @@ export type Task = {
   chrome?: boolean;
   /** Connectors (MCP servers) of the last Claude session and the folder rule that chose them (rule null = default). */
   mcp?: { rule: string | null; limited: boolean; servers: { name: string; status: string }[] } | null;
+  /** The slash commands of the task's session (slash.ts). */
+  commands?: SessionCommand[];
   /** Set while the task waits for the usage limit (pending 'limit'). */
   limitResetsAt?: number | null;
   /** The wait is for a Claude login that expired: sign in again, not a usage limit. */
@@ -378,6 +381,8 @@ export const api = {
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
   compact: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/compact`, {}),
+  /** A new conversation in this task (Claude Code's /clear): the next message starts a new session; the chat stays. */
+  clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
   create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string }) => call<Task>('POST', '/api/tasks', body),

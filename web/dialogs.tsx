@@ -67,6 +67,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['↵', 'Write a reply'],
     ['↵  (in reply)', 'Send'],
     ['Q', 'Ask a question: the agent only answers, the task stays'],
+    ['/ in the reply box', 'Slash commands, like Claude Code: /model, /clear, /compact, your own commands and skills'],
     ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
     ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
     ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
