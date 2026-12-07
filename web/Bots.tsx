@@ -8,7 +8,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
-import { InfoTip } from "./ui.tsx";
+import { InfoTip, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
@@ -569,13 +569,7 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
             <button type="button" role="radio" aria-checked={notify === "manager"} className={notify === "manager" ? "on" : ""} onClick={() => setNotify("manager")}>
               Ask the manager
             </button>
-            <select value={manager} onChange={(e) => setManager(e.target.value)} disabled={notify !== "manager"} aria-label="Manager">
-              {crew.map((id) => (
-                <option key={id} value={id}>
-                  {personName(id)}
-                </option>
-              ))}
-            </select>
+            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel="Manager" options={crew.map((id) => ({ value: id, label: personName(id) }))} />
             <button type="button" role="radio" aria-checked={notify === "team"} className={notify === "team" ? "on" : ""} onClick={() => setNotify("team")}>
               Ask everyone
             </button>
