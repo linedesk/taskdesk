@@ -41,7 +41,7 @@ import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
-import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, ELEMENT_PICK, isArtifact, viewArtifact } from "./Artifact.tsx";
 import type { BotStats, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
@@ -2206,6 +2206,8 @@ export function App() {
   }, [browserOpen]);
   // The docked browser and an artifact preview share the column right of the chat; the browser wins while open.
   const showPreview = !!(preview && task && !creating) && !browserDocked;
+  const showPreviewRef = useRef(showPreview);
+  showPreviewRef.current = showPreview;
   const togglePreview = useCallback(() => {
     if (browserDocked) setBrowserOpen(null);
     if (showPreview && task) return setPreviewFor(task.id, null);
@@ -2418,6 +2420,14 @@ export function App() {
         keys: "V",
         when: !!task,
         run: () => togglePreview(),
+      },
+      {
+        id: "pick",
+        label: "Pick an element in the preview",
+        group: "This task",
+        keys: "P",
+        when: !!task && showPreview && inElectron,
+        run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
       },
       {
         id: "terminal",
@@ -3278,6 +3288,7 @@ export function App() {
       else if (k === "t") act(() => void openShell());
       else if (k === "l" && task && !creating) act(() => setLinkPicker(true));
       else if (k === "v" && task && !creating) act(togglePreview);
+      else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash("Open a page in the preview first (V), then pick an element in it.")));
       else if (e.key === "?") act(() => setHelp(true));
       else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
     };
@@ -4309,6 +4320,7 @@ export function App() {
       {Object.entries(previews).filter(([, link]) => !link.closed).map(([id, link]) => (
         <ArtifactPane
           key={id}
+          taskId={id}
           hidden={!(showPreview && task?.id === id)}
           preview={link}
           onClose={() => setPreviewFor(id, null)}

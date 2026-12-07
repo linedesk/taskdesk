@@ -1,0 +1,499 @@
+// Element picker for the preview next to the chat, like the one of the Claude desktop app: the person points at an
+// element of the page, clicks it, and the reply box gets it as an image chip (its screenshot) plus a short description
+// the agent reads (selector, component and source file when the page tells, size, main styles, HTML).
+//
+// `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Taskdesk's
+// own file previews load it through their bridge script, previewbridge.ts). It must stay self-contained: no imports,
+// no helpers outside its body, only DOM APIs that a strict Content-Security-Policy allows (no innerHTML, no inline
+// <style>: the overlay is styled through CSSOM and constructed style sheets).
+//
+// The rest is pure and tested (picker.test.ts): the block in the message, and reading it back for the chat.
+
+/** One picked element, as the page saw it. All coordinates are CSS pixels of the page's viewport. */
+export type Picked = {
+  url: string;
+  title: string;
+  tag: string;
+  id?: string;
+  classes: string[];
+  /** A CSS selector that finds exactly this element in the page (as far as the page allows). */
+  selector: string;
+  /** The way down to it, short: "main > section.hero > div.card > button.btn". */
+  path: string;
+  text: string;
+  /** The element's HTML, cut when long (its children then only counted). */
+  html: string;
+  role?: string;
+  label?: string;
+  rect: Box;
+  /** The part of it that is in view (what the screenshot shows); null when it is out of view. */
+  visible: Box | null;
+  viewport: { width: number; height: number };
+  dpr: number;
+  /** Computed styles that matter for UI work, without the defaults. */
+  styles: Record<string, string>;
+  component?: Component;
+  /** Inside a frame of another site: the frame's address (its inside cannot be read, the frame itself is picked). */
+  frame?: string;
+  /** ⇧-click: the person picks more after this one. */
+  more?: boolean;
+};
+export type Box = { x: number; y: number; width: number; height: number };
+export type Component = {
+  framework: 'react' | 'vue' | 'svelte' | 'angular';
+  /** The nearest component, then its parents (at most 4 names in all). */
+  chain: string[];
+  /** Where the element is written in the source, when the page's dev build says it. */
+  file?: string;
+  line?: number;
+  column?: number;
+};
+
+/** Options for the page script. `stop`: only end a running pick (the person pressed the button again). */
+export type PickOptions = { stop?: boolean; accent?: string };
+
+/**
+ * Runs in the page. Resolves with the picked element when the person clicks one (⇧-click: `more`), or null when they
+ * press Esc or Taskdesk stops it (`{stop: true}`). One pick runs at a time; a new one ends the old one.
+ */
+export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
+  type W = Window & { __taskdeskPick?: { cancel: () => void } };
+  const w = window as W;
+  w.__taskdeskPick?.cancel();
+  if (opts.stop) return Promise.resolve(null);
+  const accent = opts.accent || '#2f6feb';
+  const doc = document;
+
+  // The overlay: a box and a label in a shadow root on <html>, never in the page's own tree or styles.
+  const host = doc.createElement('taskdesk-picker');
+  const root = host.attachShadow({ mode: 'closed' });
+  Object.assign(host.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483647', display: 'block' });
+  const box = doc.createElement('div');
+  Object.assign(box.style, {
+    position: 'fixed', border: `2px solid ${accent}`, background: 'rgba(47,111,235,.12)', borderRadius: '2px',
+    boxSizing: 'border-box', display: 'none', transition: 'all 60ms ease-out',
+  });
+  const tag = doc.createElement('div');
+  Object.assign(tag.style, {
+    position: 'fixed', display: 'none', font: '600 11px/1.3 -apple-system, system-ui, sans-serif', color: '#fff',
+    background: accent, padding: '3px 6px', borderRadius: '4px', whiteSpace: 'nowrap', maxWidth: '70vw',
+    overflow: 'hidden', textOverflow: 'ellipsis', boxShadow: '0 1px 4px rgba(0,0,0,.25)',
+  });
+  root.append(box, tag);
+  doc.documentElement.append(host);
+  // The crosshair over the whole page: a constructed sheet (allowed under a strict CSP, unlike an inline <style>).
+  let cursor: CSSStyleSheet | null = null;
+  try {
+    cursor = new CSSStyleSheet();
+    cursor.replaceSync('*, *::before, *::after { cursor: crosshair !important; }');
+    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, cursor];
+  } catch {
+    cursor = null;
+  }
+
+  let current: Element | null = null;
+  // ↑ goes to the parent; ↓ back down the way ↑ came.
+  const down: Element[] = [];
+
+  /** The deepest element under the point: into open shadow roots and frames of the same site. */
+  const deepest = (x: number, y: number): { el: Element | null; dx: number; dy: number; frame?: string } => {
+    let d: Document | ShadowRoot = doc;
+    let dx = 0;
+    let dy = 0;
+    let el: Element | null = null;
+    for (let i = 0; i < 20; i++) {
+      const next: Element | null = d.elementFromPoint(x - dx, y - dy);
+      if (!next || next === el || next === host) break;
+      el = next;
+      if (el.shadowRoot && el.shadowRoot.mode === 'open') {
+        d = el.shadowRoot;
+        continue;
+      }
+      if (el instanceof HTMLIFrameElement || el instanceof HTMLFrameElement) {
+        let inner: Document | null = null;
+        try {
+          inner = el.contentDocument;
+        } catch {
+          inner = null;
+        }
+        if (!inner) return { el, dx, dy, frame: el.src || 'a frame' };
+        const r = el.getBoundingClientRect();
+        dx += r.left + el.clientLeft;
+        dy += r.top + el.clientTop;
+        d = inner;
+        continue;
+      }
+      break;
+    }
+    return { el, dx, dy };
+  };
+
+  // Where each element's own frame sits in the top page (an element in a frame of the same site).
+  const offsets = new WeakMap<Element, { dx: number; dy: number; frame?: string }>();
+  const rectOf = (el: Element): Box => {
+    const r = el.getBoundingClientRect();
+    const o = offsets.get(el) ?? { dx: 0, dy: 0 };
+    return { x: r.left + o.dx, y: r.top + o.dy, width: r.width, height: r.height };
+  };
+
+  const short = (el: Element) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id && el.id.length < 40) s += `#${el.id}`;
+    const cls = Array.from(el.classList).filter((c) => c.length < 32).slice(0, 2);
+    if (cls.length) s += `.${cls.join('.')}`;
+    return s;
+  };
+
+  const draw = () => {
+    if (!current) {
+      box.style.display = tag.style.display = 'none';
+      return;
+    }
+    const r = rectOf(current);
+    Object.assign(box.style, { display: 'block', left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+    const comp = componentOf(current);
+    tag.textContent = `${comp ? `<${comp.chain[0]}> ` : ''}${short(current)}  ${Math.round(r.width)}×${Math.round(r.height)}`;
+    tag.style.display = 'block';
+    const above = r.y > 24;
+    tag.style.left = `${Math.max(2, Math.min(r.x, innerWidth - 200))}px`;
+    tag.style.top = `${above ? r.y - 22 : Math.min(innerHeight - 22, r.y + r.height + 4)}px`;
+  };
+
+  const setCurrent = (el: Element | null, keep = false) => {
+    if (!keep) down.length = 0;
+    current = el;
+    draw();
+  };
+
+  // ---- what the agent reads ----
+
+  const unique = (d: Document | ShadowRoot, sel: string) => {
+    try {
+      return d.querySelectorAll(sel).length === 1;
+    } catch {
+      return false;
+    }
+  };
+  // Class names a build tool makes up (css-1x2y3z, sc-abc, jsx-123, svelte-xyz, hashed modules) say nothing.
+  const madeUp = (c: string) => /^(css|sc|jsx|svelte|emotion|tw)-[\w-]+$/i.test(c) || /_[a-z0-9]{5,}$/i.test(c) || /\d{3,}/.test(c);
+  const esc = (s: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(s) : s.replace(/[^\w-]/g, (m) => `\\${m}`));
+  const selectorOf = (el: Element): string => {
+    const d = el.getRootNode() as Document | ShadowRoot;
+    if (el.id && unique(d, `#${esc(el.id)}`)) return `#${esc(el.id)}`;
+    const parts: string[] = [];
+    for (let e: Element | null = el; e && e.nodeType === 1 && e.tagName !== 'HTML'; e = e.parentElement) {
+      if (e !== el && e.id && unique(d, `#${esc(e.id)}`)) {
+        parts.unshift(`#${esc(e.id)}`);
+        break;
+      }
+      let p = e.tagName.toLowerCase();
+      const test = e.getAttribute('data-testid') || e.getAttribute('data-test') || e.getAttribute('data-cy');
+      if (test) p += `[data-testid="${test.replace(/"/g, '\\"')}"]`;
+      else {
+        const cls = Array.from(e.classList).filter((c) => /^[a-zA-Z_-][\w-]*$/.test(c) && c.length < 40 && !madeUp(c)).slice(0, 2);
+        if (cls.length) p += `.${cls.map(esc).join('.')}`;
+        const parent = e.parentElement;
+        if (parent) {
+          const same = Array.from(parent.children).filter((s) => s.tagName === e!.tagName);
+          if (same.length > 1) p += `:nth-of-type(${same.indexOf(e) + 1})`;
+        }
+      }
+      parts.unshift(p);
+      const sel = parts.join(' > ');
+      if (unique(d, sel)) return sel;
+    }
+    return parts.join(' > ');
+  };
+
+  const pathOf = (el: Element) => {
+    const out: string[] = [];
+    for (let e: Element | null = el; e && e.tagName !== 'HTML' && e.tagName !== 'BODY' && out.length < 6; e = e.parentElement) out.unshift(short(e));
+    return out.join(' > ');
+  };
+
+  const textOf = (el: Element) => {
+    const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return t.length > 300 ? `${t.slice(0, 300)}…` : t;
+  };
+
+  const htmlOf = (el: Element) => {
+    const full = el.outerHTML;
+    if (full.length <= 1500) return full;
+    // Long: the opening tag, how many children, the closing tag.
+    const open = full.slice(0, full.indexOf('>') + 1);
+    const n = el.children.length;
+    const tagName = el.tagName.toLowerCase();
+    return `${open.length > 600 ? `${open.slice(0, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
+  };
+
+  const STYLE_KEYS = [
+    'display', 'position', 'width', 'height', 'margin', 'padding', 'gap', 'flex-direction', 'justify-content', 'align-items',
+    'grid-template-columns', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'color',
+    'background-color', 'background-image', 'border', 'border-radius', 'box-shadow', 'opacity', 'overflow', 'z-index',
+  ];
+  const DEFAULTS = new Set(['none', 'normal', 'auto', '0px', 'rgba(0, 0, 0, 0)', 'static', 'visible', 'start', '1', 'stretch', 'row', '0px none rgb(0, 0, 0)']);
+  const stylesOf = (el: Element) => {
+    const cs = getComputedStyle(el);
+    const out: Record<string, string> = {};
+    for (const k of STYLE_KEYS) {
+      let v = cs.getPropertyValue(k).trim();
+      if (!v || DEFAULTS.has(v)) continue;
+      if (k === 'border' && /^0px /.test(v)) continue;
+      if (k === 'margin' && v === '0px') continue;
+      if (k === 'font-family') v = v.split(',')[0].replace(/["']/g, '').trim();
+      if (k === 'opacity' && v === '1') continue;
+      if (k === 'z-index' && v === 'auto') continue;
+      if (v.length > 120) v = `${v.slice(0, 120)}…`;
+      out[k] = v;
+    }
+    return out;
+  };
+
+  /** The component the element belongs to, read from the page's dev build (React, Vue, Svelte, Angular). */
+  function componentOf(el: Element): Component | undefined {
+    const any = el as unknown as Record<string, unknown>;
+    // React: the fiber on the element; its own debug source is where this element is written.
+    const fiberKey = Object.keys(any).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+    if (fiberKey) {
+      type Fiber = { type?: unknown; return?: Fiber | null; _debugSource?: { fileName?: string; lineNumber?: number; columnNumber?: number }; _debugStack?: { stack?: string }; _debugOwner?: Fiber | null };
+      const host = any[fiberKey] as Fiber;
+      const nameOf = (t: unknown): string => {
+        if (!t || typeof t === 'string') return '';
+        const o = t as { displayName?: string; name?: string; render?: { displayName?: string; name?: string }; type?: unknown };
+        return o.displayName || o.name || o.render?.displayName || o.render?.name || (o.type ? nameOf(o.type) : '');
+      };
+      const chain: string[] = [];
+      for (let f: Fiber | null | undefined = host.return; f && chain.length < 4; f = f.return) {
+        const n = nameOf(f.type);
+        if (n && /^[A-Z]/.test(n) && !chain.includes(n)) chain.push(n);
+      }
+      let src = host._debugSource;
+      // React 19 has no _debugSource: the stack of where the element was made (its first frame outside React).
+      let file: string | undefined;
+      let line: number | undefined;
+      let column: number | undefined;
+      if (src?.fileName) {
+        file = src.fileName;
+        line = src.lineNumber;
+        column = src.columnNumber;
+      } else {
+        const stack = host._debugStack?.stack ?? '';
+        for (const l of stack.split('\n').slice(1)) {
+          const m = /\(?((?:https?|file|webpack[\w-]*):\/\/[^\s)]+?):(\d+):(\d+)\)?\s*$/.exec(l);
+          if (!m || /node_modules|react-dom|react\.development|jsx-runtime|jsx-dev-runtime|\/\.vite\/deps\//.test(m[1])) continue;
+          file = m[1].replace(/^(https?:\/\/[^/]+|file:\/\/|webpack[\w-]*:\/\/\/?)/, '').replace(/\?[^/]*$/, '');
+          line = Number(m[2]);
+          column = Number(m[3]);
+          break;
+        }
+        src = undefined;
+      }
+      if (chain.length || file) return { framework: 'react', chain: chain.length ? chain : ['?'], file, line, column };
+    }
+    // Vue 3, then Vue 2.
+    type VueC = { type?: { __name?: string; name?: string; __file?: string }; parent?: VueC | null };
+    const vue = any.__vueParentComponent as VueC | undefined;
+    if (vue) {
+      const chain: string[] = [];
+      for (let c: VueC | null | undefined = vue; c && chain.length < 4; c = c.parent) {
+        const n = c.type?.__name || c.type?.name || (c.type?.__file ? c.type.__file.split('/').pop()?.replace(/\.vue$/, '') : '');
+        if (n && !chain.includes(n)) chain.push(n);
+      }
+      return { framework: 'vue', chain: chain.length ? chain : ['?'], file: vue.type?.__file };
+    }
+    const vue2 = any.__vue__ as { $options?: { name?: string; __file?: string } } | undefined;
+    if (vue2?.$options) return { framework: 'vue', chain: [vue2.$options.name || '?'], file: vue2.$options.__file };
+    // Svelte (dev): where the element is written.
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const meta = (e as unknown as { __svelte_meta?: { loc?: { file?: string; line?: number; column?: number } } }).__svelte_meta;
+      if (meta?.loc?.file) return { framework: 'svelte', chain: [meta.loc.file.split('/').pop()?.replace(/\.svelte$/, '') || '?'], file: meta.loc.file, line: meta.loc.line != null ? meta.loc.line + 1 : undefined, column: meta.loc.column };
+    }
+    // Angular (dev): the component that owns the element.
+    const ng = (window as unknown as { ng?: { getOwningComponent?: (e: Element) => unknown } }).ng;
+    const owner = ng?.getOwningComponent?.(el) as { constructor?: { name?: string } } | null | undefined;
+    if (owner?.constructor?.name) return { framework: 'angular', chain: [owner.constructor.name.replace(/^_/, '')] };
+    return undefined;
+  }
+
+  const describe = (el: Element, more: boolean): Picked => {
+    const r = rectOf(el);
+    const vx = Math.max(0, r.x);
+    const vy = Math.max(0, r.y);
+    const vw = Math.min(innerWidth, r.x + r.width) - vx;
+    const vh = Math.min(innerHeight, r.y + r.height) - vy;
+    const o = offsets.get(el);
+    const role = el.getAttribute('role') || undefined;
+    const label = el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('placeholder') || undefined;
+    return {
+      url: location.href,
+      title: doc.title,
+      tag: el.tagName.toLowerCase(),
+      id: el.id || undefined,
+      classes: Array.from(el.classList).slice(0, 12),
+      selector: selectorOf(el),
+      path: pathOf(el),
+      text: textOf(el),
+      html: htmlOf(el),
+      role,
+      label,
+      rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
+      visible: vw > 0 && vh > 0 ? { x: Math.round(vx), y: Math.round(vy), width: Math.round(vw), height: Math.round(vh) } : null,
+      viewport: { width: innerWidth, height: innerHeight },
+      dpr: devicePixelRatio || 1,
+      styles: stylesOf(el),
+      component: componentOf(el),
+      frame: o?.frame,
+      more,
+    };
+  };
+
+  // ---- events ----
+
+  return new Promise<Picked | null>((resolve) => {
+    let lastX = -1;
+    let lastY = -1;
+    const at = (x: number, y: number) => {
+      lastX = x;
+      lastY = y;
+      const hit = deepest(x, y);
+      if (hit.el) offsets.set(hit.el, { dx: hit.dx, dy: hit.dy, frame: hit.frame });
+      if (hit.el !== current) setCurrent(hit.el);
+    };
+    const onMove = (e: MouseEvent) => at(e.clientX, e.clientY);
+    const swallow = (e: Event) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    const onClick = (e: MouseEvent) => {
+      swallow(e);
+      if (e.button !== 0) return;
+      at(e.clientX, e.clientY);
+      if (current) finish(describe(current, e.shiftKey));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        swallow(e);
+        finish(null);
+      } else if (e.key === 'Enter' && current) {
+        swallow(e);
+        finish(describe(current, e.shiftKey));
+      } else if (e.key === 'ArrowUp' && current?.parentElement && current.parentElement.tagName !== 'HTML') {
+        swallow(e);
+        down.push(current);
+        const parent = current.parentElement;
+        const o = offsets.get(current);
+        if (o) offsets.set(parent, o);
+        setCurrent(parent, true);
+      } else if (e.key === 'ArrowDown' && down.length) {
+        swallow(e);
+        setCurrent(down.pop() ?? null, true);
+      }
+    };
+    const onScroll = () => (lastX >= 0 ? at(lastX, lastY) : draw());
+    const blocked = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'contextmenu', 'auxclick', 'touchstart'];
+    const finish = (out: Picked | null) => {
+      removeEventListener('mousemove', onMove, true);
+      removeEventListener('click', onClick, true);
+      removeEventListener('keydown', onKey, true);
+      removeEventListener('scroll', onScroll, true);
+      for (const t of blocked) removeEventListener(t, swallow, true);
+      host.remove();
+      if (cursor) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== cursor);
+      if (w.__taskdeskPick === handle) delete w.__taskdeskPick;
+      resolve(out);
+    };
+    const handle = { cancel: () => finish(null) };
+    w.__taskdeskPick = handle;
+    addEventListener('mousemove', onMove, true);
+    addEventListener('click', onClick, true);
+    addEventListener('keydown', onKey, true);
+    addEventListener('scroll', onScroll, true);
+    for (const t of blocked) addEventListener(t, swallow, true);
+  });
+}
+
+/** The page script to run: the function and its call, as one expression. */
+export const pickScript = (opts: PickOptions = {}) => `(${pickInPage.toString()})(${JSON.stringify(opts)})`;
+
+// ---- the block in the message ----
+
+/** The line that starts the block, right after the person's text (before the composer's file list). */
+export const PICKED_HEAD = 'Elements picked in the preview (each one\'s screenshot is the image named):';
+
+const one = (s: string, max: number) => {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max)}…` : t;
+};
+
+/** "web/Bots.tsx:120:7", the source of a component, or ''. */
+export function sourceOf(c: Component | undefined): string {
+  if (!c?.file) return '';
+  return `${c.file}${c.line ? `:${c.line}${c.column ? `:${c.column}` : ''}` : ''}`;
+}
+
+/** The opening tag in short: <a class="btn primary" id="x" role="…">. */
+function openTag(p: Picked): string {
+  const attrs = [p.id ? `id="${p.id}"` : '', p.classes.length ? `class="${p.classes.join(' ')}"` : '', p.role ? `role="${p.role}"` : ''].filter(Boolean);
+  return `<${p.tag}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`;
+}
+
+/** The lines for one element, under its image number `n` (0: no screenshot). */
+export function pickLines(p: Picked, n: number): string[] {
+  const head = `- ${n ? `[image #${n}]` : 'element'}: ${openTag(p)}${p.text ? ` "${one(p.text, 80)}"` : p.label ? ` "${one(p.label, 80)}"` : ''}`;
+  const lines = [head, `  page: ${p.title ? `${one(p.title, 80)} · ` : ''}${p.url}`, `  selector: ${p.selector}`];
+  if (p.frame) lines.push(`  inside a frame of another site (${p.frame}): only the frame itself could be picked`);
+  const c = p.component;
+  if (c) {
+    const names = c.chain.filter((x) => x !== '?');
+    const src = sourceOf(c);
+    lines.push(`  ${c.framework}: ${names.length ? names.map((x) => `<${x}>`).join(' in ') : 'component'}${src ? ` · written at ${src}` : ''}`);
+  }
+  lines.push(`  path: ${p.path}`);
+  lines.push(`  box: ${p.rect.width}×${p.rect.height} px at ${p.rect.x},${p.rect.y} in a ${p.viewport.width}×${p.viewport.height} viewport${p.dpr !== 1 ? ` @${p.dpr}x` : ''}${p.visible ? '' : ' (out of view)'}`);
+  const styles = Object.entries(p.styles);
+  if (styles.length) lines.push(`  styles: ${styles.map(([k, v]) => `${k}: ${v}`).join('; ')}`);
+  if (p.label && p.text) lines.push(`  label: ${one(p.label, 120)}`);
+  lines.push(`  html: ${one(p.html, 1500)}`);
+  return lines;
+}
+
+/** The block for the message: one entry per picked element, with the number of its screenshot. Empty: ''. */
+export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
+  if (!picks.length) return '';
+  return [PICKED_HEAD, ...picks.flatMap(({ pick, n }) => pickLines(pick, n))].join('\n');
+}
+
+/** One picked element read back from a sent message, for the chat (its first line, the source when there is one). */
+export type PickedShown = { n: number; what: string; source: string; selector: string; url: string };
+
+const ATTACHED = 'Attached files (open them with the Read tool):';
+
+/** A message's text without its block, and the elements in it. */
+export function splitPicks(text: string): { body: string; picks: PickedShown[] } {
+  const i = text.indexOf(`\n${PICKED_HEAD}\n`);
+  const at = i >= 0 ? i + 1 : text.startsWith(`${PICKED_HEAD}\n`) ? 0 : -1;
+  if (at < 0) return { body: text, picks: [] };
+  const rest = text.slice(at + PICKED_HEAD.length + 1);
+  const end = rest.indexOf(`\n\n${ATTACHED}`);
+  const block = end >= 0 ? rest.slice(0, end) : rest;
+  const after = end >= 0 ? rest.slice(end) : '';
+  const picks: PickedShown[] = [];
+  for (const line of block.split('\n')) {
+    const head = /^- (?:\[image #(\d+)\]|element): (.*)$/.exec(line);
+    if (head) {
+      picks.push({ n: head[1] ? Number(head[1]) : 0, what: head[2], source: '', selector: '', url: '' });
+      continue;
+    }
+    const last = picks[picks.length - 1];
+    if (!last) continue;
+    const kv = /^ {2}(\w+): (.*)$/.exec(line);
+    if (!kv) continue;
+    if (kv[1] === 'selector') last.selector = kv[2];
+    else if (kv[1] === 'page') last.url = kv[2].split(' · ').pop() ?? '';
+    else if (/^(react|vue|svelte|angular)$/.test(kv[1])) {
+      const m = / · written at (.+)$/.exec(kv[2]);
+      last.source = m ? m[1] : kv[2];
+    }
+  }
+  return { body: (text.slice(0, at).replace(/\n+$/, '') + after).trim(), picks };
+}

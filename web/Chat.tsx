@@ -19,7 +19,8 @@ import {
   type Task,
 } from "./api.ts";
 import { remindAtOf, whenText } from "./when.ts";
-import { ArtifactCards, artifactsIn, isArtifact } from "./Artifact.tsx";
+import { splitPicks, type PickedShown } from "./picker.ts";
+import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
 import { isServerMode } from "./mode.ts";
 import { linkChoice, openLinkAs, previewLink } from "./links.ts";
@@ -368,9 +369,27 @@ export function QuoteBlock({ quote, onClick, onRemove }: { quote: Quote; onClick
   );
 }
 
+/** The elements a message picked in the preview: one row each (its image number, the element, where it is written). */
+function PickedList({ picks }: { picks: PickedShown[] }) {
+  return (
+    <div className="msg-picks">
+      {picks.map((p, i) => (
+        <div key={i} className="msg-pick" data-tip={[p.selector, p.url].filter(Boolean).join(" · ")}>
+          <I.pick />
+          {p.n > 0 && <span className="msg-pick-n">image #{p.n}</span>}
+          <span className="msg-pick-what">{p.what}</span>
+          {p.source && <code className="msg-pick-src">{p.source}</code>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
 function UserMsg({ text, author, label, voice, children, onQuote }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void }) {
-  const { body: whole, files, refs } = splitAttachments(text);
+  const { body: withPicks, files, refs } = splitAttachments(text);
+  // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
+  const { body: whole, picks } = splitPicks(withPicks);
   // A reply to an earlier message (quote.ts): the quote shows as a block above the text; a click jumps to that message.
   const { quote, body: rest } = splitQuote(whole);
   const body = quote ? rest.trim() : whole;
@@ -409,6 +428,7 @@ function UserMsg({ text, author, label, voice, children, onQuote }: { text: stri
           {voice.seconds > 6 && <i style={{ width: `${Math.min(70, 25 + voice.seconds * 2)}%` }} />}
         </div>
       )}
+      {picks.length > 0 && <PickedList picks={picks} />}
       {media.length > 0 && <MediaList paths={media} tiles />}
       {other.map((f) => (
         <div key={f} className="msg-file" title={f}>
@@ -1172,7 +1192,7 @@ const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by ===
 export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !!e.uuid && !e.queued && isMine(task);
 
 /** The text of a person's message without the attachment list. */
-const bodyOf = (text: string) => splitAttachments(text).body || text;
+const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
 const short = (text: string, n = 70) => {
   const one = bodyOf(text).replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
@@ -1673,6 +1693,20 @@ export function Chat(props: {
     },
     onImageRemoved: (n) => setDraft((cur) => dropRef(cur, n)),
   });
+  // An element picked in this task's preview (Artifact.tsx): its screenshot as an image chip at the cursor (or the end),
+  // with its description for the agent (picker.ts, the block before the file list).
+  const addFiles = files.add;
+  const addPick = files.addPick;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<PickedDetail>).detail;
+      if (d?.taskId !== task.id) return;
+      if (d.file) addFiles([d.file], { pick: d.pick });
+      else addPick(d.pick);
+    };
+    window.addEventListener(PICKED_EVENT, on);
+    return () => window.removeEventListener(PICKED_EVENT, on);
+  }, [task.id, addFiles, addPick]);
   // Dropped or pasted files need the reply box, so it opens for them.
   useEffect(() => {
     if (files.items.length && !composing) onOpenComposer();
