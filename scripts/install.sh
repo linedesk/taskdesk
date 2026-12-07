@@ -258,9 +258,9 @@ done
 # What the app is made of; the recipe number goes up when this section builds the app differently.
 # The Taskdesk network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
 MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go)
-# Without Go on the PATH, the pinned one of scripts/install-go.sh (into ~/.taskdesk, SHA-256 checked).
+# Without Go on the PATH, the pinned one of scripts/mesh-go.sh (a cache of this person, SHA-256 checked).
 GO_BIN="$(command -v go 2>/dev/null || true)"
-[ -n "$GO_BIN" ] || GO_BIN="$(./scripts/install-go.sh 2>/dev/null || true)"
+[ -n "$GO_BIN" ] || GO_BIN="$( (ROOT="$PWD"; . ./scripts/mesh-go.sh; mesh_go_bin >&2; echo "$GO") 2>/dev/null || true)"
 HAS_GO=0
 [ -n "$GO_BIN" ] && HAS_GO=1
 APP_STAMP="recipe 4 | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
@@ -282,7 +282,7 @@ else
   if [ "$HAS_GO" = 1 ]; then
     (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
   else
-    echo "Taskdesk network: Go could not be installed (scripts/install-go.sh), join codes off"
+    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), join codes off"
   fi
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"0.1.0","main":"main.cjs"}\n' > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
