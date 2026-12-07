@@ -64,6 +64,8 @@ const def = <S extends z.ZodRawShape>(name: string, description: string, shape: 
   shape,
   handler,
 });
+/** The second button of an offer card (ask_user `offer`). */
+const NOT_NOW: Option = { label: 'Not now', reply: 'Not now.' };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
@@ -273,6 +275,10 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .boolean()
           .optional()
           .describe(`true when ${n} may tick several options and send them together (e.g. which of these fixes to do); you then get their replies as one list, so write each reply so it stands on its own. Leave it out for an either/or choice.`),
+        offer: z
+          .boolean()
+          .optional()
+          .describe(`A small optional next step, like "Shall I also …?": put the step as the one option (its label is the button), a short recap in \`context\`, and the question. The card shows it as a next-step box with the button (⌘↵) and "Not now"; "Not now" tells you no. Use it instead of a full card when the work is done and one follow-up is worth offering.`),
         input: z
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
@@ -333,8 +339,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           context: args.context,
           ...(login ? { browser: login } : {}),
           ...(approval ? { approval } : {}),
-          options: [...approvalOption, ...loginOption, ...((args.options ?? []) as Option[])],
+          options: [...approvalOption, ...loginOption, ...(args.offer && args.options?.length ? [args.options[0] as Option, NOT_NOW] : ((args.options ?? []) as Option[]))],
           ...(args.multi ? { multi: true } : {}),
+          ...(args.offer && args.options?.length ? { offer: true } : {}),
           ...(args.input ? { input: { ...(args.input.placeholder ? { placeholder: args.input.placeholder } : {}) } } : {}),
           links: (args.links ?? []) as Link[],
           commands: ((args.commands ?? []) as (Command & { where?: string })[]).map(({ where, ...c }) => (where === 'mac' ? { ...c, where: 'mac' as const } : c)),
@@ -348,7 +355,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         let answer: string | null = null;
         try {
           // Nor for an approval card: only the person's passkey answers it.
-          answer = ev.commands.some((c) => c.where === 'mac') || approval ? null : await orchestrate(taskId, 'ask');
+          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.offer ? null : await orchestrate(taskId, 'ask');
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }
