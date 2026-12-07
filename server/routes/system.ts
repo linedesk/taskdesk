@@ -328,7 +328,9 @@ export function register(router: Router) {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));
       const me = ctxPerson(ctx);
       if (!dir || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
-      return json(res, 200, { exists: true, ...(await gitInfoAs(me, dir)) });
+      // `instructions`: the folder has a CLAUDE.md or AGENTS.md (the new-task view offers to write one when not).
+      const instructions = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md'].some((f) => fs.existsSync(path.join(dir, f)));
+      return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });
     }
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
