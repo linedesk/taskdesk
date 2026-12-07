@@ -3443,7 +3443,7 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
     { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
-    { id: "accounts", label: mp ? "Models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
+    { id: "accounts", label: mp ? "AI models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
     ...(mp
@@ -3670,7 +3670,7 @@ export function App() {
       case "folders":
         return folderConnectors;
       case "passwords":
-        return <PasswordsPage flash={flash} onBrowser={() => (closeSettings(), setBrowserOpen({}))} />;
+        return <PasswordsPage flash={flash} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
       case "network":
