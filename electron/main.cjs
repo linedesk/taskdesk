@@ -492,6 +492,10 @@ async function joinServer(code) {
   let j;
   const fail = (err, value = '') => {
     joining = false;
+    if (process.env.TASKDESK_SMOKE === '1') {
+      console.log(`[smoke] join failed: ${err?.message || err}`);
+      return void app.exit(1);
+    }
     showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, ask: true }), body: String(err?.message || err), server: value });
   };
   try {
@@ -519,6 +523,11 @@ async function joinServer(code) {
   } catch (err) {
     node?.stop();
     return fail(err);
+  }
+  // The smoke test (CI) checks the join on its own and starts the app again itself.
+  if (process.env.TASKDESK_SMOKE === '1') {
+    console.log(`[smoke] joined ${mesh.serverName(j.target)}`);
+    return void app.exit(0);
   }
   app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
   app.exit(0);
@@ -1191,15 +1200,18 @@ if (process.env.TASKDESK_SMOKE === '1') {
     }, 60_000);
     // TASKDESK_SMOKE_SERVICE=1: wait for the service's own page, not the start page (the Taskdesk network check in CI).
     const wantService = process.env.TASKDESK_SMOKE_SERVICE === '1';
+    // With TASKDESK_JOIN the join ends the smoke test itself (joinServer).
+    const joinSmoke = !!process.env.TASKDESK_JOIN;
     const check = setInterval(async () => {
-      if (!win || win.webContents.isLoading()) return;
+      if (!win || win.webContents.isLoading() || joinSmoke) return;
       const onStart = win.webContents.getURL().startsWith('data:');
       if (wantService && onStart) return;
       const drawn = await win.webContents.executeJavaScript('document.body ? document.body.innerText.length : 0').catch(() => 0);
       if (!drawn) return;
       clearInterval(check);
       clearTimeout(fail);
-      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars, ${onStart ? 'start page' : `service${MESH ? ' over the Taskdesk network' : ''}`})`);
+      const title = await win.webContents.executeJavaScript('document.title').catch(() => '');
+      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars, ${onStart ? 'start page' : `service${MESH ? ' over the Taskdesk network' : ''}`}, "${title}")`);
       app.exit(0);
     }, 500);
   });
@@ -1236,6 +1248,11 @@ app.whenReady().then(() => {
     }
   }
   if (WIN) void openProtocol(linux.protocolUrl(process.argv));
+  // TASKDESK_JOIN=<join code> (a scripted install, the CI check): join at start without asking. In the environment,
+  // never on the command line (ps shows that), and not passed on to what the app starts.
+  const joinCode = process.env.TASKDESK_JOIN;
+  delete process.env.TASKDESK_JOIN;
+  if (joinCode) setTimeout(() => void joinServer(joinCode), 500);
   if (pendingLink) {
     const l = pendingLink;
     pendingLink = null;
