@@ -44,6 +44,16 @@ const mp = () => isServer() && isMultiplayer();
  * and keys go. Keys and sign-ins stay each person's own. */
 const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && ctx.actor.kind === 'person' && !ctx.via);
 const PROVIDERS_ADMIN = 'Only an admin can change the providers of a shared server.';
+/** A provider of a fixed kind with its own address and key name, the first of its kind (the welcome tour's Connect
+ *  for Codex, Antigravity, OpenRouter or a local model): anyone may add it, since it sends nothing anywhere new. */
+const addsDefault = (body: Record<string, unknown>) => {
+  const kind = String(body.kind ?? '');
+  if (!(kind in KINDS) || kind === 'claude' || kind === 'anthropic') return false;
+  const info = KINDS[kind as keyof typeof KINDS];
+  const url = typeof body.baseUrl === 'string' ? body.baseUrl.trim().replace(/\/+$/, '') : (info.baseUrl ?? '');
+  const key = typeof body.key === 'string' ? body.key.trim() : (info.key ?? '');
+  return url === (info.baseUrl ?? '') && key === (info.key ?? '') && body.name === undefined && body.models === undefined && !listProviders().some((x) => x.kind === kind);
+};
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
   const limitedUntil = providerLimitedUntil(person, st.id);
@@ -151,8 +161,8 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts.length === 2) {
       if (method === 'GET') return json(res, 200, { providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), use: shownUse(getSettings().use) });
       if (method === 'POST') {
-        if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
+        if (!editsProviders(ctx) && !addsDefault(body)) return json(res, 403, { error: PROVIDERS_ADMIN });
         try {
           const p = addProvider({
             kind: String(body.kind ?? ''),
