@@ -75,8 +75,8 @@ enum Demo {
                  "options": [option("German"), option("French"), option("Spanish"), option("Japanese")], "links": [Any](), "commands": [Any]()],
             ]
             // The agent's step list (Plan.swift): step 3 of 5 in progress, as the phone listener sends it.
-            func step(_ id: String, _ name: String, _ args: String, _ result: String? = nil) -> Obj {
-                var e: Obj = ["id": id, "at": 2, "kind": "tool", "name": name, "summary": "", "args": args]
+            func step(_ id: String, _ name: String, _ args: String, _ result: String? = nil, summary: String? = nil) -> Obj {
+                var e: Obj = ["id": id, "at": 2, "kind": "tool", "name": name, "summary": summary ?? args, "args": args]
                 if let result { e["result"] = result }
                 return e
             }
@@ -85,7 +85,7 @@ enum Demo {
                         ("Add a regression test", "Adding a regression test")]
             var t4: [Obj] = [user("d1", "The login test fails about once in ten runs. Find out why and fix it.")]
             for (i, p) in plan.enumerated() {
-                t4.append(step("dp\(i)", "TaskCreate", #"{"subject":"\#(p.0)","activeForm":"\#(p.1)"}"#, "Task #\(i + 1) created successfully"))
+                t4.append(step("dp\(i)", "TaskCreate", #"{"subject":"\#(p.0)","activeForm":"\#(p.1)"}"#, "Task #\(i + 1) created successfully", summary: p.0))
             }
             for n in ["1", "2"] {
                 t4.append(step("du\(n)a", "TaskUpdate", #"{"taskId":"\#(n)","status":"in_progress"}"#))

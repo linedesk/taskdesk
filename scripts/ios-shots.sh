@@ -188,12 +188,12 @@ JSON
   i=0
   for s in "Reproduce the redirect loop|Reproducing the loop" "Find where the return URL is lost|Finding the lost URL" "Keep the return URL in the session|Keeping the return URL" "Run the tests|Running the tests" "Check it in the browser|Checking it in the browser" "Open the pull request|Opening the pull request"; do
     i=$((i + 1))
-    echo '{"id":"vc'$i'","at":'$((NOW - 50000 + i))',"kind":"tool","name":"TaskCreate","summary":"","input":"{\"subject\":\"'"${s%%|*}"'\",\"activeForm\":\"'"${s#*|}"'\"}","result":"Task #'$i' created successfully"}'
+    echo '{"id":"vc'$i'","at":'$((NOW - 50000 + i))',"kind":"tool","name":"TaskCreate","summary":"'"${s%%|*}"'","input":"{\"subject\":\"'"${s%%|*}"'\",\"activeForm\":\"'"${s#*|}"'\"}","result":"Task #'$i' created successfully"}'
   done
   for n in 1 2 3; do
-    echo '{"id":"vu'$n'","at":'$((NOW - 40000 + n))',"kind":"tool","name":"TaskUpdate","summary":"","input":"{\"taskId\":\"'$n'\",\"status\":\"completed\"}"}'
+    echo '{"id":"vu'$n'","at":'$((NOW - 40000 + n))',"kind":"tool","name":"TaskUpdate","summary":"{\"taskId\":\"'$n'\",\"status\":\"completed\"}","input":"{\"taskId\":\"'$n'\",\"status\":\"completed\"}"}'
   done
-  echo '{"id":"vu4","at":'$((NOW - 30000))',"kind":"tool","name":"TaskUpdate","summary":"","input":"{\"taskId\":\"4\",\"status\":\"in_progress\"}"}'
+  echo '{"id":"vu4","at":'$((NOW - 30000))',"kind":"tool","name":"TaskUpdate","summary":"{\"taskId\":\"4\",\"status\":\"in_progress\"}","input":"{\"taskId\":\"4\",\"status\":\"in_progress\"}"}'
 } > "$DATA/events/demo-now2.jsonl"
 cat > "$DATA/events/demo-archived-todo.jsonl" <<JSON
 {"id":"a1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Get the invoice from the supplier."}
@@ -282,11 +282,11 @@ if [ "${SHOTS_ONLY:-}" = gestures ]; then
   kill %1 2>/dev/null || true
   exit 0
 fi
-if [ "${SHOTS_ONLY:-}" = steps ]; then
+steps_shots() { # the agent's step list above the reply box: one line, then open
   shot 49-steps-line 8 -demoOpen demo-now2 -stepsOpen 0
   shot 50-steps-open 8 -demoOpen demo-now2 -stepsOpen 1
-  kill %1 2>/dev/null || true; exit 0
-fi
+}
+if [ "${SHOTS_ONLY:-}" = steps ]; then steps_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = side ]; then
   shot 26-side-chat 8 -demoOpen demo-side
@@ -304,6 +304,7 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 38-up-next 8 -demoOpen demo-dock -demoUpNext 1
   shot 39-list-needs-you 8
   shot 40-list-working-now 8 -demoSection working
+  steps_shots
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls

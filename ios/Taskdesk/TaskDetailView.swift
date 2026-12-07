@@ -210,6 +210,8 @@ struct TaskDetailView: View {
         for (i, e) in events.enumerated() {
             if isReply(e), !held.isEmpty { out += held; held = [] }
             if picks.contains(e.id), e.queued != true { continue }
+            // The step list's own tool calls: the steps line above the reply box shows them (Steps.swift).
+            if e.kind == "tool", Plan.tools.contains(e.name ?? "") { continue }
             guard !pinned.contains(e.id), !(e.kind == "user" && e.by == "system"), e.kind != "status" else { continue }
             if e.kind == "tool", case let .tools(list)? = out.last {
                 out[out.count - 1] = .tools(list + [e])

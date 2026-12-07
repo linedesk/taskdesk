@@ -102,13 +102,13 @@ object Demo {
                     "options" to listOf(option("German"), option("French"), option("Spanish"), option("Japanese")), "links" to listOf<Any>(), "commands" to listOf<Any>()),
             )
             // The agent's step list (PlanRules.kt): step 3 of 5 in progress, as the phone listener sends it.
-            fun step(id: String, name: String, args: String, result: String? = null): Obj =
-                mutableMapOf<String, Any?>("id" to id, "at" to 2, "kind" to "tool", "name" to name, "summary" to "", "args" to args).also { if (result != null) it["result"] = result }
+            fun step(id: String, name: String, args: String, result: String? = null, summary: String = args): Obj =
+                mutableMapOf<String, Any?>("id" to id, "at" to 2, "kind" to "tool", "name" to name, "summary" to summary, "args" to args).also { if (result != null) it["result"] = result }
             val plan = listOf("Reproduce the failure" to "Reproducing the failure", "Find the race in the session setup" to "Finding the race",
                 "Run the login suite 50 times" to "Running the login suite", "Fix the token refresh" to "Fixing the token refresh",
                 "Add a regression test" to "Adding a regression test")
             val t4 = mutableListOf<Obj>(user("d1", "The login test fails about once in ten runs. Find out why and fix it."))
-            plan.forEachIndexed { i, (subject, form) -> t4.add(step("dp$i", "TaskCreate", "{\"subject\":\"$subject\",\"activeForm\":\"$form\"}", "Task #${i + 1} created successfully")) }
+            plan.forEachIndexed { i, (subject, form) -> t4.add(step("dp$i", "TaskCreate", "{\"subject\":\"$subject\",\"activeForm\":\"$form\"}", "Task #${i + 1} created successfully", subject)) }
             for (n in listOf("1", "2")) {
                 t4.add(step("du${n}a", "TaskUpdate", "{\"taskId\":\"$n\",\"status\":\"in_progress\"}"))
                 t4.add(step("du${n}b", "TaskUpdate", "{\"taskId\":\"$n\",\"status\":\"completed\"}"))

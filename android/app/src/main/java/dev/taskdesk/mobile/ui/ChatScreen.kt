@@ -69,6 +69,8 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
             "user" -> !e.text.isNullOrBlank() || e.voice != null
             "assistant" -> !e.text.isNullOrBlank()
             "orchestrator" -> false
+            // The step list's own tool calls: the steps line above the reply box shows them (Steps.kt).
+            "tool" -> e.name !in PlanRules.TOOLS
             else -> true
         }
     }
