@@ -99,6 +99,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
     ['⌘K → Model', 'Model of this task'],
     ['⌘\\', 'Details panel'],
+    ['↵   ⌥↑ ⌥↓', 'Details panel, on a section heading: fold it, move it up or down'],
     ['#Taskdesk', ''],
     ['⌘,', 'Settings'],
     ['⌘F', 'Search all settings (in Settings; / too)'],
