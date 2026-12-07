@@ -720,8 +720,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         )}
         <span className="sp" />
         {onBeside && (
-          <button type="button" className="btn" onClick={onBeside} data-tip="Show the to-dos beside the task instead · ⇧J">
-            <I.panel /> Beside the task
+          <button type="button" className="btn sm is-beside" onClick={onBeside} data-tip="Show the to-dos beside the task instead · ⇧J">
+            <I.panel /> <span className="is-beside-lbl">Beside the task</span>
           </button>
         )}
         <button type="button" className="is-new" onClick={() => addRef.current?.focus()} data-tip="New to-do · C">
@@ -1020,10 +1020,13 @@ function Detail({
         <textarea className="is-d-notes" value={notes} placeholder="Add notes…" onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (i.notes ?? "") && void onEdit({ notes })} aria-label="Notes" />
         <div className="is-props">
           <Prop label="Status">
+            <span className="is-pick">
             <StatusIcon s={i.status} />
             <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />
+            </span>
           </Prop>
           <Prop label="Who">
+            <span className="is-pick">
             <Avatar who={i.assignee} people={data.people} task={task} />
             <Select
               value={i.assignee ?? ""}
@@ -1034,12 +1037,16 @@ function Detail({
               ariaLabel="Who does it"
               options={[{ value: "", label: "Nobody yet" }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name })), { value: "agent", label: "An agent" }]}
             />
+            </span>
           </Prop>
           <Prop label="Priority">
+            <span className="is-pick">
             <PriorityIcon p={i.priority} />
             <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p] }))} />
+            </span>
           </Prop>
           <Prop label="Group">
+            <span className="is-pick">
             {g && <span className="is-gdot" style={{ background: g.color }} />}
             {newGroup ? (
               <input
@@ -1077,6 +1084,7 @@ function Detail({
                 options={[{ value: "", label: "No group" }, ...data.groups.map((x) => ({ value: x.id, label: x.name })), { value: "+new", label: "New group…" }]}
               />
             )}
+            </span>
           </Prop>
           <Prop label="Tags" wrap>
             {i.labels.map((l) => (
@@ -1148,7 +1156,7 @@ function Detail({
                 <AgentState task={task} />
               </div>
               <p>{task.now?.text && (task.busy || task.status === "working") ? task.now.text : task.title}</p>
-              <button type="button" className="btn" onClick={() => onOpenTask(task)}>
+              <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
                 Open the session
               </button>
             </>
@@ -1156,7 +1164,7 @@ function Detail({
             <>
               <div className="is-session-head">{STATUS_NAMES[i.status]}</div>
               {task && (
-                <button type="button" className="btn" onClick={() => onOpenTask(task)}>
+                <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
                   Open its session
                 </button>
               )}
@@ -1168,7 +1176,7 @@ function Detail({
               </div>
               <p>An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.</p>
               <textarea className="is-agent-note" value={note} placeholder="Anything to add for the agent? (optional)" onChange={(e) => setNote(e.target.value)} rows={2} />
-              <button type="button" className="btn primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
+              <button type="button" className="btn sm primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
                 <I.play /> Start with an agent
               </button>
             </>

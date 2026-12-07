@@ -3371,3 +3371,55 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .pick-comment-send { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--ink); color: var(--surface); cursor: pointer; }
 .pick-comment-send svg { width: 14px; height: 14px; }
 .pick-comment-send:hover { opacity: .85; }
+
+/* To-dos fit their own width (web/Issues.tsx), not the window's: beside a task the page is half the room, so the
+   rules below use a container query on the page itself. */
+.issues-pg { container: todos / inline-size; }
+.is-top { flex-wrap: wrap; row-gap: 8px; }
+.is-count, .is-new { white-space: nowrap; flex: none; }
+.is-new { height: var(--control-h-sm); font-size: var(--fs-sm); }
+.is-add input { font-size: var(--fs-sm); }
+.is-row-title { flex: 1 1 120px; }
+.is-search { height: var(--control-h-sm); }
+.is-top > * { flex-shrink: 0; }
+.is-top > .is-search { flex-shrink: 1; min-width: 96px; }
+.is-row-meta { flex: 0 1 auto; min-width: 0; }
+@container todos (max-width: 900px) {
+  .with-detail .is-main { display: none; }
+  .is-detail { width: auto; flex: 1; margin: 0 12px 12px; }
+  .is-search { flex: 1 1 140px; width: auto; min-width: 0; }
+  .is-add-acts button kbd { display: none; }
+  .is-beside-lbl { display: none; }
+}
+@container todos (max-width: 560px) {
+  .is-row-meta .is-lbl, .is-row-meta .is-gchip { display: none; }
+  .is-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+}
+
+/* The details pane's fields: one column of labels, one of controls; every dropdown starts at the same line and has
+   the same width, its icon inside on the left. The dropdowns are the app's own Select (ui.tsx). */
+.is-prop { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; min-height: 36px; }
+.is-prop-val { gap: 6px; }
+.is-pick { position: relative; display: flex; align-items: center; width: min(220px, 100%); }
+.is-pick > :first-child:not(.select):not(input) { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; z-index: 1; }
+.is-pick > .is-av { width: 18px; height: 18px; font-size: 9px; }
+.is-pick > .is-av.agent.working, .is-pick > .is-av.agent.needs { box-shadow: none; }
+.is-pick > .is-av.agent svg { width: 11px; height: 11px; }
+.is-pick > .select { width: 100%; }
+.is-pick > .select > .select-btn, .is-pick .is-inline-input {
+  width: 100%; height: var(--control-h-sm); min-height: var(--control-h-sm); padding-left: 34px;
+  border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background-color: var(--surface); font-size: var(--fs-sm);
+}
+.is-pick:not(:has(> :first-child:not(.select):not(input))) > .select > .select-btn { padding-left: 12px; }
+.is-pick > .select > .select-btn > svg { opacity: 1; }
+.is-pick > .select > .select-btn:hover { background: var(--surface-hover); }
+.is-prop-val input[type="date"], .is-prop-val input[type="time"] { height: var(--control-h-sm); font-size: var(--fs-sm); }
+.is-prop-val input[type="date"] { width: min(220px, 100%); }
+.is-prop-label { font-size: var(--fs-sm); color: var(--ink-muted); }
+.is-prop.wrap .is-prop-label { padding-top: 6px; }
+
+/* One type scale in the pane: title 16, text 13, small print 12. */
+.is-d-title { font-size: var(--fs-lg); }
+.is-d-crumb { font-family: inherit; font-size: var(--fs-sm); }
+.is-session-head { font-size: var(--fs-sm); }
+.is-activity { font-size: var(--fs-xs); }
