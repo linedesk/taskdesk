@@ -59,7 +59,7 @@ AS
 # The app, launched with a task open.
 launch() {
   xcrun simctl spawn "$DEV" defaults write dev.taskdesk.mobile demoCloseNow -bool NO
-  "$SHOT" _launch 7 -demoOpen demo-long -demoCloseWatch 1 >/dev/null; rm -f "$ROOT/ios-shots/_launch.png"
+  SHOTS_DISPLAY=primary "$SHOT" _launch 7 -demoOpen demo-long -demoCloseWatch 1 >/dev/null 2>&1 || true; rm -f "$ROOT/ios-shots/_launch.png"
 }
 # The open task closes (as back, archive or "nothing else needs you" close it).
 close_task() { xcrun simctl spawn "$DEV" defaults write dev.taskdesk.mobile demoCloseNow -bool YES; sleep 4; }
