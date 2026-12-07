@@ -96,7 +96,7 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
   assert.equal(s.host, 'taskdesk.mesh.internal');
   assert.equal(s.local, false);
   assert.equal(s.mesh, true);
-  // The Mac shows the field only when asked (Connect to a Server…).
+  // The Mac shows the field only when asked (Change Server…, a join link).
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true }).ask, false);
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true, ask: true }).ask, true);
   assert.match(c.offlinePage(s), /join%20code|taskdesk%3A%2F%2Fjoin/);

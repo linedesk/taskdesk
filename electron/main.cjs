@@ -1012,7 +1012,6 @@ function menu() {
       submenu: [
         { role: 'about' },
         { label: 'Update Now (⇧U)', click: () => updateNow() },
-        { label: 'Connect to a Server…', click: () => changeServer() },
         { type: 'separator' },
         ...appItems,
         item('Keyboard Shortcuts', 'help', '?', true),
