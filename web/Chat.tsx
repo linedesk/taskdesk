@@ -429,7 +429,7 @@ function UserMsg({ text, author, label, voice, children, onQuote }: { text: stri
         </div>
       )}
       {picks.length > 0 && <PickedList picks={picks} />}
-      {media.length > 0 && <MediaList paths={media} tiles />}
+      {media.length > 0 && <MediaList paths={media} tiles picked={picks.length > 0} />}
       {other.map((f) => (
         <div key={f} className="msg-file" title={f}>
           {f.split("/").pop()}
@@ -494,8 +494,9 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
   );
 }
 
-/** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones. */
-export function MediaList({ paths, tiles }: { paths: string[]; tiles?: boolean }) {
+/** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
+ * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
+export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: boolean; picked?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [from, setFrom] = useState<DOMRect | null>(null);
   if (!paths.length) return null;
@@ -510,7 +511,7 @@ export function MediaList({ paths, tiles }: { paths: string[]; tiles?: boolean }
             <button
               type="button"
               key={p}
-              className="media-tile"
+              className={picked && /(^|-)element-\d+\.png$/.test(name) ? "media-tile picked" : "media-tile"}
               onClick={(e) => {
                 setFrom(e.currentTarget.getBoundingClientRect());
                 setOpen(i);
