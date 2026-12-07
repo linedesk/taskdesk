@@ -11,6 +11,7 @@ export function Page({
   back = true,
   label,
   className = "",
+  actions,
   children,
 }: {
   title: ReactNode;
@@ -22,6 +23,8 @@ export function Page({
   /** For screen readers when the title is not plain text. */
   label?: string;
   className?: string;
+  /** Buttons right of the title. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -37,7 +40,14 @@ export function Page({
       <div className="page-scroll">
         <div className="page-col">
           <div className="page-head">
-            <h1>{title}</h1>
+            {actions ? (
+              <div className="page-title-row">
+                <h1>{title}</h1>
+                {actions}
+              </div>
+            ) : (
+              <h1>{title}</h1>
+            )}
             {lede && <p className="page-lede">{lede}</p>}
           </div>
           <div className="page-card">{children}</div>
