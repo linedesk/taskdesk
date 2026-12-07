@@ -942,6 +942,8 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
       const text2 = owner ? await shareUploads(owner, task.cwd, taskId, forAgent, incog) : forAgent;
+      // The turn ended while the files were copied: this message starts the next turn instead of waiting unread.
+      if (run.inbox.closed || running.get(taskId) !== run) return void (await runTurn(getTask(taskId) ?? task, text2, mode, by, askId, false, who, [ev.id]));
       run.inbox.push(incog ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), [ev.id]);
       return;
     }
@@ -1221,7 +1223,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
     if (run.lastUuid && can(engineOf(provider), 'rewind') && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
-    running.delete(task.id);
+    // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
+    if (running.get(task.id) === run) running.delete(task.id);
     clearTimeout(run.idleTimer);
     run.inbox.close();
     if (!run.parked) endSubagents(task.id);
@@ -2223,9 +2226,26 @@ async function afterTurn(taskId: string, run: Run) {
   afterTurnHandover(taskId);
 }
 
+/** A newer turn of the task started while this one was ending (a message came during an await of afterTurn): that
+ *  turn owns the task's state now. */
+const newerTurn = (taskId: string, run: Run) => {
+  const cur = running.get(taskId);
+  return cur && cur !== run && !cur.parked ? cur : null;
+};
+
 async function settleTurn(taskId: string, run: Run) {
   const task = getTask(taskId);
   if (!task) return;
+  // Messages this session did not read go to the newer turn; its state stays as it set it.
+  const newer = newerTurn(taskId, run);
+  if (newer) {
+    const left = [...run.inbox.unread.values(), ...run.inbox.late];
+    run.inbox.settle();
+    for (const p of left) newer.inbox.push(p.text, p.evIds);
+    scheduledRuns.delete(taskId);
+    runJobs.delete(taskId);
+    return;
+  }
   const { outcome, mode } = run;
   const scheduled = scheduledRuns.delete(taskId);
   const jobId = runJobs.get(taskId);
@@ -2371,6 +2391,7 @@ async function settleTurn(taskId: string, run: Run) {
       if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
       // While Claude is out, only providers not paid per use (also on a second hop).
       const to = await limitFallback(task, !claudeReadyFor(owner));
+      if (newerTurn(taskId, run)) return;
       if (to) {
         const cur = getTask(taskId) ?? task;
         const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
@@ -2399,6 +2420,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   routeErrors(taskId, !!outcome.error);
   if (!outcome.error) await routeTurnDone(taskId);
+  if (newerTurn(taskId, run)) return;
   // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
   // not help and it is no Taskdesk bug to report. Say so and how to go on.
   if (outcome.error && !task.place && task.cwd && !fs.existsSync(task.cwd)) {
