@@ -258,8 +258,11 @@ done
 # What the app is made of; the recipe number goes up when this section builds the app differently.
 # The Taskdesk network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
 MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go)
+# Without Go on the PATH, the pinned one of scripts/install-go.sh (into ~/.taskdesk, SHA-256 checked).
+GO_BIN="$(command -v go 2>/dev/null || true)"
+[ -n "$GO_BIN" ] || GO_BIN="$(./scripts/install-go.sh 2>/dev/null || true)"
 HAS_GO=0
-command -v go >/dev/null 2>&1 && HAS_GO=1
+[ -n "$GO_BIN" ] && HAS_GO=1
 APP_STAMP="recipe 4 | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
@@ -277,9 +280,9 @@ else
   swiftc -O native/fnkey.swift -o "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || echo "Dictation: swiftc missing, fn key off"
   # The Taskdesk network's helper: join a server with a join code, without Tailscale.
   if [ "$HAS_GO" = 1 ]; then
-    (cd mesh && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
+    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
   else
-    echo "Taskdesk network: Go missing (brew install go), join codes off"
+    echo "Taskdesk network: Go could not be installed (scripts/install-go.sh), join codes off"
   fi
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"0.1.0","main":"main.cjs"}\n' > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
