@@ -96,3 +96,10 @@ test('the page script is one expression that calls the function with its options
   // Self-contained: it parses on its own.
   assert.doesNotThrow(() => new Function(`return ${s.replace(/\(\{"stop":true\}\)$/, '')}`));
 });
+
+test('the shared cases (picker.cases.json, read by the phone apps too) match splitPicks', async () => {
+  const { readFileSync } = await import('node:fs');
+  const cases = JSON.parse(readFileSync(new URL('./picker.cases.json', import.meta.url), 'utf8')) as Array<{ text: string; body: string; picks: unknown[] }>;
+  assert.ok(cases.length >= 3);
+  for (const c of cases) assert.deepEqual(splitPicks(c.text), { body: c.body, picks: c.picks });
+});
