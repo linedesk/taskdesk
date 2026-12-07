@@ -1266,7 +1266,8 @@ export function Chat(props: {
   ) => Promise<void>;
   /** A voice message: shows at once, sent in the background; the service transcribes it (`text`: the typed part). */
   onVoice: (rec: Recording, text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>) => void;
-  onCommand: (c: Command, card: CardRef) => void;
+  /** `card`: the question card the command is on (none: a shell block's Run in a message). */
+  onCommand: (c: Command, card?: CardRef) => void;
   /** Fork before this message: the new task shows and opens at once. */
   onFork?: (eventId: string) => void;
   /** Take a queued message back (it hides at once). */
@@ -1657,6 +1658,8 @@ export function Chat(props: {
   };
 
   const live = task.status !== "archived";
+  // A shell block's Run (md.tsx): the command runs in the app's terminal, in the task's folder (like a card's command).
+  const runBlock = live && !task.incognito ? (command: string) => props.onCommand({ label: command.split("\n")[0].slice(0, 80), command }) : undefined;
   const lastItem = items[items.length - 1];
   // Open questions and the summary always sit at the bottom of the chat, under anything the agent did after them.
   // A newer question does not replace an older one: every unanswered question stays answerable.
@@ -1837,7 +1840,7 @@ export function Chat(props: {
     case "assistant":
       return (
         <div key={ev.id} className="msg-agent-wrap" data-ev={ev.id}>
-          <Md text={ev.text} className="msg-agent" />
+          <Md text={ev.text} className="msg-agent" onRun={runBlock} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
             <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Workflows; its runs go on · E" : "Archive this task · E"}>
