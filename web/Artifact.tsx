@@ -8,6 +8,7 @@ import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { FrameHost, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
@@ -87,8 +88,8 @@ const URL_RE =
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
-/** Outside the Mac app nothing loads in the pane (links.ts `PREVIEW_OK`). */
-export const canPreview = (url: string) => inElectron && PREVIEW_OK.test(url);
+/** A task's files (/preview/…) show in every client; other pages only in the desktop app's webview (links.ts `PREVIEW_OK`). */
+export const canPreview = (url: string) => isFilePreview(url) || (inElectron && PREVIEW_OK.test(url));
 
 const shortId = (url: string) =>
   url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
@@ -111,7 +112,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the Mac app the artifact opens in Chrome. */
 export function viewArtifact(l: Link) {
-  if (!inElectron) {
+  if (!inElectron && !isFilePreview(l.url)) {
     openLink(l.url);
     return;
   }
@@ -202,6 +203,14 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const ref = useRef<WebviewEl | null>(null);
   const [title, setTitle] = useState(preview.label || "Claude artifact");
   const shown = canPreview(preview.url);
+  // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
+  const framed = isFilePreview(preview.url);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [frameUrl, setFrameUrl] = useState("");
+  const [frameKey, setFrameKey] = useState(0);
+  const host = useRef<FrameHost | null>(null);
+  // The page has Taskdesk's script (an HTML page; not a PDF or an image): only then can it pick.
+  const [talks, setTalks] = useState(false);
   const [loading, setLoading] = useState(shown);
   const [signIn, setSignIn] = useState(false);
   const [account, setAccount] = useState(false);
@@ -215,6 +224,13 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const [ready, setReady] = useState(false);
   const pending = useRef(false);
   const reload = () => {
+    if (framed) {
+      // The sandboxed page is another origin: load its address again (the iframe anew when it is the start page).
+      const f = frameRef.current;
+      if (f && frameUrl && frameUrl !== new URL(frameSrc(preview.url), location.href).href) f.src = frameUrl;
+      else setFrameKey((k) => k + 1);
+      return;
+    }
     const wv = ref.current;
     if (!wv) return;
     if (!ready) {
@@ -240,9 +256,11 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     if (!run.current) return;
     run.current = 0;
     setPicking(false);
-    void ref.current?.executeJavaScript(pickScript({ stop: true })).catch(() => {});
+    if (framed) host.current?.stop();
+    else void ref.current?.executeJavaScript(pickScript({ stop: true })).catch(() => {});
   };
   const startPick = async () => {
+    if (framed) return startFramePick();
     const wv = ref.current;
     if (!wv || !ready || run.current) return;
     const mine = Date.now();
@@ -268,6 +286,58 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       }
     }
   };
+  const startFramePick = async () => {
+    const h = host.current;
+    const f = frameRef.current;
+    if (!h || !f || !ready || !talks || run.current) return;
+    const mine = Date.now();
+    run.current = mine;
+    setPicking(true);
+    try {
+      h.focus();
+      for (;;) {
+        const got = await h.pick();
+        if (run.current !== mine || !got) break;
+        const file = await frameShot(f, got, ++picked.current);
+        window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file } }));
+        if (!got.more) break;
+        setTimeout(() => run.current === mine && h.focus(), 120);
+      }
+    } finally {
+      if (run.current === mine) {
+        run.current = 0;
+        setPicking(false);
+      }
+    }
+  };
+  // The iframe's talk: its title and address; a new page ends a running pick (its answer never comes).
+  useEffect(() => {
+    if (!framed) return;
+    const h = new FrameHost(() => frameRef.current, {
+      onPage: (t, u) => {
+        setTalks(true);
+        if (t) setTitle(t);
+        setFrameUrl((old) => {
+          if (old && old.split("#")[0] !== u.split("#")[0] && run.current) {
+            run.current = 0;
+            setPicking(false);
+            h.stop();
+          }
+          return u;
+        });
+      },
+    });
+    host.current = h;
+    return () => {
+      h.dispose();
+      host.current = null;
+    };
+  }, [framed, preview.url]);
+  useEffect(() => {
+    if (!framed) return;
+    setNav({ back: false, forward: false, away: !!frameUrl && frameUrl.split("#")[0] !== new URL(frameSrc(preview.url), location.href).href.split("#")[0] });
+  }, [framed, frameUrl, preview.url]);
+
   const pickRef = useRef({ startPick, stopPick });
   pickRef.current = { startPick, stopPick };
   const togglePick = () => (run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
@@ -303,6 +373,10 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   useEffect(() => {
     setReady(false);
     pending.current = false;
+    if (framed) {
+      setFrameUrl("");
+      return;
+    }
     const wv = ref.current;
     if (!wv) return;
     const onReady = () => {
@@ -367,6 +441,10 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   }, [preview.url]);
 
   const go = (to: "back" | "forward" | "start") => {
+    if (framed) {
+      if (to === "start") setFrameKey((k) => k + 1);
+      return;
+    }
     const wv = ref.current;
     if (!wv) return;
     try {
@@ -394,6 +472,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   }, [hidden, shown]);
 
   const current = () => {
+    if (framed) return frameUrl || new URL(frameSrc(preview.url), location.href).href;
     try {
       return ref.current?.getURL() || preview.url;
     } catch {
@@ -427,7 +506,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         >
           <I.home />
         </button>
-        {desktop && (
+        {desktop && !framed && (
           <button
             type="button"
             className={`icon-btn${account ? " on" : ""}`}
@@ -442,7 +521,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           <button
             type="button"
             className={`icon-btn${picking ? " on" : ""}`}
-            disabled={!ready}
+            disabled={!ready || (framed && !talks)}
             onClick={togglePick}
             data-tip={picking ? "Stop picking · esc" : "Pick an element for your reply · P"}
             aria-label={picking ? "Stop picking" : "Pick an element for your reply"}
@@ -516,7 +595,24 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           </button>
         </div>
       )}
-      {shown && createElement("webview", {
+      {shown && framed && (
+        <iframe
+          ref={frameRef}
+          key={`${preview.url}#${frameKey}`}
+          src={frameSrc(preview.url)}
+          className="preview-view preview-frame"
+          title={title}
+          allow="clipboard-write; fullscreen"
+          onLoad={() => {
+            // A page with the script says so right after this (its own load); anything else stays without picking.
+            setTalks(false);
+            setLoading(false);
+            setReady(true);
+            setFailed("");
+          }}
+        />
+      )}
+      {shown && !framed && createElement("webview", {
         ref,
         key: preview.url,
         src: preview.url,

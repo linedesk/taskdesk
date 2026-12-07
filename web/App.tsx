@@ -42,6 +42,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, ELEMENT_PICK, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { isFilePreview } from "./framehost.ts";
 import type { BotStats, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
@@ -2426,7 +2427,7 @@ export function App() {
         label: "Pick an element in the preview",
         group: "This task",
         keys: "P",
-        when: !!task && showPreview && inElectron,
+        when: !!task && showPreview && (inElectron || !!(preview && isFilePreview(preview.url))),
         run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
       },
       {
@@ -3020,15 +3021,22 @@ export function App() {
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
   // Mac app: a tailnet or claude.ai page, or localhost when the task runs on the Mac, opens in the preview next to the
-  // chat (links.ts `previewable`), before the server browser or Chrome. Taskdesk's own pages and files never do.
+  // chat (links.ts `previewable`), before the server browser or Chrome. Taskdesk's own pages never do, except a task's
+  // files (/preview/…, server/preview.ts), which open in the preview in every client.
   const previewHere = (label: string, href: string | null | undefined) => {
-    if (!inElectron || !task || !href) return false;
+    if (!task || !href) return false;
     let u: URL;
     try {
       u = new URL(href, location.origin);
     } catch {
       return false;
     }
+    if (u.origin === location.origin && isFilePreview(u.pathname)) {
+      setBrowserOpen(null);
+      setPreviewFor(task.id, { label, url: u.pathname + u.search + u.hash });
+      return true;
+    }
+    if (!inElectron) return false;
     if (u.origin === location.origin || !previewable(u.href, localhostIsMac(server, task))) return false;
     setBrowserOpen(null);
     setPreviewFor(task.id, { label, url: u.href });

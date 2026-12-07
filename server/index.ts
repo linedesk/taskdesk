@@ -37,6 +37,7 @@ import { fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './iden
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
+import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import * as tasks from './routes/tasks.ts';
@@ -214,6 +215,16 @@ const onRequest: http.RequestListener = (req, res) => {
   }
   if (url.pathname === '/media') {
     serveMedia(ctx, req, res, url);
+    return;
+  }
+  if (url.pathname.startsWith(PREVIEW_PREFIX)) {
+    // A task's files in the preview (preview.ts): the token is the key, the page runs in a sandbox. Only the Host
+    // check here: an <iframe> or webview cannot send the x-taskdesk header.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    servePreview(req, res, url);
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {
