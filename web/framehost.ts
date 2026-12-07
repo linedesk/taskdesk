@@ -10,9 +10,10 @@ export function isFilePreview(url: string): boolean {
   return url.startsWith('/preview/') || (typeof location !== 'undefined' && url.startsWith(`${location.origin}/preview/`));
 }
 
-/** Where the iframe loads it: always this page's own origin (each client reaches the service at its own address). */
+/** Where the iframe loads it: a task's files always from this page's own origin (each client reaches the service at
+ *  its own address); other pages (a tailnet page in a browser) as they are. */
 export function frameSrc(url: string): string {
-  return url.startsWith('/') ? url : url.replace(/^https?:\/\/[^/]+/, '');
+  return isFilePreview(url) && !url.startsWith('/') ? url.replace(/^https?:\/\/[^/]+/, '') : url;
 }
 
 /**

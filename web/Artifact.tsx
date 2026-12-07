@@ -88,8 +88,14 @@ const URL_RE =
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
-/** A task's files (/preview/…) show in every client; other pages only in the desktop app's webview (links.ts `PREVIEW_OK`). */
-export const canPreview = (url: string) => isFilePreview(url) || (inElectron && PREVIEW_OK.test(url));
+/** A tailnet page over https: a browser can show it in an <iframe> too (claude.ai refuses frames; localhost is not
+ *  this device's, and an https page cannot frame http). */
+const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
+/** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
+const inFrame = (url: string) => isFilePreview(url) || (!inElectron && TAILNET.test(url));
+/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
+ *  app's webview (links.ts `PREVIEW_OK`). */
+export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
 
 const shortId = (url: string) =>
   url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
@@ -112,7 +118,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the Mac app the artifact opens in Chrome. */
 export function viewArtifact(l: Link) {
-  if (!inElectron && !isFilePreview(l.url)) {
+  if (!inElectron && !inFrame(l.url)) {
     openLink(l.url);
     return;
   }
@@ -204,7 +210,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const [title, setTitle] = useState(preview.label || "Claude artifact");
   const shown = canPreview(preview.url);
   // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
-  const framed = isFilePreview(preview.url);
+  const framed = inFrame(preview.url);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [frameUrl, setFrameUrl] = useState("");
   const [frameKey, setFrameKey] = useState(0);
