@@ -232,11 +232,10 @@ class MainActivity : ComponentActivity() {
                                     val needs = TeamRule.needsMe(tasks, Viewer.of(me)).size
                                     NavigationBarItem(selected = tab == Store.Tab.TASKS, onClick = { store.setTab(Store.Tab.TASKS) },
                                         icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
-                                    NavigationBarItem(selected = tab == Store.Tab.TODOS, onClick = { store.setTab(Store.Tab.TODOS) },
+                                    // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
+                                    val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
+                                    NavigationBarItem(selected = tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES, onClick = { store.setTab(todosTab) },
                                         icon = { Icon(Icons.Filled.CheckCircle, null) }, label = { Text("To-dos") })
-                                    // Only when this Taskdesk has the issue tracker for the phone (GET /api/issues answers).
-                                    if (issues != null) NavigationBarItem(selected = tab == Store.Tab.ISSUES, onClick = { store.setTab(Store.Tab.ISSUES) },
-                                        icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Issues, null) }, label = { Text("Issues") })
                                     if (hasBrowser) NavigationBarItem(selected = tab == Store.Tab.BROWSER, onClick = { store.setTab(Store.Tab.BROWSER) },
                                         icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Globe, null) }, label = { Text("Browser") })
                                     NavigationBarItem(selected = tab == Store.Tab.SETTINGS, onClick = { store.setTab(Store.Tab.SETTINGS) },
@@ -245,7 +244,7 @@ class MainActivity : ComponentActivity() {
                             },
                         ) { pad ->
                             Box(Modifier.padding(bottom = pad.calculateBottomPadding()).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()))) {
-                                when (tab) {
+                                when (if (tab == Store.Tab.TODOS && issues != null) Store.Tab.ISSUES else tab) {
                                     Store.Tab.TASKS -> TaskListScreen(
                                         tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
                                         onNew = { store.loadNewTask(); newTask = true },

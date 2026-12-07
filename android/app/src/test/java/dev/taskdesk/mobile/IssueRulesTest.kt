@@ -111,7 +111,7 @@ class IssueRulesTest {
     }
 
     @Test fun names() {
-        assertEquals("In progress", IssueRules.name("progress"))
+        assertEquals("Doing", IssueRules.name("progress"))
         assertEquals("Urgent", IssueRules.priorityName(1))
         assertEquals("No priority", IssueRules.priorityName(9))
         val people = listOf(dev.taskdesk.mobile.api.IssuePerson("me", "Tim"), dev.taskdesk.mobile.api.IssuePerson("ann", "Ann"))

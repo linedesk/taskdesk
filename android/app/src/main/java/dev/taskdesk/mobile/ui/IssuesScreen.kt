@@ -129,11 +129,11 @@ fun IssuesScreen(
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("Issues", fontWeight = FontWeight.SemiBold) },
+                title = { Text("To-dos", fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
                 actions = {
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
-                        Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Close the search" else "Search issues")
+                        Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Close the search" else "Search to-dos")
                     }
                     TextButton(onClick = { actions.view(view.copy(list = !view.list)) }) {
                         if (!view.list) { Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
@@ -143,14 +143,14 @@ fun IssuesScreen(
             )
         },
         floatingActionButton = {
-            if (!offline) FloatingActionButton(onClick = { adding = true }, containerColor = p.ink, contentColor = p.onInk) { Icon(Icons.Filled.Add, "New issue") }
+            if (!offline) FloatingActionButton(onClick = { adding = true }, containerColor = p.ink, contentColor = p.onInk) { Icon(Icons.Filled.Add, "New to-do") }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (searching) {
                 TextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text("Search issues") },
+                    placeholder = { Text("Search to-dos") },
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Clear, "Clear") } },
                     shape = RoundedCornerShape(12.dp),
@@ -213,7 +213,7 @@ fun IssuesScreen(
                 val sections = IssueRules.sections(shown)
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (sections.none { (s, _) -> s != "done" && s != "canceled" }) item("empty") {
-                        Empty(if (query.isNotBlank()) "No issue matches." else when (view.who) { IssueRules.Who.MINE -> "Nothing for you to do."; IssueRules.Who.AGENTS -> "No agent works on an issue."; else -> "No open issues." })
+                        Empty(if (query.isNotBlank()) "No to-do matches." else when (view.who) { IssueRules.Who.MINE -> "Nothing for you to do."; IssueRules.Who.AGENTS -> "No agent works on a to-do."; else -> "Nothing to do." })
                     }
                     sections.forEach { (s, rows) ->
                         val folds = s == "done" || s == "canceled"
@@ -225,7 +225,7 @@ fun IssuesScreen(
                                 StatusGlyph(s)
                                 Text(IssueRules.name(s), style = MaterialTheme.typography.labelLarge, color = p.ink, fontWeight = FontWeight.SemiBold)
                                 Text("${rows.size}", style = MaterialTheme.typography.labelLarge, color = p.inkFaint)
-                                if (folds) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) "Hide closed issues" else "Show closed issues", tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                                if (folds) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) "Hide done to-dos" else "Show done to-dos", tint = p.inkFaint, modifier = Modifier.size(18.dp))
                             }
                         }
                         if (!folds || openDone) items(rows.take(if (folds) 50 else rows.size), key = { it.id }) { row(it) }
@@ -264,10 +264,10 @@ fun IssuesScreen(
 }
 
 private fun emptyText(view: Store.IssueView, query: String, hasOlder: Boolean): String = when {
-    query.isNotBlank() -> "No issue matches."
+    query.isNotBlank() -> "No to-do matches."
     view.lane == IssueRules.Lane.BACKLOG -> "Nothing waiting."
     view.lane == IssueRules.Lane.PEOPLE -> "Nothing for you to do."
-    view.lane == IssueRules.Lane.AGENTS -> "No agent works on an issue."
+    view.lane == IssueRules.Lane.AGENTS -> "No agent works on a to-do."
     hasOlder -> "Nothing done in the last 14 days."
     else -> "Nothing done lately."
 }
@@ -313,7 +313,6 @@ fun IssueRow(i: Issue, list: IssueList, agentTask: TaskItem?, onClick: () -> Uni
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Text(i.key, style = MaterialTheme.typography.labelMedium.copy(fontFamily = GeistMono), color = p.inkFaint, modifier = Modifier.padding(top = 2.dp, end = 6.dp))
                 Text(
                     i.text, color = if (closed) p.inkFaint else p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (i.status == "canceled") TextDecoration.LineThrough else null,
@@ -473,7 +472,7 @@ private fun IssueEditor(
             containerColor = p.bg,
             topBar = {
                 TopAppBar(
-                    title = { Text(issue?.key ?: "New issue", fontWeight = FontWeight.SemiBold) },
+                    title = { Text(if (issue == null) "New to-do" else "To-do", fontWeight = FontWeight.SemiBold) },
                     navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Cancel") } },
                     actions = {
                         TextButton(enabled = text.isNotBlank() && !offline && !starting, onClick = ::save) {
@@ -490,7 +489,7 @@ private fun IssueEditor(
                     modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                if (issue == null && group == null && labels.isEmpty()) Text("Without a group or labels, an agent names, files and labels it.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (issue == null && group == null && labels.isEmpty()) Text("Without a group or tags, we sort and tag it for you.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
 
                 Picker("Status", IssueRules.name(status), { StatusGlyph(status) }, IssueRules.STATUSES.map { s -> Choice(IssueRules.name(s), { StatusGlyph(s) }) { status = s } })
                 Picker("Priority", IssueRules.priorityName(priority), { PriorityGlyph(priority) }, (0..4).map { n -> Choice(IssueRules.priorityName(n), { PriorityGlyph(n) }) { priority = n } })
@@ -498,16 +497,16 @@ private fun IssueEditor(
                     add(Choice("Nobody yet") { assignee = null })
                     add(Choice("You") { assignee = list.me; if (status == "backlog") status = "todo" })
                     list.people.filter { it.id != list.me }.forEach { person -> add(Choice(person.name) { assignee = person.id }) }
-                    if (issue == null || !IssueRules.closed(issue)) add(Choice("Agent") { assignee = "agent" })
+                    if (issue == null || !IssueRules.closed(issue)) add(Choice("An agent") { assignee = "agent" })
                 }
                 Picker("Who does it", IssueRules.assigneeName(assignee, list.me, list.people), null, who)
-                if (startsAgent) Text("An agent works on it in a new task: the issue moves to In progress and is done when the agent is.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (startsAgent) Text("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 Picker("Group", list.groups.firstOrNull { it.id == group }?.name ?: "None", null,
                     listOf(Choice("None") { group = null }) + list.groups.map { g -> Choice(g.name, { Box(Modifier.size(8.dp).background(groupColor(g.color, p.inkFaint), CircleShape)) }) { group = g.id } })
 
                 val allLabels = (list.labels.map { it.name } + labels).distinct()
                 if (allLabels.isNotEmpty()) {
-                    Text("Labels", style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
+                    Text("Tags", style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         allLabels.forEach { l ->
                             val on = l in labels
