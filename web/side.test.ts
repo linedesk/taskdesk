@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSide, readVariant, sideSections, toggleSide } from './side.ts';
+import { clampShare, openTodoCount, readSide, toggleSide } from './side.ts';
 
 test('the same key hides, another key switches', () => {
   assert.equal(toggleSide(null, 'todos'), 'todos');
@@ -15,27 +15,25 @@ test('saved values read back, anything else is off', () => {
   assert.equal(readSide('board'), null);
 });
 
-test('the URL wins over the saved version; unknown falls back to tabs', () => {
-  assert.equal(readVariant('?side=split', 'column'), 'split');
-  assert.equal(readVariant('', 'column'), 'column');
-  assert.equal(readVariant('?side=nope', null), 'tab');
+test('the width stays between 30 and 70 percent; junk is half', () => {
+  assert.equal(clampShare(0.1), 0.3);
+  assert.equal(clampShare(0.9), 0.7);
+  assert.equal(clampShare(0.42), 0.42);
+  assert.equal(clampShare(Number.NaN), 0.5);
+  assert.equal(clampShare(0), 0.5);
 });
 
-test('sections: mine by due date, then agents, then inbox; done and others left out', () => {
-  const base = { priority: 0, at: 1 };
-  const s = sideSections(
+test('the count: mine, the agent\'s and the inbox; not done, not someone else\'s', () => {
+  const n = openTodoCount(
     [
-      { ...base, id: 'a', text: 'late', status: 'todo', assignee: 'me', due: '2026-12-09' },
-      { ...base, id: 'b', text: 'soon', status: 'todo', assignee: 'me', due: '2026-12-08' },
-      { ...base, id: 'c', text: 'nodate', status: 'progress', assignee: 'me' },
-      { ...base, id: 'd', text: 'agent', status: 'progress', assignee: 'agent' },
-      { ...base, id: 'e', text: 'inbox', status: 'backlog', assignee: null },
-      { ...base, id: 'f', text: 'done', status: 'done', assignee: 'me' },
-      { ...base, id: 'g', text: 'janik', status: 'todo', assignee: 'janik' },
+      { status: 'todo', assignee: 'me' },
+      { status: 'progress', assignee: 'agent' },
+      { status: 'backlog', assignee: null },
+      { status: 'done', assignee: 'me' },
+      { status: 'canceled', assignee: null },
+      { status: 'todo', assignee: 'janik' },
     ],
     'me',
   );
-  assert.deepEqual(s.mine.map((x) => x.id), ['b', 'a', 'c']);
-  assert.deepEqual(s.agents.map((x) => x.id), ['d']);
-  assert.deepEqual(s.inbox.map((x) => x.id), ['e']);
+  assert.equal(n, 3);
 });

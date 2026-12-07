@@ -2980,53 +2980,30 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-new svg { width: 15px; height: 15px; }
 .is-card-group { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs, 12px); color: var(--ink-faint); }
 
-/* To-dos and Workflows beside a task (web/side.ts, web/SideLists.tsx): tabs in the details panel, a column of its
-   own, or the whole page next to the chat. */
-.app.with-side { grid-template-columns: 268px minmax(0, 1fr) 320px; }
-.app.with-side.with-panel { grid-template-columns: 268px minmax(0, 1fr) 260px 320px; }
-.app.with-split { grid-template-columns: 268px minmax(380px, 1fr) minmax(420px, 1fr); }
-.panel.with-tabs { padding-top: 10px; }
-.panel-tabs { margin: 0 0 14px; flex: none; }
-.side-col, .side-split { border-left: 1px solid var(--line); background: var(--sidebar); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.side-split { background: var(--surface); }
+/* To-dos and Workflows beside a task (web/side.ts, web/Side.tsx): the whole page right of the chat; the divider
+   sets the two shares (--chat-col, --side-col; the side 30-70 %). */
+.app.with-split { grid-template-columns: 268px minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
+.side-split { position: relative; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .sl-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .sl-head button { -webkit-app-region: no-drag; }
-.sl-seg { margin: 0; flex: none; }
 .sl-head .sp { flex: 1; }
+.sl-seg { margin: 0; flex: none; }
 .sl-seg button { padding: 0 10px; }
 .sl-n { font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.side-col-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 16px; }
 .side-split-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .side-split-body > .page { flex: 1; min-height: 0; }
 .issues-pg.beside .is-top { padding-top: 12px; }
 .page-title-row { display: flex; align-items: center; gap: 12px; }
 .page-title-row h1 { flex: 1; min-width: 0; }
-
-.sl { display: flex; flex-direction: column; gap: 2px; }
-.sl-add { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin-bottom: 8px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink-muted); }
-.sl-add:focus-within { box-shadow: 0 0 0 1px var(--line-soft), 0 0 0 3px var(--info-soft); }
-.sl-add svg { width: 14px; height: 14px; flex: none; }
-.sl-add input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
-.sl-sec { display: flex; flex-direction: column; gap: 1px; }
-.sl-sec + .sl-sec { margin-top: 12px; }
-.sl-sec h4 { margin: 0 0 4px; padding: 0 4px; display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-muted); }
-.sl-row { border-radius: var(--radius-sm); }
-.sl-row:hover, .sl-row.open, .sl-row.sel { background: var(--sidebar-hover); }
-.sl-line { display: flex; align-items: flex-start; gap: 8px; padding: 0 4px; }
-.sl-tick { flex: none; width: 16px; height: 16px; margin-top: 8px; border: 1.5px solid var(--ink-disabled); border-radius: 50%; background: none; padding: 0; cursor: pointer; }
-.sl-tick:hover { border-color: var(--ink-muted); background: var(--surface); }
-.sl-agent { flex: none; width: 16px; height: 16px; margin-top: 8px; display: inline-flex; color: var(--info); }
-.sl-agent svg { width: 16px; height: 16px; }
-.sl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border: 0; background: none; text-align: left; color: var(--ink); cursor: pointer; }
-.sl-flow { flex-direction: row; align-items: flex-start; gap: 8px; padding: 8px; }
-.sl-flow > :first-child { margin-top: 3px; flex: none; }
-.sl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sl-title { font-size: var(--fs-sm); line-height: 18px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.sl-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--fs-xs); color: var(--ink-faint); min-width: 0; }
-.sl-meta:empty { display: none; }
-.sl-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.sl-when { font-size: var(--fs-xs); color: var(--ink-muted); }
-.sl-more { padding: 0 8px 10px 28px; display: flex; flex-direction: column; gap: 8px; }
-.sl-notes { margin: 0; font-size: var(--fs-xs); line-height: 18px; color: var(--ink-muted); white-space: pre-wrap; max-height: 120px; overflow-y: auto; }
-.sl-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-.sl-empty { margin: 0; padding: 12px 4px; font-size: var(--fs-sm); color: var(--ink-muted); }
+/* Half a laptop screen: the sidebar steps aside, like next to a preview. Very narrow: the side takes the chat's place
+   until it is hidden (⇧J / ⇧V). */
+@media (max-width: 1180px) {
+  .app.with-split { grid-template-columns: 0 minmax(320px, var(--chat-col, 1fr)) minmax(360px, var(--side-col, 1fr)); }
+  .app.with-split > .side { visibility: hidden; overflow: hidden; }
+  .app.with-split .chat-head { padding-left: max(16px, var(--mac-buttons)); }
+}
+@media (max-width: 760px) {
+  .app.with-split { grid-template-columns: 0 0 minmax(0, 1fr); }
+  .app.with-split > main { visibility: hidden; overflow: hidden; }
+  .app.with-split .sl-head { padding-left: max(12px, var(--mac-buttons)); }
+}

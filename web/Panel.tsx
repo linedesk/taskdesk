@@ -1,6 +1,6 @@
 // Right-hand details panel: the task's summary (when it says more than the title), running subagents, everything the
 // session made (artifacts, links, media, files), then the details (folder, branch, connectors, model, place).
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { ModelLabel } from './Models.tsx';
@@ -366,11 +366,7 @@ const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
 ];
 
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
-export function Panel({ task, events, info, onConnectors, onPreview, tabs, replace }: PanelProps & {
-  /** The tabs on top (This task · To-dos · Workflows, web/side.ts), and what shows instead of the task's details. */
-  tabs?: ReactNode;
-  replace?: ReactNode;
-}) {
+export function Panel({ task, events, info, onConnectors, onPreview }: PanelProps) {
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
   const steps = useMemo(() => planOf(events ?? []), [events]);
   const linear = useLinear(task.id, events?.length ?? 0);
@@ -378,16 +374,8 @@ export function Panel({ task, events, info, onConnectors, onPreview, tabs, repla
   const kinds = FILTERS.find((f) => f.id === filter)?.kinds ?? [];
   const list = outputs.filter((o) => kinds.includes(o.kind));
   const [shown, more] = useMore(list, 12);
-  if (replace)
-    return (
-      <aside className="panel with-tabs">
-        {tabs}
-        {replace}
-      </aside>
-    );
   return (
-    <aside className={`panel ${tabs ? "with-tabs" : ""}`}>
-      {tabs}
+    <aside className="panel">
       {onPreview && <PreviewsPanel task={task} onOpen={onPreview} />}
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
