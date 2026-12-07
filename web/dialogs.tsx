@@ -103,6 +103,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⌘\\', 'Details panel'],
     ['⌘B', 'Hide or show the sidebar'],
     ['⌘[ ⌘]', 'Back and forward between tasks and pages'],
+    ['↵   ⌥↑ ⌥↓', 'Details panel, on a section heading: fold it, move it up or down'],
     ['#Taskdesk', ''],
     ['⌘,', 'Settings'],
     ['⌘F', 'Search all settings (in Settings; / too)'],
