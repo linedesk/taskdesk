@@ -10,6 +10,8 @@
 // mail seen) and secret.json (the password and the servers), 0600 in a 0700 folder. Routes: routes/channels.ts.
 import fs from 'node:fs';
 import path from 'node:path';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
 import nodemailer from 'nodemailer';
@@ -29,7 +31,8 @@ type Config = {
   uidValidity: string | null;
   lastUid: number;
 };
-type Secret = { user: string; password: string; imap: Server; smtp: Server };
+/** `authserv`: the domains whose Authentication-Results headers count (the receiving provider's own, RFC 8601). */
+type Secret = { user: string; password: string; imap: Server; smtp: Server; authserv?: string[] };
 const files = store<Config, Secret>('email', () => ({ address: null, allow: [], to: null, thread: null, uidValidity: null, lastUid: 0 }));
 
 export const emailAvailable = () => process.env.TASKDESK_EMAIL !== 'off' && process.env.TASKDESK_DEMO !== '1';
@@ -44,20 +47,22 @@ const ADDRESS = /^[^\s@<>"]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 export const isAddress = (a: unknown): a is string => typeof a === 'string' && ADDRESS.test(a.trim());
 const lower = (a: string) => a.trim().toLowerCase();
 const domainOf = (a: string) => lower(a).split('@')[1] ?? '';
+/** The last two labels of a host name (imap.example.org → example.org). */
+const baseDomain = (h: string) => h.toLowerCase().split('.').slice(-2).join('.');
 
 /** The servers of the common providers, so the person types only the address and the app password. */
-const PRESETS: { domains: RegExp; imap: string; smtp: Server }[] = [
-  { domains: /^(gmail|googlemail)\.com$/, imap: 'imap.gmail.com', smtp: { host: 'smtp.gmail.com', port: 465, secure: true } },
-  { domains: /^(icloud|me|mac)\.com$/, imap: 'imap.mail.me.com', smtp: { host: 'smtp.mail.me.com', port: 587, secure: false } },
-  { domains: /^(fastmail\.(com|fm)|messagingengine\.com)$/, imap: 'imap.fastmail.com', smtp: { host: 'smtp.fastmail.com', port: 465, secure: true } },
-  { domains: /^(yahoo\.[a-z.]+|ymail\.com)$/, imap: 'imap.mail.yahoo.com', smtp: { host: 'smtp.mail.yahoo.com', port: 465, secure: true } },
-  { domains: /^gmx\.[a-z.]+$/, imap: 'imap.gmx.net', smtp: { host: 'mail.gmx.net', port: 587, secure: false } },
-  { domains: /^web\.de$/, imap: 'imap.web.de', smtp: { host: 'smtp.web.de', port: 587, secure: false } },
+const PRESETS: { domains: RegExp; imap: string; smtp: Server; authserv: string[] }[] = [
+  { domains: /^(gmail|googlemail)\.com$/, imap: 'imap.gmail.com', smtp: { host: 'smtp.gmail.com', port: 465, secure: true }, authserv: ['google.com'] },
+  { domains: /^(icloud|me|mac)\.com$/, imap: 'imap.mail.me.com', smtp: { host: 'smtp.mail.me.com', port: 587, secure: false }, authserv: ['icloud.com', 'apple.com', 'me.com'] },
+  { domains: /^(fastmail\.(com|fm)|messagingengine\.com)$/, imap: 'imap.fastmail.com', smtp: { host: 'smtp.fastmail.com', port: 465, secure: true }, authserv: ['messagingengine.com', 'fastmail.com'] },
+  { domains: /^(yahoo\.[a-z.]+|ymail\.com)$/, imap: 'imap.mail.yahoo.com', smtp: { host: 'smtp.mail.yahoo.com', port: 465, secure: true }, authserv: ['yahoo.com', 'yahoo.net'] },
+  { domains: /^gmx\.[a-z.]+$/, imap: 'imap.gmx.net', smtp: { host: 'mail.gmx.net', port: 587, secure: false }, authserv: ['gmx.net', 'gmx.de', 'gmx.com', 'web.de'] },
+  { domains: /^web\.de$/, imap: 'imap.web.de', smtp: { host: 'smtp.web.de', port: 587, secure: false }, authserv: ['web.de', 'gmx.net'] },
 ];
 /** Providers that switched off password sign-in for IMAP: say so instead of a failed login. */
 const NO_PASSWORDS = /^(outlook|hotmail|live|msn)\.[a-z.]+$/;
 
-export function serversFor(address: string, body: Record<string, unknown> = {}): { imap: Server; smtp: Server } {
+export function serversFor(address: string, body: Record<string, unknown> = {}): { imap: Server; smtp: Server; authserv: string[] } {
   const d = domainOf(address);
   const num = (v: unknown, dflt: number) => (Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) < 65536 ? Number(v) : dflt);
   const host = (v: unknown) => (typeof v === 'string' && /^[a-z0-9.-]{1,253}$/i.test(v.trim()) ? v.trim() : '');
@@ -68,12 +73,14 @@ export function serversFor(address: string, body: Record<string, unknown> = {}):
   }
   if (host(body.imapHost) && host(body.smtpHost)) {
     const sp = num(body.smtpPort, 465);
-    return { imap: { host: host(body.imapHost), port: num(body.imapPort, 993), secure: num(body.imapPort, 993) !== 143 }, smtp: { host: host(body.smtpHost), port: sp, secure: sp === 465 } };
+    // Another provider: its own Authentication-Results headers carry its domain (the IMAP server's, or as given).
+    const auth = typeof body.authserv === 'string' && /^[a-z0-9.-]{3,253}$/i.test(body.authserv.trim()) ? body.authserv.trim().toLowerCase() : baseDomain(host(body.imapHost));
+    return { imap: { host: host(body.imapHost), port: num(body.imapPort, 993), secure: num(body.imapPort, 993) !== 143 }, smtp: { host: host(body.smtpHost), port: sp, secure: sp === 465 }, authserv: [auth] };
   }
   if (NO_PASSWORDS.test(d)) throw new Error('Outlook and Hotmail no longer allow app passwords for mail programs. Use a mailbox at another provider (Gmail, iCloud, Fastmail, GMX, …).');
   const p = PRESETS.find((x) => x.domains.test(d));
   if (!p) throw new Error(`Taskdesk does not know the mail servers of ${d}. Add the IMAP and SMTP server (your provider's help pages name them).`);
-  return { imap: { host: p.imap, port: 993, secure: true }, smtp: p.smtp };
+  return { imap: { host: p.imap, port: 993, secure: true }, smtp: p.smtp, authserv: p.authserv };
 }
 
 // ---------- text ----------
@@ -106,19 +113,36 @@ export function ownText(text: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** A header without its RFC 5322 comments, "(…)", which the sender can partly fill. */
+const noComments = (h: string) => {
+  let t = h;
+  for (let k = 0; k < 10 && /\([^()]*\)/.test(t); k++) t = t.replace(/\([^()]*\)/g, ' ');
+  return t.replace(/\s+/g, ' ').trim().toLowerCase();
+};
+
 /**
- * Whether the receiving provider confirmed that this mail comes from the From address's domain. Only the topmost
- * Authentication-Results header counts (the provider adds it on top; one lower down may come from the sender).
+ * Whether the receiving provider confirmed that this mail comes from the From address's domain. Only the
+ * Authentication-Results headers of the provider itself count: their authserv-id (the part before the first ";") is
+ * one of `trusted` or a host under it (RFC 8601 says a provider removes such headers that come from outside). Each
+ * result counts only with the properties of its own clause: dmarc=pass for header.from, dkim=pass for header.d/i,
+ * spf=pass for smtp.mailfrom, each for the From domain or a domain under it.
  */
-export function senderVerified(results: string | undefined, from: string): boolean {
-  if (!results) return false;
+export function senderVerified(headers: string[], from: string, trusted: string[]): boolean {
   const d = domainOf(from);
-  const ar = results.replace(/\s+/g, ' ').toLowerCase();
-  const sameOrSub = (x: string) => x === d || d.endsWith(`.${x}`) || x.endsWith(`.${d}`);
-  if (/\bdmarc=pass\b/.test(ar) && /header\.from=([\w.-]+)/.test(ar) && sameOrSub(/header\.from=([\w.-]+)/.exec(ar)![1])) return true;
-  if (/\bdmarc=pass\b/.test(ar) && !/header\.from=/.test(ar)) return true;
-  for (const m of ar.matchAll(/\bdkim=pass\b[^;]*?header\.(?:d|i)=@?([\w.-]+)/g)) if (sameOrSub(m[1])) return true;
-  for (const m of ar.matchAll(/\bspf=pass\b[^;]*?smtp\.mailfrom=(?:[^@;\s]*@)?([\w.-]+)/g)) if (sameOrSub(m[1])) return true;
+  if (!d || !trusted.length) return false;
+  const under = (x: string, base: string) => x === base || x.endsWith(`.${base}`);
+  const sameOrSub = (x: string) => x.includes('.') && (under(x, d) || under(d, x));
+  for (const raw of headers) {
+    const [id, ...clauses] = noComments(raw).split(';').map((c) => c.trim());
+    const authserv = id.split(' ')[0];
+    if (!trusted.some((t) => under(authserv, t))) continue;
+    for (const c of clauses) {
+      const prop = (k: string) => new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=@?(?:[^@\\s]*@)?([a-z0-9.-]+)`).exec(c)?.[1];
+      if (/^dmarc=pass\b/.test(c) && sameOrSub(prop('header.from') ?? '')) return true;
+      if (/^dkim=pass\b/.test(c) && sameOrSub(prop('header.d') ?? prop('header.i') ?? '')) return true;
+      if (/^spf=pass\b/.test(c) && sameOrSub(prop('smtp.mailfrom') ?? '')) return true;
+    }
+  }
   return false;
 }
 
@@ -145,18 +169,47 @@ export function emailStatus(person: string | null): EmailStatus {
 
 const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).to;
 
-const imapClient = (sec: Secret) =>
-  new ImapFlow({ host: sec.imap.host, port: sec.imap.port, secure: sec.imap.secure && !plainOk(), auth: { user: sec.user, pass: sec.password }, logger: false, ...(plainOk() ? { tls: { rejectUnauthorized: false }, doSTARTTLS: false } : {}), emitLogs: false } as ConstructorParameters<typeof ImapFlow>[0]);
-const smtpClient = (sec: Secret) =>
-  nodemailer.createTransport({ host: sec.smtp.host, port: sec.smtp.port, secure: sec.smtp.secure && !plainOk(), requireTLS: !sec.smtp.secure && !plainOk(), ignoreTLS: plainOk(), auth: { user: sec.user, pass: sec.password } });
+/** An address on this machine, a private network, link-local or the tailnet (100.64.0.0/10): never a mail server. */
+export function internalAddress(ip: string): boolean {
+  const v = net.isIPv6(ip) && /^::ffff:/i.test(ip) ? ip.slice(7) : ip;
+  if (net.isIPv4(v)) {
+    const [a, b] = v.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || a >= 224;
+  }
+  const x = v.toLowerCase();
+  return x === '::' || x === '::1' || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || /^ff/.test(x);
+}
+
+/** The server's address, looked up once and checked, so the connection goes where the check looked. */
+async function addressOf(host: string): Promise<string> {
+  if (plainOk()) return host;
+  const all = await dns.lookup(host, { all: true }).catch(() => {
+    throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+  });
+  if (!all.length || all.some((a) => internalAddress(a.address))) throw Object.assign(new Error('internal address'), { code: 'EINTERNAL' });
+  return all[0].address;
+}
+
+const imapClient = async (sec: Secret) => {
+  const ip = await addressOf(sec.imap.host);
+  // Without TLS from the start, STARTTLS is required: a server (or someone in between) that does not offer it gets no password.
+  const tls = plainOk() ? { tls: { rejectUnauthorized: false }, doSTARTTLS: false } : { servername: sec.imap.host, ...(sec.imap.secure ? {} : { doSTARTTLS: true }) };
+  return new ImapFlow({ host: ip, port: sec.imap.port, secure: sec.imap.secure && !plainOk(), auth: { user: sec.user, pass: sec.password }, logger: false, emitLogs: false, ...tls } as ConstructorParameters<typeof ImapFlow>[0]);
+};
+const smtpClient = async (sec: Secret) => {
+  const ip = await addressOf(sec.smtp.host);
+  return nodemailer.createTransport({ host: ip, port: sec.smtp.port, secure: sec.smtp.secure && !plainOk(), requireTLS: !sec.smtp.secure && !plainOk(), ignoreTLS: plainOk(), ...(plainOk() ? {} : { tls: { servername: sec.smtp.host } }), auth: { user: sec.user, pass: sec.password } });
+};
 
 /** Plain words for a failed sign-in (never the password, never the server's whole answer). */
 function why(e: unknown, what: 'IMAP' | 'SMTP'): Error {
   const err = e as Error & { authenticationFailed?: boolean; responseCode?: number; code?: string };
   if (err.authenticationFailed || err.responseCode === 535 || err.code === 'EAUTH') return new Error(`The mailbox refused the password (${what}). Use an app password: your provider makes one in its security settings.`);
   if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Taskdesk cannot reach the ${what} server (${err.code}). Check its name and port.`);
-  if (/unexpected close|connection closed/i.test(err.message)) return new Error(`The ${what} server closed the connection. Check the address, the app password and the server name.`);
-  return new Error(`${what}: ${err.message.slice(0, 200)}`);
+  if (err.code === 'EINTERNAL') return new Error(`The ${what} server is on this server's own network. Use your provider's mail server.`);
+  if (/tls|ssl|certificate|starttls/i.test(err.message)) return new Error(`The ${what} server offers no safe connection (TLS). Check the server name and port.`);
+  // Never the server's own words: they could tell about other services.
+  return new Error(`The ${what} server did not accept the connection. Check the address, the app password, the server name and the port.`);
 }
 
 /** Saves the mailbox (both servers checked first) and starts watching it. The person only. */
@@ -166,20 +219,21 @@ export async function setMailbox(person: string | null, body: Record<string, unk
   const address = lower(body.address);
   const password = typeof body.password === 'string' ? body.password.replace(/\s+/g, '') : '';
   if (password.length < 4 || password.length > 200) throw new Error('Paste the app password of that mailbox.');
-  const { imap, smtp } = serversFor(address, body);
+  const { imap, smtp, authserv } = serversFor(address, body);
   const user = typeof body.user === 'string' && body.user.trim() ? body.user.trim() : address;
-  const sec: Secret = { user, password, imap, smtp };
+  const sec: Secret = { user, password, imap, smtp, authserv };
   if (botTaken(files, person, (c) => c.address === address)) throw new Error('Someone else on this server connected this mailbox already. Use a mailbox of your own.');
-  const c = imapClient(sec);
+  let c: ImapFlow | null = null;
   try {
+    c = await imapClient(sec);
     await c.connect();
   } catch (e) {
     throw why(e, 'IMAP');
   } finally {
-    await c.logout().catch(() => {});
+    await c?.logout().catch(() => {});
   }
   try {
-    await smtpClient(sec).verify();
+    await (await smtpClient(sec)).verify();
   } catch (e) {
     throw why(e, 'SMTP');
   }
@@ -246,13 +300,16 @@ async function connect(person: string | null) {
   conns.set(key, conn);
   let tries = 0;
   while (!conn.stop) {
-    const client = imapClient(sec);
-    conn.client = client;
+    let client: ImapFlow | null = null;
     try {
+      client = await imapClient(sec);
+      conn.client = client;
+      const c = client;
       await new Promise<void>((resolve, reject) => {
-        client.on('close', () => resolve());
-        client.on('error', (e: Error) => reject(e));
+        c.on('close', () => resolve());
+        c.on('error', (e: Error) => reject(e));
         void (async () => {
+          const client = c;
           await client.connect();
           const box = await client.mailboxOpen('INBOX');
           const cfg = files.read(person);
@@ -287,7 +344,7 @@ async function connect(person: string | null) {
       }
       conn.error = undefined;
     } finally {
-      client.close();
+      client?.close();
     }
     if (conn.stop) break;
     conn.state = 'connecting';
@@ -301,8 +358,18 @@ async function fetchNew(person: string | null, client: ImapFlow) {
   const cfg = files.read(person);
   if (!client.usable) return;
   const uids: number[] = [];
-  for await (const m of client.fetch({ uid: `${cfg.lastUid + 1}:*` }, { uid: true, size: true }, { uid: true })) if (m.uid > cfg.lastUid) uids.push(m.uid);
+  const big = new Set<number>();
+  for await (const m of client.fetch({ uid: `${cfg.lastUid + 1}:*` }, { uid: true, size: true }, { uid: true })) {
+    if (m.uid <= cfg.lastUid) continue;
+    uids.push(m.uid);
+    if ((m.size ?? 0) > MAX_MAIL) big.add(m.uid);
+  }
   for (const uid of uids.sort((a, b) => a - b)) {
+    // Too big: skipped before it is downloaded.
+    if (big.has(uid)) {
+      files.write(person, { lastUid: uid });
+      continue;
+    }
     const msg = await client.fetchOne(String(uid), { source: true, size: true }, { uid: true });
     files.write(person, { lastUid: uid });
     if (!msg || !msg.source || (msg.size ?? 0) > MAX_MAIL) continue;
@@ -315,8 +382,9 @@ async function fetchNew(person: string | null, client: ImapFlow) {
 function allowed(person: string | null, mail: ParsedMail, from: string, text: string): 'yes' | 'joined' | 'no' {
   const cfg = files.read(person);
   if (from === cfg.address) return 'no';
-  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? [])[0];
-  if (!senderVerified(typeof results === 'string' ? results : undefined, from)) return 'no';
+  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
+  const sec = files.secret(person);
+  if (!senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []))) return 'no';
   const name = mail.from?.value[0]?.name ?? '';
   if (cfg.allow.includes(from)) {
     if (name && cfg.names?.[from] !== name) files.write(person, { names: { ...cfg.names, [from]: name } });
@@ -333,7 +401,10 @@ const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim(
 
 async function onMail(person: string | null, mail: ParsedMail) {
   const key = keyOf(person);
-  const from = lower(mail.from?.value[0]?.address ?? '');
+  // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
+  const froms = mail.headerLines.filter((l) => l.key === 'from').length;
+  if (froms !== 1 || mail.from?.value.length !== 1) return;
+  const from = lower(mail.from.value[0].address ?? '');
   if (!from || isAutomatic(mail, from)) return;
   const subject = (mail.subject ?? '').trim();
   const body = ownText(mail.text ?? '');
@@ -377,9 +448,9 @@ export const emailChannel: Channel = {
     if (!sec || !cfg.to || !cfg.address) return;
     let text = msg.parts.join('\n\n');
     if (msg.choices?.length) text += `\n\n${msg.choices.map((c, n) => `${n + 1}. ${c.label}`).join('\n')}\n\nAnswer with the number.`;
-    const attachments = msg.media.filter((f) => mediaServable(f) && fs.statSync(f).size < 20_000_000).map((f) => ({ filename: path.basename(f), path: f }));
+    const attachments = msg.media.map(readAttachment).filter((a): a is { filename: string; content: Buffer } => !!a);
     const t = cfg.thread;
-    const info = await smtpClient(sec).sendMail({
+    const info = await (await smtpClient(sec)).sendMail({
       from: cfg.address,
       to: cfg.to,
       subject: t ? `Re: ${t.subject}` : 'Your Taskdesk agent',
@@ -393,6 +464,26 @@ export const emailChannel: Channel = {
   },
 };
 registerChannel(emailChannel);
+
+/**
+ * An outgoing attachment, read once from its real path without following a link, so a file swapped for a link after
+ * the check cannot go out instead (nodemailer would open the path again later).
+ */
+function readAttachment(f: string): { filename: string; content: Buffer } | null {
+  let fd: number | null = null;
+  try {
+    const real = fs.realpathSync(f);
+    if (!mediaServable(real)) return null;
+    fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size >= 20_000_000) return null;
+    return { filename: path.basename(f), content: fs.readFileSync(fd) };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
 
 /** Watches every saved mailbox (after a restart). */
 export function startEmail() {

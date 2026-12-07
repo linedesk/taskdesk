@@ -136,7 +136,7 @@ Messages go through Discord's servers to your bot and from there to Taskdesk. Th
 
 ### Set it up
 
-1. In Taskdesk: Settings › Email (⌘K › "Add Email"). Type the mailbox address and paste the app password. For another provider also type its IMAP and SMTP server (`host` or `host:port`). Click **Connect**: Taskdesk signs in to both servers first and says what is wrong if one refuses.
+1. In Taskdesk: Settings › Email (⌘K › "Add Email"). Type the mailbox address and paste the app password. For another provider also type its IMAP and SMTP server (`host` or `host:port`; servers on the server's own network are refused, and without TLS from the start the server must offer STARTTLS). Click **Connect**: Taskdesk signs in to both servers first and says what is wrong if one refuses.
 2. Click **Link my address**. From your own address, write a mail to the agent's mailbox with the code `TD-…` as the subject or the text (the page's link opens it). The page turns to **Linked** by itself. The code works for 30 minutes, once.
 
 Now write to the agent's mailbox, or answer its mails.
@@ -151,7 +151,7 @@ Now write to the agent's mailbox, or answer its mails.
 
 ### Who may write
 
-Only addresses you linked with a code (or added under **Who may write to your agent**) reach your agent, and only when the mail provider confirms the sender: the topmost `Authentication-Results` header of the agent's own provider must say DMARC passed, or DKIM or SPF passed for the sender's domain. A forged sender is ignored. Auto-replies, mailing lists and bounces are ignored too, and the agent's own mails carry `Auto-Submitted: auto-replied`, so an out-of-office answer does not start a loop. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+Only addresses you linked with a code (or added under **Who may write to your agent**) reach your agent, and only when the mail provider confirms the sender: an `Authentication-Results` header that the agent's own provider added (its domain, for example `mx.google.com` for Gmail; for another provider the domain of its IMAP server) must say DMARC passed, or DKIM or SPF passed, for the sender's domain. Headers from anyone else and text in their comments do not count, and a mail with more than one sender is ignored. A forged sender is ignored. Auto-replies, mailing lists and bounces are ignored too, and the agent's own mails carry `Auto-Submitted: auto-replied`, so an out-of-office answer does not start a loop. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
 
 ### Privacy
 

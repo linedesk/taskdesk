@@ -1,19 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAutomatic, ownText, senderVerified, serversFor, toEmail, isAddress } from './email.ts';
+import { internalAddress, isAutomatic, ownText, senderVerified, serversFor, toEmail, isAddress } from './email.ts';
 
 const headers = (h: Record<string, string>) => ({ headers: new Map(Object.entries(h)) }) as never;
 
 test('a sender counts only when the provider confirmed the From domain', () => {
   const from = 'ada@example.com';
-  assert.equal(senderVerified('mx.google.com; dkim=pass header.i=@example.com header.s=s1; spf=pass smtp.mailfrom=ada@example.com; dmarc=pass (p=NONE) header.from=example.com', from), true);
-  assert.equal(senderVerified('mx.google.com; dkim=pass header.d=example.com', from), true);
-  assert.equal(senderVerified('mx.google.com; spf=pass smtp.mailfrom=bounce@mail.example.com', from), true, 'a subdomain of the From domain');
-  assert.equal(senderVerified('mx.google.com; dkim=pass header.d=evil.test; spf=pass smtp.mailfrom=x@evil.test; dmarc=fail header.from=example.com', from), false, 'signed, but by another domain');
-  assert.equal(senderVerified('mx.google.com; dkim=none; spf=softfail smtp.mailfrom=example.com; dmarc=fail header.from=example.com', from), false);
-  assert.equal(senderVerified('mx.google.com; dmarc=pass header.from=evil.test', from), false);
-  assert.equal(senderVerified(undefined, from), false, 'no header: not confirmed');
-  assert.equal(senderVerified('mx.google.com; dkim=pass header.d=notexample.com', from), false, 'a domain that only ends the same');
+  const G = ['google.com'];
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.i=@example.com header.s=s1; spf=pass smtp.mailfrom=ada@example.com; dmarc=pass (p=NONE) header.from=example.com'], from, G), true);
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=example.com'], from, G), true);
+  assert.equal(senderVerified(['mx.google.com; spf=pass smtp.mailfrom=bounce@mail.example.com'], from, G), true, 'a subdomain of the From domain');
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=evil.test; spf=pass smtp.mailfrom=x@evil.test; dmarc=fail header.from=example.com'], from, G), false, 'signed, but by another domain');
+  assert.equal(senderVerified(['mx.google.com; dkim=none; spf=softfail smtp.mailfrom=example.com; dmarc=fail header.from=example.com'], from, G), false);
+  assert.equal(senderVerified(['mx.google.com; dmarc=pass header.from=evil.test'], from, G), false);
+  assert.equal(senderVerified([], from, G), false, 'no header: not confirmed');
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=notexample.com'], from, G), false, 'a domain that only ends the same');
+  assert.equal(senderVerified(['mx.evil.test; dmarc=pass header.from=example.com'], from, G), false, 'a header the provider did not add');
+  assert.equal(senderVerified(['mx.evil.test; dmarc=pass header.from=example.com', 'mx.google.com; dmarc=fail header.from=example.com'], from, G), false, 'a forged header on top');
+  assert.equal(senderVerified(['mx.evil.test; dmarc=pass header.from=example.com', 'mx.google.com; dmarc=pass header.from=example.com'], from, G), true, 'the provider\'s own header further down');
+  assert.equal(senderVerified(['mx.google.com; spf=fail (example.com: smtp.mailfrom=ada@example.com) smtp.mailfrom=evil.test; dkim=pass (smtp.mailfrom=example.com) header.d=evil.test'], from, G), false, 'text in comments does not count');
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=evil.test; dmarc=pass header.from=evil.test; spf=none header.from=example.com'], from, G), false, 'a property of another clause does not count');
+  assert.equal(senderVerified(['mx.google.com; dmarc=pass'], from, G), false, 'dmarc without the domain');
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=com'], from, G), false, 'a top-level domain alone');
+  assert.equal(senderVerified(['mx.google.com; dmarc=pass header.from=example.com'], from, []), false, 'no trusted provider');
+});
+
+test('mail servers on internal networks are refused', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.1.1', '100.64.0.5', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1']) assert.equal(internalAddress(ip), true, ip);
+  for (const ip of ['203.0.113.7', '198.51.100.20', '2a00:1450::1']) assert.equal(internalAddress(ip), false, ip);
 });
 
 test('only what the person wrote, not the quoted mail or the signature', () => {
@@ -36,7 +50,7 @@ test('auto-replies, lists and bounces are never answered', () => {
 });
 
 test('servers of the common providers; Outlook says why it cannot', () => {
-  assert.deepEqual(serversFor('agent@gmail.com'), { imap: { host: 'imap.gmail.com', port: 993, secure: true }, smtp: { host: 'smtp.gmail.com', port: 465, secure: true } }); // private-scan: allow made-up address at a public provider domain
+  assert.deepEqual(serversFor('agent@gmail.com'), { imap: { host: 'imap.gmail.com', port: 993, secure: true }, smtp: { host: 'smtp.gmail.com', port: 465, secure: true }, authserv: ['google.com'] }); // private-scan: allow made-up address at a public provider domain
   assert.equal(serversFor('agent@icloud.com').smtp.port, 587); // private-scan: allow made-up address at a public provider domain
   assert.equal(serversFor('a@gmx.de').imap.host, 'imap.gmx.net'); // private-scan: allow made-up address at a public provider domain
   assert.throws(() => serversFor('a@outlook.com'), /no longer allow app passwords/); // private-scan: allow made-up address at a public provider domain
@@ -44,11 +58,13 @@ test('servers of the common providers; Outlook says why it cannot', () => {
   assert.deepEqual(serversFor('a@example.org', { imapHost: 'imap.example.org', smtpHost: 'smtp.example.org', smtpPort: 587 }), {
     imap: { host: 'imap.example.org', port: 993, secure: true },
     smtp: { host: 'smtp.example.org', port: 587, secure: false },
+    authserv: ['example.org'],
   });
   assert.throws(() => serversFor('a@example.org', { imapHost: 'bad host!', smtpHost: 'x' }), /does not know/);
   assert.deepEqual(serversFor('a@example.org', { imapHost: 'mail.example.org:143', smtpHost: 'mail.example.org:587' }), {
     imap: { host: 'mail.example.org', port: 143, secure: false },
     smtp: { host: 'mail.example.org', port: 587, secure: false },
+    authserv: ['example.org'],
   });
 });
 
