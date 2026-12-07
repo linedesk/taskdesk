@@ -95,13 +95,13 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, onOpen: (TaskItem.Previe
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, onClose: () -> Unit) {
+fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mesh: Boolean = false, onClose: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val kind = Previews.kindOf(preview.url)
     // The demo has no server: its task files are pages of the app itself.
     val demoHtml = if (demo && kind == Previews.Kind.TASK_FILE) Demo.previewHtml(preview.url) else null
-    val start = if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url, base)
+    val start = if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url, base, mesh)
     var title by remember(preview.url) { mutableStateOf("") }
     var current by remember(preview.url) { mutableStateOf(start) }
     var canBack by remember { mutableStateOf(false) }
@@ -204,7 +204,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, onC
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (web == null) {
                 Note(
-                    if (kind == Previews.Kind.ON_COMPUTER) "This page runs on your computer; open it there." else "This page can't be shown here.",
+                    if (kind == Previews.Kind.ON_COMPUTER) "This page runs on your computer; open it there." else if (mesh && kind == Previews.Kind.TASK_FILE) Previews.VIA_NETWORK else "This page can't be shown here.",
                     preview.url,
                 )
             } else {

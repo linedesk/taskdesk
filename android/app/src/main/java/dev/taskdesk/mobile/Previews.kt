@@ -28,13 +28,18 @@ object Previews {
         else -> Kind.NONE
     }
 
+    /** What the preview says for a task's file while the phone reaches the server over the Taskdesk network. */
+    const val VIA_NETWORK = "This page comes over the Taskdesk network, which the page view cannot use yet. Open it on your computer."
+
     /**
      * The address the WebView loads: a task's file against the phone listener's base (`http://100.x.y.z:5272`; it
      * serves `/preview/` without the bearer token, which a WebView could not add to the page's own requests), a web
      * page as it is, nothing for a page on the computer.
      */
-    fun resolve(url: String, base: String): String? = when (kindOf(url)) {
-        Kind.TASK_FILE -> base.trimEnd('/') + url
+    fun resolve(url: String, base: String, mesh: Boolean = false): String? = when (kindOf(url)) {
+        // Over the Taskdesk network every request needs the node's per-start secret (MeshNode.HEADER), which a
+        // WebView cannot add to the page's own requests: the preview says so instead (VIA_NETWORK).
+        Kind.TASK_FILE -> if (mesh) null else base.trimEnd('/') + url
         Kind.WEB -> url
         else -> null
     }

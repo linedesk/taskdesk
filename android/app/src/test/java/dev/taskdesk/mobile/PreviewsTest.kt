@@ -33,6 +33,9 @@ class PreviewsTest {
         assertEquals(Kind.WEB, Previews.kindOf("https://localhost.example.com/"))
         assertEquals(Kind.NONE, Previews.kindOf("file:///tmp/a.html"))
         assertNull(Previews.resolve("file:///tmp/a.html", base))
+        // Over the Taskdesk network a task's files show the note; web pages still load.
+        assertNull(Previews.resolve("/preview/abc123/index.html", base, mesh = true))
+        assertEquals("https://example.com/a", Previews.resolve("https://example.com/a", base, mesh = true))
     }
 
     @Test
