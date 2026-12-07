@@ -226,6 +226,17 @@ describe('phone tokens (mobile.ts)', () => {
         r.end();
       });
       assert.equal(tooLarge, 413);
+      // A chat reads like on the web (authz.ts `can`): a teammate's task yes, someone else's WhatsApp chat never,
+      // and the task list leaves it out too.
+      const { createTask } = await import('./store.ts');
+      const shared = createTask({ prompt: 'shared work', cwd: data, model: 'm', owner: 'ann' });
+      const chat = createTask({ prompt: 'whatsapp', cwd: data, model: 'm', owner: 'ann', channel: 'whatsapp' });
+      assert.equal(await get(`/api/tasks/${shared.id}/events`), 200);
+      assert.equal(await get(`/api/tasks/${chat.id}/events`), 404);
+      const ids = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } })).json()).map((t: { id: string }) => t.id);
+      assert.ok(ids.includes(shared.id) && !ids.includes(chat.id));
+      const annEvents = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } });
+      assert.equal(annEvents.status, 200);
       assert.deepEqual(seen, [bob, bob, bob, bob, bob]);
     } finally {
       s.close();
