@@ -246,7 +246,9 @@ struct TaskListView: View {
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else {
-            NavigationStack {
+            // The detail column has its own bar; no stack of ours inside it. A nested stack split the chat's bar on the
+            // collapsed split view: the back button in one bar, the chat's buttons in another (empty glass after a fold).
+            Group {
                 if let id = selected {
                     detail(id)
                         .toolbar {
@@ -576,15 +578,16 @@ struct TaskListView: View {
         let d = UserDefaults.standard
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = .todos } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
-        // `-demoCloseWatch 1`: the open task closes when the defaults key `demoCloseNow` turns on, as back, archive or
-        // "nothing else needs you" close it (scripts/duo-poses.sh writes it between pose changes).
+        // `-demoCloseWatch 1`: the open task closes when the file `demoCloseNow` turns up in the app's tmp folder, as back,
+        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes).
         if d.bool(forKey: "demoCloseWatch"), !Self.demoWatching {
             Self.demoWatching = true
             Task {
                 while true {
                     try? await Task.sleep(for: .seconds(1))
-                    if UserDefaults.standard.bool(forKey: "demoCloseNow") {
-                        UserDefaults.standard.set(false, forKey: "demoCloseNow")
+                    let f = FileManager.default.temporaryDirectory.appendingPathComponent("demoCloseNow")
+                    if FileManager.default.fileExists(atPath: f.path) {
+                        try? FileManager.default.removeItem(at: f)
                         selected = nil; beside = nil
                     }
                 }

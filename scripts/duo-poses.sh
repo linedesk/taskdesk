@@ -58,11 +58,10 @@ AS
 }
 # The app, launched with a task open.
 launch() {
-  xcrun simctl spawn "$DEV" defaults write dev.taskdesk.mobile demoCloseNow -bool NO
   SHOTS_DISPLAY=primary "$SHOT" _launch 7 -demoOpen demo-long -demoCloseWatch 1 >/dev/null 2>&1 || true; rm -f "$ROOT/ios-shots/_launch.png"
 }
 # The open task closes (as back, archive or "nothing else needs you" close it).
-close_task() { xcrun simctl spawn "$DEV" defaults write dev.taskdesk.mobile demoCloseNow -bool YES; sleep 4; }
+close_task() { touch "$(xcrun simctl get_app_container "$DEV" dev.taskdesk.mobile data)/tmp/demoCloseNow"; sleep 4; }
 inner() { xcrun simctl io "$DEV" screenshot --display=primary-1 --mask=black "$OUT/$1.png" >/dev/null 2>&1; }
 outer() { xcrun simctl io "$DEV" screenshot --display=primary --mask=black "$OUT/$1.png" >/dev/null 2>&1; }
 
