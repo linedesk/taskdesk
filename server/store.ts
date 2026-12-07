@@ -476,6 +476,9 @@ function eventsFile(taskId: string) {
 
 /** A task's events in the current shape: an old `by: 'tim'` message reads as 'person' with the task's owner
  *  (see normalizeEvent). Hidden events (rewound, cancelled) are left out. The stored events and the file keep what they have. */
+/** A task's events as stored (also rewound ones), without a copy: for indexes that only read them (routes/media.ts). */
+export const rawEvents = (taskId: string): readonly ChatEvent[] => storedEvents(taskId);
+
 export function getEvents(taskId: string): ChatEvent[] {
   const owner = getTask(taskId)?.owner;
   return storedEvents(taskId)

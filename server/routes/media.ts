@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream';
 import type { Ctx } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, route } from './router.ts';
-import { DATA_DIR, getEvents, getTask, listTasks } from '../store.ts';
+import { DATA_DIR, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
 import { can, personHome } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { voiceAudio, voiceOf, voiceTask } from '../voice.ts';
@@ -25,7 +25,7 @@ async function saveUpload(req: http.IncomingMessage, name: string, person: strin
   }
   const safe = path.basename(name).replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
   // Several people: each one's uploads in a folder of their own, so /media knows whose a file is (sendMedia).
-  const dir = path.join(DATA_DIR, 'uploads', ...(uploadOwner(person) ? ['people', uploadOwner(person)!] : []), new Date().toISOString().slice(0, 10));
+  const dir = path.join(uploadsDir(person), new Date().toISOString().slice(0, 10));
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${Date.now().toString(36)}-${safe}`);
   fs.writeFileSync(file, Buffer.concat(chunks));
@@ -49,6 +49,10 @@ export function register(router: Router) {
 /** The uploads folder name of a person (multiplayer), or null (single-user, or a name that is no safe folder name). */
 const uploadOwner = (person: string | null): string | null => (isMultiplayer() && person && /^[\w-]+$/.test(person) ? person : null);
 
+/** Where a person's files go (uploads, files from the messengers): their own folder on a shared server, so /media
+ *  knows whose a file is (mayView); single-user: <data>/uploads. */
+export const uploadsDir = (person: string | null): string => (uploadOwner(person) ? path.join(DATA_DIR, 'uploads', 'people', uploadOwner(person)!) : path.join(DATA_DIR, 'uploads'));
+
 const MEDIA_MIME: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 /** Where an agent puts card media in its home: the folders the `media` field of its tools names (tools.ts). */
 export const homeMediaRoots = (home: string) => [path.join(home, 'ui-walkthroughs'), path.join(home, '.taskdesk', 'uploads')];
@@ -61,11 +65,27 @@ const mediaRoots = () => [
   ...(isMultiplayer() ? listPeople().flatMap((p) => homeMediaRoots(personHome(p))) : []),
 ];
 
+/** The real paths of media folders. A folder that is itself a symlink counts as none: a person controls their home and
+ *  could point ~/ui-walkthroughs at / or at another person's uploads. Its parent (the home, the data folder) is
+ *  resolved, so a /home that is a link (/var/home) still works. */
+function realRoots(roots: string[]): string[] {
+  const out: string[] = [];
+  for (const r of roots) {
+    try {
+      if (fs.lstatSync(r).isSymbolicLink()) continue;
+      out.push(path.join(fs.realpathSync(path.dirname(r)), path.basename(r)));
+    } catch {
+      /* not there */
+    }
+  }
+  return out;
+}
+
 /** Whether a card can show this file: a media file (by its extension) in one of mediaRoots(). Same check as sendMedia. */
 export function mediaServable(f: string): boolean {
   try {
     const file = fs.realpathSync(path.resolve(f));
-    const roots = mediaRoots().filter((r) => fs.existsSync(r)).map((r) => fs.realpathSync(r));
+    const roots = realRoots(mediaRoots());
     return !!MEDIA_MIME[path.extname(file).toLowerCase()] && roots.some((r) => file.startsWith(r + path.sep)) && fs.statSync(file).isFile();
   } catch {
     return false;
@@ -99,8 +119,8 @@ export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, u
     return;
   }
   const type = voice ? 'audio/wav' : MEDIA_MIME[path.extname(file).toLowerCase()];
-  const roots = mediaRoots().filter((r) => fs.existsSync(r)).map((r) => fs.realpathSync(r));
-  if (!type || (!voice && !roots.some((r) => file.startsWith(r + path.sep))) || !fs.statSync(file).isFile() || !mayView(ctx, voice ? { voice: url.searchParams.get('voice')! } : { file, asked: url.searchParams.get('path') ?? '' })) {
+  const roots = realRoots(mediaRoots());
+  if (!type || (!voice && !roots.some((r) => file.startsWith(r + path.sep))) || !fs.statSync(file).isFile() || !mayView(ctx, voice ? { voice: url.searchParams.get('voice')! } : { file })) {
     res.writeHead(404);
     res.end();
     return;
@@ -124,22 +144,61 @@ export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, u
   pipeline(fs.createReadStream(file), res, () => {});
 }
 
-/** The text of a task's events, kept while the task gets no new event (one search per request, not one JSON per event). */
-const eventText = new Map<string, { n: number; text: string }>();
-function textOf(taskId: string): string {
-  const evs = getEvents(taskId);
-  const c = eventText.get(taskId);
-  if (c && c.n === evs.length) return c.text;
-  const text = (c && c.n < evs.length ? c.text : '') + evs.slice(c && c.n < evs.length ? c.n : 0).map((e) => JSON.stringify(e)).join('\n');
-  eventText.set(taskId, { n: evs.length, text });
-  return text;
+/** Events from before files had an owner (uploads/<day>, files of the messengers): such a file is shown to whoever
+ *  may read a task that named it before this time. A file without an owner named later shows to nobody but admins of
+ *  single-user servers (everyone there). */
+const OWNERLESS_UNTIL = Date.parse('2026-12-08T12:00:00Z');
+
+/** Whose a file is (its real path), on a shared server: a person's home media folders and uploads folder, a task's
+ *  files copied from another place (uploads/places/<task>: the task's owner). undefined: nobody's (from before owners). */
+export function fileOwner(file: string): string | undefined {
+  const uploads = path.join(realRoots([path.join(DATA_DIR, 'uploads')])[0] ?? path.join(DATA_DIR, 'uploads'));
+  const rel = path.relative(uploads, file).split(path.sep);
+  if (!rel[0].startsWith('..') && rel.length > 2) {
+    if (rel[0] === 'people' && getPerson(rel[1])) return rel[1];
+    if (rel[0] === 'places') return getTask(rel[1])?.owner;
+  }
+  for (const p of listPeople()) if (realRoots(homeMediaRoots(personHome(p))).some((r) => file.startsWith(r + path.sep))) return p.id;
+  return undefined;
 }
 
-/** Several people (multiplayer): whether this person may see a media file or a voice recording. Their own (their
- *  home's media folders, their own uploads folder, their own recordings), else only what a task they may read shows
- *  (its events name the file, or the recording was sent to it). A teammate never gets another person's uploads,
- *  walkthroughs or WhatsApp media by guessing a path. Single-user: everything in the media folders, as before. */
-export function mayView(ctx: Ctx, what: { file: string; asked: string } | { voice: string }): boolean {
+type Mention = { by: string | null; at: number };
+/** Per task: every media path its events name, with who named it (the person who wrote a message, the task's owner for
+ *  what its agent made, null for notes of other agents or the system) and when. Built once, then only new events. */
+const mentions = new Map<string, { n: number; at: number; refs: Map<string, Mention[]> }>();
+const MEDIA_PATH = /\/[^"\n\\]*?\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?![\w.])/gi;
+const authorOf = (ev: ChatEvent, owner: string | undefined): string | null => {
+  if (ev.kind !== 'user') return owner ?? null;
+  if (ev.by !== 'person') return null;
+  return ev.person ?? owner ?? null;
+};
+function indexOf(taskId: string, fresh = false): Map<string, Mention[]> {
+  const evs = rawEvents(taskId);
+  const owner = getTask(taskId)?.owner;
+  let c = mentions.get(taskId);
+  if (!c || fresh || c.n > evs.length) c = { n: 0, at: Date.now(), refs: new Map() };
+  for (const ev of evs.slice(c.n)) {
+    const by = authorOf(ev, owner);
+    for (const m of JSON.stringify(ev).matchAll(MEDIA_PATH)) {
+      // A match may start at an earlier "/" of the text ("I/O, see /a/b.png"): every "/" in it may start the path.
+      for (let k = 0; k >= 0; k = m[0].indexOf('/', k + 1)) {
+        const key = m[0].slice(k);
+        const list = c.refs.get(key) ?? [];
+        list.push({ by, at: ev.at });
+        c.refs.set(key, list);
+      }
+    }
+  }
+  c.n = evs.length;
+  mentions.set(taskId, c);
+  return c.refs;
+}
+
+/** Several people (multiplayer): whether this person may see a media file (its real path) or a voice recording.
+ *  Their own files, else what a task they may read shows, named there by the file's owner or the owner's agent (a
+ *  teammate's upload in a Bot's thread, the owner's card media). A path someone else wrote into a task unlocks
+ *  nothing. Single-user: everything in the media folders, as before. */
+export function mayView(ctx: Ctx, what: { file: string } | { voice: string }): boolean {
   const person = ctx.person;
   if (person === null || !isMultiplayer()) return true;
   if ('voice' in what) {
@@ -148,11 +207,11 @@ export function mayView(ctx: Ctx, what: { file: string; asked: string } | { voic
     const task = t ? getTask(t) : undefined;
     return !!task && can(ctx, task, 'read');
   }
-  const p = getPerson(person);
-  const own = [...(p ? homeMediaRoots(personHome(p)) : []), ...(uploadOwner(person) ? [path.join(DATA_DIR, 'uploads', 'people', uploadOwner(person)!)] : [])]
-    .filter((r) => fs.existsSync(r))
-    .map((r) => fs.realpathSync(r));
-  if (own.some((r) => what.file.startsWith(r + path.sep))) return true;
-  const names = [...new Set([what.file, what.asked].filter(Boolean))].map((f) => JSON.stringify(f).slice(1, -1));
-  return listTasks().some((t) => can(ctx, t, 'read') && names.some((n) => textOf(t.id).includes(n)));
+  const owner = fileOwner(what.file);
+  if (owner === person) return true;
+  const ok = (refs: Map<string, Mention[]>) => (refs.get(what.file) ?? []).some((m) => (owner ? m.by === owner : m.at < OWNERLESS_UNTIL));
+  const readable = listTasks().filter((t) => can(ctx, t, 'read'));
+  if (readable.some((t) => ok(indexOf(t.id)))) return true;
+  // An event changed in place (a card's media copied later) is not in the index yet: look again, at most every 10 s per task.
+  return readable.some((t) => (Date.now() - (mentions.get(t.id)?.at ?? 0) > 10_000 ? ok(indexOf(t.id, true)) : false));
 }
