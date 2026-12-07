@@ -303,6 +303,20 @@ export const I = {
       <path d="M3 3v5h5" />
     </Svg>
   ),
+  react: () => (
+    <Svg size={14}>
+      <path d="M21 11.5A9 9 0 1 1 12.5 3" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+      <path d="M9 9.5h.01M15 9.5h.01" />
+      <path d="M19 2v6M16 5h6" />
+    </Svg>
+  ),
+  speak: () => (
+    <Svg size={14}>
+      <path d="M11 5 6 9H3v6h3l5 4V5z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />
+    </Svg>
+  ),
   reply: () => (
     <Svg size={13}>
       <path d="M9 14 4 9l5-5" />

@@ -20,6 +20,7 @@ import { defaultProvider } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
 import { botsShown, currentPerson, getSettings, userName } from '../settings.ts';
@@ -160,6 +161,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'rewind-preview':
     case 'fork':
       return 'rewind';
+    case 'react': // an emoji on a message: whoever may write in the thread
     case 'cancel-queued':
     case 'send-now':
     case 'explain':
@@ -1126,6 +1128,16 @@ export function register(router: Router) {
           } catch (e) {
             return json(res, 409, { error: (e as Error).message });
           }
+        }
+        if (action === 'react') {
+          // The person's emoji on a message (web/reactions.ts): on adds it, off takes it back.
+          const rev = getEvents(task.id).find((e) => e.id === body.eventId);
+          const emoji = String(body.emoji ?? '');
+          if (!rev || rev.hidden) return json(res, 404, { error: 'No such message.' });
+          if (!isEmoji(emoji)) return json(res, 400, { error: 'Not an emoji.' });
+          const who = actorPerson(ctx) ?? undefined;
+          patchEvent(task.id, rev.id, { reactions: toggleReaction(rev.reactions, { emoji, by: 'person', who }, body.on !== false, Date.now()) });
+          return json(res, 200, { ok: true });
         }
         if (action === 'cancel-queued') {
           // Only who wrote the message (or the task's owner) takes it back.

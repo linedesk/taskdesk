@@ -26,7 +26,7 @@ import { linkChoice, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel, providerCan } from "./Models.tsx";
-import { Md, duration, kTok, tildify } from "./md.tsx";
+import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
@@ -40,6 +40,7 @@ import { StepStrip } from "./Steps.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
+import { QUICK_EMOJI, reactionChips } from "./reactions.ts";
 import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -1033,6 +1034,87 @@ function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
 
 const flashNote = (text: string) => window.dispatchEvent(new CustomEvent("taskdesk:flash", { detail: text }));
 
+/** The smiley of a message's hover bar: a small row of quick emoji; a click toggles my reaction (reactions.ts). */
+function ReactPicker({ onPick, small }: { onPick: (emoji: string) => void; small?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
+    document.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("mousedown", off);
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, [open]);
+  return (
+    <span className="react-pick-wrap" ref={ref}>
+      <button type="button" className={`msg-act${small ? " react-add" : ""}${open ? " on" : ""}`} data-tip="Add a reaction" aria-label="Add a reaction" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <I.react />
+      </button>
+      {open && (
+        <span className="react-pick" role="menu">
+          {QUICK_EMOJI.map((e) => (
+            <button key={e} type="button" role="menuitem" aria-label={`React with ${e}`} onClick={() => { setOpen(false); onPick(e); }}>
+              {e}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The reactions under a message: one chip per emoji with its count (a click toggles mine) and a smiley to add one. */
+function ReactionChips({ ev, can, onToggle }: { ev: ChatEvent; can: boolean; onToggle: (emoji: string, on: boolean) => void }) {
+  const chips = reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined);
+  if (!chips.length) return null;
+  return (
+    <div className="react-chips">
+      {chips.map((c) => {
+        const who = [c.mine ? "You" : "", c.agent ? "the agent" : "", c.count - (c.mine ? 1 : 0) - (c.agent ? 1 : 0) > 0 ? `${c.count - (c.mine ? 1 : 0) - (c.agent ? 1 : 0)} more` : ""].filter(Boolean).join(", ");
+        return (
+          <button key={c.emoji} type="button" className={`react-chip${c.mine ? " mine" : ""}`} disabled={!can} data-tip={`${who.charAt(0).toUpperCase()}${who.slice(1)} reacted with ${c.emoji}`} onClick={() => onToggle(c.emoji, !c.mine)}>
+            <span className="react-emoji">{c.emoji}</span>
+            <span className="react-n">{c.count}</span>
+          </button>
+        );
+      })}
+      {can && <ReactPicker small onPick={(e) => onToggle(e, !chips.some((c) => c.emoji === e && c.mine))} />}
+    </div>
+  );
+}
+
+/** Markdown as words to read: code blocks and links' addresses drop out, marks go. */
+const speakable = (md: string) =>
+  md.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_#>|~]/g, "").replace(/\s+/g, " ").trim();
+
+/** Reads a message aloud with the system voice; a second click stops it. */
+function SpeakBtn({ text }: { text: string }) {
+  const [on, setOn] = useState(false);
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  return (
+    <button
+      type="button"
+      className={`msg-act${on ? " on" : ""}`}
+      data-tip={on ? "Stop reading" : "Read aloud"}
+      aria-label={on ? "Stop reading" : "Read aloud"}
+      onClick={() => {
+        speechSynthesis.cancel();
+        if (on) return setOn(false);
+        const u = new SpeechSynthesisUtterance(speakable(text));
+        u.onend = u.onerror = () => setOn(false);
+        setOn(true);
+        speechSynthesis.speak(u);
+      }}
+    >
+      <I.speak />
+    </button>
+  );
+}
+
 /** Copies text; the icon turns into a check for a moment. */
 export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) {
   const [done, setDone] = useState(false);
@@ -1657,6 +1739,9 @@ export function Chat(props: {
   };
 
   const live = task.status !== "archived";
+  // Reactions (reactions.ts): whoever may write in the thread; the server checks it again.
+  const canReact = live && !task.incognito && (isMine(task) || !isMultiplayer() || !!task.bot);
+  const react = (eventId: string, emoji: string, on: boolean) => void api.react(task.id, eventId, emoji, on).catch((e: Error) => flashNote(e.message));
   const lastItem = items[items.length - 1];
   // Open questions and the summary always sit at the bottom of the chat, under anything the agent did after them.
   // A newer question does not replace an older one: every unanswered question stays answerable.
@@ -1795,7 +1880,9 @@ export function Chat(props: {
         >
           {ev.mode === "wait" && !ev.explain && <span className="msg-mode">question only</span>}
         </UserMsg>
-        <div className={`msg-actions${ev.queued || ev.local ? " show" : ""}`}>
+        <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
+        {(ev.queued || ev.local) && (
+        <div className="msg-actions show">
           {ev.local && <span className="msg-queued" data-tip="Shown now; it reaches the server in the background">Sending</span>}
           {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
             <span className="msg-queued" data-tip="The agent's current step is being stopped; it reads this at once">Sending now…</span>
@@ -1815,12 +1902,16 @@ export function Chat(props: {
               )}
             </>
           )}
-          <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
+        </div>
+        )}
+        <div className="msg-toolbar">
+          {canReact && !ev.local && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
           {canQuote(ev) && (
             <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip="Reply to this message (A quotes the agent's last)" aria-label="Reply to this message">
               <I.reply />
             </button>
           )}
+          <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
           {live && canRewind(task, ev) && (
             <button type="button" className="msg-act" onClick={() => setRewindAt(ev.id)} data-tip="Rewind to before this message (⇧R)" aria-label="Rewind">
               <I.rewind />
@@ -1844,6 +1935,7 @@ export function Chat(props: {
               <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
             </button>
           )}
+          <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
           <div className="msg-actions agent">
             <CopyBtn text={ev.text} />
             {canQuote(ev) && (
@@ -1851,6 +1943,9 @@ export function Chat(props: {
                 <I.reply />
               </button>
             )}
+            {canReact && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
+            <SpeakBtn text={ev.text} />
+            <span className="msg-time" data-tip={new Date(ev.at).toLocaleString()}>{ago(ev.at)}</span>
           </div>
         </div>
       );
