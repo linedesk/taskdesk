@@ -25,8 +25,8 @@ SHOT="$ROOT/ios-shots/shot.sh"
 
 # Device Hub's pose buttons sit five levels under its window (a full walk of the window takes a minute).
 pose() {
-  local n
-  for n in 1 2 3 4 5 6; do
+  local _
+  for _ in 1 2 3 4 5 6; do
     osascript - "$1" <<'AS' >/dev/null 2>&1 && { sleep 5; return 0; }
 on press(l, want)
   repeat with x in l
