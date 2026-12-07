@@ -7,15 +7,15 @@ import { pipeline } from 'node:stream';
 import type { Ctx } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, route } from './router.ts';
-import { DATA_DIR } from '../store.ts';
-import { personHome } from '../authz.ts';
-import { isMultiplayer, listPeople } from '../people.ts';
-import { voiceAudio } from '../voice.ts';
+import { DATA_DIR, getEvents, getTask, listTasks } from '../store.ts';
+import { can, personHome } from '../authz.ts';
+import { getPerson, isMultiplayer, listPeople } from '../people.ts';
+import { voiceAudio, voiceOf, voiceTask } from '../voice.ts';
 
 const UPLOAD_LIMIT = 50 * 1024 * 1024;
 
 /** Saves a dropped or pasted file under ~/.taskdesk/uploads/<day>/ so the agent can read it by path. */
-async function saveUpload(req: http.IncomingMessage, name: string): Promise<{ path: string; name: string; size: number }> {
+async function saveUpload(req: http.IncomingMessage, name: string, person: string | null): Promise<{ path: string; name: string; size: number }> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -24,7 +24,8 @@ async function saveUpload(req: http.IncomingMessage, name: string): Promise<{ pa
     chunks.push(chunk as Buffer);
   }
   const safe = path.basename(name).replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
-  const dir = path.join(DATA_DIR, 'uploads', new Date().toISOString().slice(0, 10));
+  // Several people: each one's uploads in a folder of their own, so /media knows whose a file is (sendMedia).
+  const dir = path.join(DATA_DIR, 'uploads', ...(uploadOwner(person) ? ['people', uploadOwner(person)!] : []), new Date().toISOString().slice(0, 10));
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${Date.now().toString(36)}-${safe}`);
   fs.writeFileSync(file, Buffer.concat(chunks));
@@ -36,7 +37,7 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[1] === 'upload' && method === 'POST') {
       try {
-        return json(res, 200, await saveUpload(req, url.searchParams.get('name') ?? 'file'));
+        return json(res, 200, await saveUpload(req, url.searchParams.get('name') ?? 'file', ctx.person));
       } catch (e) {
         return json(res, 413, { error: (e as Error).message });
       }
@@ -44,6 +45,9 @@ export function register(router: Router) {
     return false;
   });
 }
+
+/** The uploads folder name of a person (multiplayer), or null (single-user, or a name that is no safe folder name). */
+const uploadOwner = (person: string | null): string | null => (isMultiplayer() && person && /^[\w-]+$/.test(person) ? person : null);
 
 const MEDIA_MIME: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 /** Where an agent puts card media in its home: the folders the `media` field of its tools names (tools.ts). */
@@ -78,11 +82,11 @@ export function serveMedia(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     res.end();
     return;
   }
-  sendMedia(req, res, url);
+  sendMedia(req, res, url, ctx);
 }
 
 /** Sends one media file (with ranges for video). The caller has checked who asks. */
-export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) {
   let file: string;
   // `?voice=<id>`: a voice message's recording, to play it in the chat (voice.ts).
   const voice = url.searchParams.has('voice') ? voiceAudio(url.searchParams.get('voice') ?? '') : undefined;
@@ -96,7 +100,7 @@ export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, u
   }
   const type = voice ? 'audio/wav' : MEDIA_MIME[path.extname(file).toLowerCase()];
   const roots = mediaRoots().filter((r) => fs.existsSync(r)).map((r) => fs.realpathSync(r));
-  if (!type || (!voice && !roots.some((r) => file.startsWith(r + path.sep))) || !fs.statSync(file).isFile()) {
+  if (!type || (!voice && !roots.some((r) => file.startsWith(r + path.sep))) || !fs.statSync(file).isFile() || !mayView(ctx, voice ? { voice: url.searchParams.get('voice')! } : { file, asked: url.searchParams.get('path') ?? '' })) {
     res.writeHead(404);
     res.end();
     return;
@@ -118,4 +122,37 @@ export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, u
   }
   res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size });
   pipeline(fs.createReadStream(file), res, () => {});
+}
+
+/** The text of a task's events, kept while the task gets no new event (one search per request, not one JSON per event). */
+const eventText = new Map<string, { n: number; text: string }>();
+function textOf(taskId: string): string {
+  const evs = getEvents(taskId);
+  const c = eventText.get(taskId);
+  if (c && c.n === evs.length) return c.text;
+  const text = (c && c.n < evs.length ? c.text : '') + evs.slice(c && c.n < evs.length ? c.n : 0).map((e) => JSON.stringify(e)).join('\n');
+  eventText.set(taskId, { n: evs.length, text });
+  return text;
+}
+
+/** Several people (multiplayer): whether this person may see a media file or a voice recording. Their own (their
+ *  home's media folders, their own uploads folder, their own recordings), else only what a task they may read shows
+ *  (its events name the file, or the recording was sent to it). A teammate never gets another person's uploads,
+ *  walkthroughs or WhatsApp media by guessing a path. Single-user: everything in the media folders, as before. */
+export function mayView(ctx: Ctx, what: { file: string; asked: string } | { voice: string }): boolean {
+  const person = ctx.person;
+  if (person === null || !isMultiplayer()) return true;
+  if ('voice' in what) {
+    if (voiceOf(what.voice, person)) return true;
+    const t = voiceTask(what.voice);
+    const task = t ? getTask(t) : undefined;
+    return !!task && can(ctx, task, 'read');
+  }
+  const p = getPerson(person);
+  const own = [...(p ? homeMediaRoots(personHome(p)) : []), ...(uploadOwner(person) ? [path.join(DATA_DIR, 'uploads', 'people', uploadOwner(person)!)] : [])]
+    .filter((r) => fs.existsSync(r))
+    .map((r) => fs.realpathSync(r));
+  if (own.some((r) => what.file.startsWith(r + path.sep))) return true;
+  const names = [...new Set([what.file, what.asked].filter(Boolean))].map((f) => JSON.stringify(f).slice(1, -1));
+  return listTasks().some((t) => can(ctx, t, 'read') && names.some((n) => textOf(t.id).includes(n)));
 }

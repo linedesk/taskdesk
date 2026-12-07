@@ -691,6 +691,9 @@ export function register(router: Router) {
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           const by = byOf(ctx, task.id);
           if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
+          // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
+          // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
+          if (!by.foreign && isSlashCommand(text) && !can(ctx, task, 'model')) return json(res, 403, { error: `Only ${ownerName(task)} can run ${text.trimStart().split(/\s/)[0]} in this task.` });
           if (by.foreign) {
             // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
             // buttons and options stay) and does not count as the person's message.
@@ -1272,3 +1275,7 @@ export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | 
 
 /** The report of a manual "Take it to GitHub" from the report dialog. */
 export const githubReportOf = (input: BuildInput) => buildReport({ ...input, include: { ...input.include, screenshot: false }, screenshot: null });
+
+/** A message Claude Code reads as a command: "/name" first (letters, digits, - _ : .), then a space or the end.
+ *  A path ("/tmp/x is broken") is no command. */
+export const isSlashCommand = (text: string): boolean => /^\/[A-Za-z][\w:.-]*(\s|$)/.test(text.trimStart());

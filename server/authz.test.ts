@@ -454,6 +454,35 @@ describe('service: multiplayer', () => {
     assert.equal(msg.person, 'ann');
   });
 
+  test('a teammate cannot run a command like /compact in another person\'s task; a path is no command', async () => {
+    const r = await as('ann@example.com', 'POST', '/api/tasks/bobt/reply', { text: '/compact', mode: 'wait' });
+    assert.equal(r.status, 403, r.body);
+    assert.match(r.json().error, /Only Bob can run \/compact/);
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/reply', { text: '  /some-skill now', mode: 'wait' })).status, 403);
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/reply', { text: '/tmp/x.log is broken', mode: 'wait' })).status, 200);
+    const events = (await as('bob@example.com', 'GET', '/api/tasks/bobt/events')).json() as { kind: string; text?: string }[];
+    assert.ok(!events.some((e) => e.kind === 'user' && e.text === '/compact'), 'the refused command is not in the chat');
+  });
+
+  test('media: a person gets their own files and what a task they may read shows, never another person\'s by path', async () => {
+    const media = (login: string, p: string) => as(login, 'GET', `/media?path=${encodeURIComponent(p)}`);
+    // A walkthrough in Bob's home: his alone until a task names it.
+    const shots = path.join(svc.peopleHome, 'td-bob', 'ui-walkthroughs');
+    fs.mkdirSync(shots, { recursive: true });
+    const shot = path.join(shots, 'secret.png');
+    fs.writeFileSync(shot, 'png');
+    assert.equal((await media('bob@example.com', shot)).status, 200);
+    assert.equal((await media('ann@example.com', shot)).status, 404);
+    // An upload goes into the person's own folder: Ann gets hers, Bob does not.
+    const up = (await as('ann@example.com', 'POST', '/api/upload?name=photo.png', 'png')).json() as { path: string };
+    assert.ok(up.path.startsWith(path.join(svc.td, 'uploads', 'people', 'ann') + path.sep), up.path);
+    assert.equal((await media('ann@example.com', up.path)).status, 200);
+    assert.equal((await media('bob@example.com', up.path)).status, 404);
+    // Once a task both may read shows a file, both get it.
+    assert.equal((await as('bob@example.com', 'POST', '/api/tasks/bobt/reply', { text: `Look:\n- ${shot}`, mode: 'wait' })).status, 200);
+    assert.equal((await media('ann@example.com', shot)).status, 200);
+  });
+
   test('a new task belongs to the person who started it, in their home', async () => {
     const out = await as('bob@example.com', 'POST', '/api/tasks', { prompt: 'Do it', cwd: path.join(svc.peopleHome, 'td-ann/Source') });
     assert.equal(out.status, 400);
