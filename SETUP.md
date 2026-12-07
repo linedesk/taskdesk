@@ -286,7 +286,7 @@ Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off w
 open ~/Applications/Taskdesk.app
 ```
 
-The welcome tour starts on the first open: it asks for the person's name (agents use it), checks this computer and makes them press each main key once. **Person:** go through it (about 3 minutes). Taskdesk sits on the left half of the screen, Chrome on the right.
+The welcome tour starts on the first open: it asks for the person's name (agents use it), checks this computer and makes them press each main key once. **Person:** go through it (about 3 minutes). 
 
 Check: the tour's "Your Mac" screen shows all green. Then start one small task (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
 

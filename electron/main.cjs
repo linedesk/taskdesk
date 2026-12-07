@@ -1,6 +1,5 @@
-// Taskdesk desktop app (macOS, Windows, Linux): a window on the left half of the screen that shows the Taskdesk service.
-// Links open in Google Chrome; ⌥⌘L (Ctrl+Alt+L) puts Chrome on the right half (also at start, unless turned off in the
-// Window menu: then Taskdesk opens on the whole screen). On Windows and Linux there is no local service and no
+// Taskdesk desktop app (macOS, Windows, Linux): a window that shows the Taskdesk service.
+// Links open in Google Chrome; ⌥⌘L (Ctrl+Alt+L) puts Taskdesk left and Chrome on the right half. On Windows and Linux there is no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
 const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
@@ -64,7 +63,7 @@ const URL = server.resolve({ file: SERVER_FILE });
 // Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL) : null;
-// App preferences of this Mac (Window menu). Chrome on the right at start is on unless the person turns it off.
+// App preferences of this Mac.
 const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
 function readPrefs() {
   try {
@@ -94,9 +93,9 @@ function halves() {
   };
 }
 
-// Where the window opens: the left half next to Chrome, or the whole screen when Chrome on the right is turned off.
+// Where the window opens: the whole screen. (⌥⌘L arranges Taskdesk left and Chrome right when asked.)
 function startBounds() {
-  return readPrefs().chromeAtStart !== false ? halves().left : halves().full;
+  return halves().full;
 }
 
 function osa(script) {
@@ -429,17 +428,6 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   }
   await shell.openExternal(url); // after a denial macOS asks no more: the person flips the switch in the pane
   return true;
-});
-
-// Behavior setting "Chrome on the right at start" (was in the Window menu).
-ipcMain.handle('chrome-at-start:get', () => readPrefs().chromeAtStart !== false);
-ipcMain.handle('chrome-at-start:set', (e, on) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
-  setPref('chromeAtStart', !!on);
-  // Turned off: Taskdesk takes the whole screen now; turned on: back to Taskdesk left, Chrome right.
-  if (on) void tile();
-  else win?.setBounds(halves().full);
-  return !!on;
 });
 
 // Settings › General › Server › Change server…: the same as File › Change Server… (only from the Taskdesk window).
@@ -1281,7 +1269,6 @@ app.whenReady().then(() => {
     menu();
     openProtocol(linux.protocolUrl(process.argv));
   }
-  if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);
 });
 app.on('before-quit', () => (dict?.quit(), computer?.stop()));
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
