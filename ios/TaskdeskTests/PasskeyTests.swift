@@ -38,7 +38,8 @@ final class PasskeyTests: XCTestCase {
         // Byte for byte as server/webauthn.ts.
         XCTAssertEqual(PwWebAuthn.aaguid, Data(hex: c.aaguid.replacingOccurrences(of: "-", with: "")))
         let pub = try pk.signingKey().publicKey
-        XCTAssertEqual(pub.x963Representation, Data([4]) + XCTUnwrap(Data(base64url: c.x)) + XCTUnwrap(Data(base64url: c.y)))
+        let x = try XCTUnwrap(Data(base64url: c.x)), y = try XCTUnwrap(Data(base64url: c.y))
+        XCTAssertEqual(pub.x963Representation, Data([4]) + x + y)
         XCTAssertEqual(hex(PwWebAuthn.coseKey(pub)), c.cose)
         let reg = try PwWebAuthn.register(pk)
         XCTAssertEqual(hex(reg.authenticatorData), c.registration.authenticatorData)
@@ -48,7 +49,8 @@ final class PasskeyTests: XCTestCase {
         // The reference's signature verifies with this key; one made here does too, over the same bytes.
         let cdh = try XCTUnwrap(Data(hex: c.clientDataHash))
         let ref = try P256.Signing.ECDSASignature(derRepresentation: XCTUnwrap(Data(hex: XCTUnwrap(c.assertion.signature))))
-        XCTAssertTrue(pub.isValidSignature(ref, for: XCTUnwrap(Data(hex: c.assertion.authenticatorData)) + cdh))
+        let refAd = try XCTUnwrap(Data(hex: c.assertion.authenticatorData))
+        XCTAssertTrue(pub.isValidSignature(ref, for: refAd + cdh))
         let a = try PwWebAuthn.assert(pk, rpId: "Example.com", clientDataHash: cdh, allowed: [pk.credentialIdData])
         XCTAssertEqual(hex(a.authenticatorData), c.assertion.authenticatorData)
         XCTAssertTrue(pub.isValidSignature(try P256.Signing.ECDSASignature(derRepresentation: a.signature), for: a.authenticatorData + cdh))
