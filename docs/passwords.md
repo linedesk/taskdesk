@@ -66,6 +66,11 @@ detected from the file name and content. Settings › Passwords shows what a fil
 where each app exports its passwords. Importing the same file again updates items instead of adding copies (the
 source's item id, else title + websites + username).
 
+An export file on the person's paired computer imports without a file picker: `preview` and `import` take
+`{ macPath, mac? }` instead of the file's data (`passwordPreviewFromComputer` / `passwordImportFromComputer` in
+`web/api.ts`, so an agent's `api` tool has them). Taskdesk reads the file over the computer channel (`execOnMac`,
+at most 30 MB, Mac guard rules apply) and parses it on the server; its content never passes through the agent's chat.
+
 ## Copying in a connected vault
 
 A connected vault that fills at once (its token is on the server) can be copied into a Taskdesk vault (Settings ›
