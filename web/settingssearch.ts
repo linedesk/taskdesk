@@ -41,7 +41,9 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   network: "network vpn tailscale headscale devices join",
   whatsapp: "whatsapp chat messages number assistant",
   telegram: "telegram bot chat messages messenger assistant botfather",
+  slack: "slack app workspace direct message chat messenger assistant",
   browser: "browser chrome live view server browser",
+  memory: "memory remember notes forget facts what agents know",
 };
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
@@ -58,13 +60,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Connection", words: "server address connect disconnect sign out log out switch change", only: ["electron"] },
   { section: "general", label: "Server", group: "Connection", words: "server address connect disconnect sign out log out switch change url host", only: ["electron"] },
   { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] },
-  { section: "general", label: "Taskdesk left, Chrome right", group: "Windows", words: "arrange tile split screen side by side", only: ["electron"] },
   { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] },
   { section: "general", label: "Help" },
   { section: "general", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" },
   { section: "general", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" },
   // Behavior
-  { section: "behavior", label: "Chrome on the right at start", words: "startup launch window tile", only: ["electron"] },
   { section: "behavior", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] },
   { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" },
   { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" },
@@ -94,6 +94,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Other providers" },
   // Places
   { section: "places", label: "Places", words: "where agents run ssh machine host add a place default" },
+  // Memory
+  { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" },
+  { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" },
+  { section: "memory", label: "Notes", words: "search edit forget import claude code memory" },
+  { section: "memory", label: "To tidy", words: "duplicates clean up lint stale" },
+  { section: "memory", label: "New note", words: "add remember write note" },
+  { section: "memory", label: "Trash", words: "restore forgotten deleted undo" },
   // Usage
   { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] },
   { section: "usage", label: "Paid per use", words: "api cost paid money spend" },
@@ -147,6 +154,15 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "telegram", label: "Who may write to your agent", group: "Telegram", words: "allowlist allow telegram user id" },
   { section: "telegram", label: "Add an account by ID", group: "Who may write to your agent", words: "telegram user id allow" },
   { section: "telegram", label: "Privacy", group: "Telegram", words: "data privacy token log off" },
+  // Slack (Messenger.tsx)
+  { section: "slack", label: "Connect a Slack app", words: "slack app manifest tokens connect socket mode", find: "Connect a Slack app" },
+  { section: "slack", label: "Bot token", group: "Connect a Slack app", words: "xoxb bot user oauth token install" },
+  { section: "slack", label: "App-level token", group: "Connect a Slack app", words: "xapp app level token connections write socket" },
+  { section: "slack", label: "App", words: "slack app workspace connected disconnect" },
+  { section: "slack", label: "Link your account", words: "link code slack account direct message" },
+  { section: "slack", label: "Who may write to your agent", group: "Slack", words: "allowlist allow slack member id" },
+  { section: "slack", label: "Add an account by ID", group: "Who may write to your agent", words: "slack member id allow" },
+  { section: "slack", label: "Privacy", group: "Slack", words: "data privacy token log off" },
   // WhatsApp
   { section: "whatsapp", label: "Link a number", words: "link whatsapp qr code pairing code number", find: "Link a number" },
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" },

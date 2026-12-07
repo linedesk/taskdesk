@@ -342,6 +342,7 @@ export const api = {
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
   brief: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/brief`),
   folders: () => list<{ path: string; recent: boolean }>('/api/folders', 'folder list'),
+  subfolders: (dir: string) => call<{ dir: string; folders: string[] }>('GET', `/api/folders/sub?dir=${encodeURIComponent(dir)}`),
   folderInfo: (cwd: string) => call<GitInfo & { exists: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
   build: () => call<{ build: string }>('GET', '/api/build'),
   accounts: () => list<Account>('/api/accounts', 'account list'),
@@ -540,7 +541,18 @@ export const api = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode }) => call<Settings>('POST', '/api/settings', body),
+  /** Taskdesk memory (server/memory.ts, docs/memory.md): the person's one store every engine shares. */
+  memory: () => call<MemoryState>('GET', '/api/memory'),
+  memoryNote: (name: string) => call<MemoryNote>('GET', `/api/memory/notes/${encodeURIComponent(name)}`),
+  memorySearch: (q: string) => call<MemoryHit[]>('GET', `/api/memory/search?q=${encodeURIComponent(q)}`),
+  saveMemoryNote: (note: { name?: string; title?: string; type: MemoryType; description: string; body: string; why?: string; project?: string | null; new?: boolean }) => call<{ name: string; created: boolean }>('POST', '/api/memory/notes', note),
+  forgetMemoryNote: (name: string) => call<{ name: string }>('DELETE', `/api/memory/notes/${encodeURIComponent(name)}`),
+  restoreMemoryNote: (name: string) => call<{ name: string }>('POST', `/api/memory/notes/${encodeURIComponent(name)}/restore`),
+  importMemory: () => call<{ imported: string[]; updated: string[]; skipped: number; from: string[] }>('POST', '/api/memory/import'),
+  reindexMemory: () => call<{ index: string }>('POST', '/api/memory/reindex'),
+  /** The person's messages of the day across their tasks (the nightly curator reads them). */
+  memoryDay: (since?: number) => call<{ since: number; messages: number; tasks: { id: string; title: string; folder: string; chat?: boolean; messages: { at: number; text: string; before?: string }[] }[] }>('GET', `/api/memory/day${since ? `?since=${since}` : ''}`),
   connectors: () => call<ConnectorSettings>('GET', '/api/connectors'),
   saveConnectors: (body: { rules: McpRule[]; default: string[] | null }) => call<ConnectorSettings>('POST', '/api/connectors', body),
   /** A terminal on the machine the service runs on; claude: Claude Code in it (for /mcp sign-ins). */
@@ -607,7 +619,7 @@ export const api = {
 export type KitConnector = {
   name: string;
   type?: string;
-  kind: 'local' | 'key' | 'login';
+  kind: 'local' | 'key' | 'login' | 'open';
   state: 'registered' | 'not registered' | 'waiting';
   waitsFor: string[];
   describe?: string;
@@ -744,7 +756,14 @@ export type ConnectorSettings = { rules: McpRule[]; default: string[] | null; se
 
 /** When new turns go to the person's paired computer (server/placement.ts). */
 export type UseMac = 'off' | 'busy' | 'prefer';
-export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; useMac?: UseMac; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean };
+export type MemoryMode = 'taskdesk' | 'native' | 'off';
+export type MemoryType = 'user' | 'feedback' | 'project' | 'reference';
+export type MemoryNoteMeta = { name: string; file: string; description: string; type: string | null; updated: string | null; source: string | null; project: string | null; mtimeMs: number; bytes: number };
+export type MemoryNote = MemoryNoteMeta & { body: string; text: string };
+export type MemoryHit = { name: string; description: string; type: string | null; updated: string | null; score: number; excerpt: string };
+export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
+export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
+export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 /** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */
@@ -798,5 +817,5 @@ export type WhatsAppStatus = { available: boolean; state: 'off' | 'linking' | 'c
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
 export type ChatSummary = { taskId: string | null; via: ChannelId | null; channels: { id: ChannelId; label: string; linked: boolean; live: boolean }[] };
 /** A messenger's state: `bot` is the account Taskdesk writes as (the bot's username, the mailbox); `code`/`link` only right after a link request. */
-export type ChannelStatus = { available: boolean; state: 'off' | 'connecting' | 'connected' | 'error'; bot: string | null; allow: string[]; /** How each allowed account calls itself, when known. */ names?: Record<string, string>; linked: boolean; error?: string; code?: string; link?: string; until?: number };
+export type ChannelStatus = { available: boolean; state: 'off' | 'connecting' | 'connected' | 'error'; bot: string | null; /** Slack: the workspace. */ team?: string | null; /** Slack: the link that creates the app from Taskdesk's manifest. */ manifest?: string; allow: string[]; /** How each allowed account calls itself, when known. */ names?: Record<string, string>; linked: boolean; error?: string; code?: string; link?: string; until?: number };
 export type WhatsAppSummary = { available: boolean; linked: boolean; state: WhatsAppStatus['state']; number: string | null; allowed: number };

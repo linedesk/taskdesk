@@ -9,7 +9,6 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 
-// The Mac app (Electron) puts Chrome next to Taskdesk (⌥⌘L); a plain browser tab does not.
 const inElectron = navigator.userAgent.includes('Electron');
 
 type Screen = 'hello' | 'model' | 'access' | 'how' | 'practice' | 'ready';
@@ -124,7 +123,7 @@ export function Onboarding({
       <div className="drag-strip" />
       <div className="tour-top">
         <span className="tour-brand">
-          <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="58 30" transform="rotate(-90 24 24)" /><circle cx="14.1" cy="14.1" r="4.5" fill="var(--live)" /></svg> Taskdesk
+          <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg> Taskdesk
         </span>
         <span className="tour-dots" aria-label={`Step ${SCREENS.indexOf(screen) + 1} of ${SCREENS.length}`}>
           {SCREENS.map((s) => (
@@ -263,11 +262,6 @@ export function Onboarding({
                 </li>
               ) : (
                 <>
-                  {inElectron && setup?.chrome !== false && (
-                    <li>
-                      <b>Chrome sits on the right.</b> Agents open and test your pages there. <kbd>⌥⌘L</kbd> puts both windows side by side again.
-                    </li>
-                  )}
                   <li>
                     <b>Bottom left</b> shows the Claude login{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
                   </li>

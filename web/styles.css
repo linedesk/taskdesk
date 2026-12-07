@@ -63,21 +63,15 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .hint { color: var(--ink-muted); font-size: var(--fs-xs); }
 :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 
-/* Tooltip: dark pill with the action and its key, after ~550 ms. */
+/* Tooltip: dark pill with the action and its key, after ~550 ms. One fixed pill for the whole page (web/tooltip.ts):
+   it is placed from the element's box, opens above when there is no room below and stays inside the window. */
 [data-tip] { position: relative; }
-/* A hovered element with a tip sits above its siblings, so its tip is never covered by a later button. */
-[data-tip]:hover { z-index: 80; }
-/* …but never above an open dialog: a row still hovered when ⇧T opened one would show through the scrim. */
-body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip]) { z-index: auto; }
-body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none; }
-[data-tip]:hover::after {
-  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 80; white-space: nowrap;
-  padding: 4px 8px; border-radius: var(--radius-xs); background: #1c1917; color: #fafaf8; font-size: var(--fs-xs); font-weight: 400; line-height: 16px;
-  pointer-events: none; opacity: 0; animation: tip 120ms ease-out 550ms forwards;
+.tip-pill {
+  position: fixed; z-index: 1000; max-width: min(320px, calc(100vw - 16px)); width: max-content;
+  padding: 4px 8px; border-radius: var(--radius-xs); background: #1c1917; color: #fafaf8; font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 400; line-height: 16px;
+  white-space: normal; overflow-wrap: anywhere; pointer-events: none; opacity: 0; transition: opacity 120ms ease-out;
 }
-.side [data-tip]:hover::after { right: auto; left: 0; }
-/* The sidebar's footer sits at the window's bottom edge: its tips open upward, inside the sidebar. */
-@keyframes tip { to { opacity: 1; } }
+.tip-pill.on { opacity: 1; }
 
 /* Controls */
 .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 12px; border-radius: var(--radius-sm); border: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-weight: 500; white-space: nowrap; }
@@ -555,6 +549,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .pick-path { flex: 1; min-width: 0; color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pick-check { margin-left: auto; display: inline-grid; color: var(--ink); }
 .pick-empty { padding: 14px; color: var(--ink-muted); font-size: var(--fs-sm); }
+.pick.up { top: auto; bottom: calc(100% + 6px); }
 
 .links-dialog { width: min(560px, calc(100vw - 32px)); gap: 10px; }
 .links-dialog .pick-list { padding: 0; max-height: 50vh; }
@@ -562,7 +557,6 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .links-dialog .pick-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
 .links-dialog .composer-hint { padding: 2px 0 0; }
 .kbd-space { width: 18px; flex: none; }
-.links[data-tip]:hover::after { left: 0; right: auto; }
 
 /* Account switch (usage limit). */
 .mark.limit { border: 2px solid var(--danger); width: 10px; height: 10px; margin: 1px; }
@@ -831,6 +825,11 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc-key { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 4px 40px; font-size: var(--fs-xs); color: var(--ink-muted); }
 .cc-key-row { display: flex; gap: 6px; align-items: center; }
 .cc-key-row input { flex: 1; min-width: 0; }
+.cc-note { display: flex; gap: 8px; align-items: center; padding: 6px 0 4px 40px; font-size: var(--fs-xs); }
+.cc-note > span { flex: 1; min-width: 0; }
+.cc-note.ok { color: var(--add); }
+.cc-note.bad { color: var(--danger); }
+.logins-needs .mgroup-head { color: var(--danger); }
 
 /* Half a laptop screen: the sidebar steps aside, chat and preview share the width.
    After the wide rules above: same selectors, so the later rule wins. */
@@ -1381,7 +1380,6 @@ div.out-row { cursor: default; }
 .md :not(pre) > code[data-tip] { cursor: copy; transition: background 120ms, color 120ms; }
 .md :not(pre) > code[data-tip]:hover { background: var(--line); }
 .md :not(pre) > code.done { color: var(--add); }
-.md :not(pre) > code[data-tip]:hover::after { font-family: var(--font-sans); left: 0; right: auto; }
 .code-copy:hover { color: var(--ink); }
 .code-copy.done { color: var(--add); opacity: 1; }
 
@@ -1913,6 +1911,32 @@ label.set-row { cursor: pointer; }
 .set-value .seg button.on { box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.08); }
 .set-input { width: 220px; height: var(--control-h-sm); padding: 0 8px; border: 0; border-radius: var(--radius-xs); background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
 .set-input:focus { outline: none; box-shadow: 0 0 0 2px var(--action); }
+/* Settings › Memory (web/Memory.tsx) */
+.mem-mode { margin: 6px 10px 8px; }
+.mem-search .set-input { width: 100%; }
+.mem-empty { font-size: var(--fs-sm); }
+.mem-gone { font-size: var(--fs-sm); color: var(--ink-muted); }
+.mem-note + .mem-note { border-top: 1px solid var(--line); }
+.mem-head { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.mem-head:hover { background: var(--surface-hover, var(--sidebar-hover)); }
+.mem-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mem-name { font-size: var(--fs-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-desc { font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-note.open .mem-desc { white-space: normal; }
+.mem-date { font-size: var(--fs-2xs); white-space: nowrap; }
+.mem-type { flex: none; width: 74px; justify-content: center; text-transform: capitalize; }
+.mem-type.t-feedback { background: var(--action-soft, var(--surface-strong)); color: var(--action); }
+.mem-type.t-user { background: var(--ok-soft, var(--surface-strong)); color: var(--ok, var(--ink-muted)); }
+.mem-body { padding: 4px 12px 12px 96px; }
+.mem-body pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); }
+.mem-meta { display: flex; gap: 12px; margin-top: 8px; font-size: var(--fs-2xs); }
+.mem-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.mem-edit { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; }
+.mem-edit .set-input { width: 100%; }
+.mem-edit .mem-types { margin: 0; align-self: flex-start; }
+.mem-area { height: auto; padding: 6px 8px; line-height: 1.5; resize: vertical; font-family: inherit; }
+.mem-err { font-size: var(--fs-xs); color: var(--danger); }
+.mem-trash-name { font-family: var(--mono, ui-monospace, monospace); font-size: var(--fs-xs); }
 /* The switch: a native checkbox drawn as a pill. */
 input.switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 32px; height: 19px; margin: 0; border-radius: 999px; background: var(--line-soft); transition: background 0.15s; cursor: pointer; }
 input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 0.15s; }
@@ -2231,6 +2255,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .wa-steps { margin: 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.6; color: var(--ink); max-width: 340px; }
 .wa-code { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: 0.12em; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--surface-strong); }
 .wa-privacy { padding-bottom: 12px; color: var(--ink-muted); }
+.ch-steps { max-width: none; }
 .ch-id { color: var(--ink-muted); font-size: var(--fs-sm); }
 
 /* The setup checklist next to the setup task (SetupRail in SetupChecklist.tsx), in the details panel's column. */
@@ -2241,7 +2266,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .sr-more .sc-actions { margin: 2px 0 2px; }
 .setup-rail h3 { display: flex; align-items: center; gap: 6px; }
 .sr-info { display: inline-flex; color: var(--ink-faint); cursor: help; font-weight: 400; }
-.sr-info[data-tip]:hover::after { right: auto; left: 0; white-space: normal; width: 210px; }
 .sr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .sr-item { border-radius: 8px; }
 .sr-item:hover, .sr-item.open { background: var(--surface-strong); }
@@ -2996,3 +3020,28 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-new:hover { opacity: 0.88; }
 .is-new svg { width: 15px; height: 15px; }
 .is-card-group { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs, 12px); color: var(--ink-faint); }
+
+/* To-dos and Workflows beside a task (web/side.ts, web/Side.tsx): the whole page right of the chat; the divider
+   sets the two shares (--chat-col, --side-col; the side 30-70 %). */
+.app.with-split { grid-template-columns: 268px minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
+.side-split { position: relative; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sl-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.sl-head button { -webkit-app-region: no-drag; }
+.sl-head .sp { flex: 1; }
+.sl-title { font-weight: 600; }
+.sl-n { font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.side-split-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.side-split-body > .page { flex: 1; min-height: 0; }
+.issues-pg.beside .is-top { padding-top: 12px; }
+/* Half a laptop screen: the sidebar steps aside, like next to a preview. Very narrow: the side takes the chat's place
+   until it is hidden (⇧J). */
+@media (max-width: 1180px) {
+  .app.with-split { grid-template-columns: 0 minmax(320px, var(--chat-col, 1fr)) minmax(360px, var(--side-col, 1fr)); }
+  .app.with-split > .side { visibility: hidden; overflow: hidden; }
+  .app.with-split .chat-head { padding-left: max(16px, var(--mac-buttons)); }
+}
+@media (max-width: 760px) {
+  .app.with-split { grid-template-columns: 0 0 minmax(0, 1fr); }
+  .app.with-split > main { visibility: hidden; overflow: hidden; }
+  .app.with-split .sl-head { padding-left: max(12px, var(--mac-buttons)); }
+}

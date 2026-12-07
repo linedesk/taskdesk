@@ -3,7 +3,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -57,7 +57,7 @@ import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
-import { Logins } from "./Logins.tsx";
+import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
@@ -74,10 +74,12 @@ import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
-import { connectPrompt } from "./connectorCatalog.ts";
+import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { IssuesPage } from "./Issues.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
+import { SidePane } from "./Side.tsx";
+import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
@@ -86,6 +88,7 @@ import { builderPrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { MemoryPage } from "./Memory.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
 
@@ -119,15 +122,10 @@ import { DOCK_KEY } from "./Dock.tsx";
 const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
-type ChromeAtStartApp = { chromeAtStart?: () => Promise<boolean>; setChromeAtStart?: (on: boolean) => Promise<boolean> };
-const chromeAtStartApp = () => (window as Window & { taskdeskApp?: ChromeAtStartApp }).taskdeskApp;
 // Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
 type ServerApp = { changeServer?: () => Promise<boolean> };
 const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
 const changeServer = () => void changeServerApp()?.();
-const tileWindows = () => {
-  window.open("taskdesk://tile");
-};
 // Private sessions (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
 const openPrivate = () => {
   window.open("taskdesk://private");
@@ -462,8 +460,10 @@ export function App() {
     return () => clearInterval(t);
   }, [privateSide, loadChat]);
   const tg = chat?.channels.find((c) => c.id === "telegram");
+  const sl = chat?.channels.find((c) => c.id === "slack");
   // The assistant's settings: the messenger it is linked on (WhatsApp first, as before).
-  const assistantSection = (): "whatsapp" | "telegram" => (waOn && (wa?.linked || !tg?.linked) ? "whatsapp" : tg ? "telegram" : "whatsapp");
+  const assistantSection = (): "whatsapp" | "telegram" | "slack" =>
+    waOn && (wa?.linked || (!tg?.linked && !sl?.linked)) ? "whatsapp" : tg?.linked || (tg && !sl?.linked) ? "telegram" : sl ? "slack" : "whatsapp";
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -481,15 +481,6 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
-  const [chromeAtStart, setChromeAtStart] = useState(true);
-  useEffect(() => {
-    void chromeAtStartApp()?.chromeAtStart?.().then(setChromeAtStart).catch(() => {});
-  }, []);
-  const toggleChromeAtStart = useCallback(() => {
-    const next = !chromeAtStart;
-    setChromeAtStart(next);
-    void chromeAtStartApp()?.setChromeAtStart?.(next).catch(() => setChromeAtStart(!next));
-  }, [chromeAtStart]);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -527,6 +518,19 @@ export function App() {
     const name = q.get("connectorLogin");
     if (!name) return;
     const ok = q.get("ok") === "1";
+    // The small sign-in window of a Connect came home: tell the page that opened it, then close (it stays only when
+    // the browser does not let it close: then it shows the same notice).
+    if (popupFor(store.get(SIGNIN_POPUP), name)) {
+      store.set(SIGNIN_POPUP, "");
+      try {
+        const ch = new BroadcastChannel(SIGNIN_CHANNEL);
+        ch.postMessage({ name, ok, error: q.get("error") ?? "" });
+        ch.close();
+        window.close();
+      } catch {
+        // no BroadcastChannel: the notice below
+      }
+    }
     setConnectorNotice({ ok, text: ok ? `${name}: signed in. Your sessions use it from their next turn.` : `${name}: ${q.get("error") || "the sign-in did not finish."}` });
     // Started from Logins (⇧L): back there; else ⇧M.
     if (store.get("loginsReturn") === name) {
@@ -617,6 +621,34 @@ export function App() {
     return pick ? pick === "1" : window.matchMedia("(min-width: 1440px)").matches;
   });
   const panelFirst = useRef(true);
+  // To-dos beside the task (web/side.ts): ⇧J, kept on this device across tasks and reloads.
+  const [side, setSide] = useState(() => readSide(store.get("side")));
+  useEffect(() => store.set("side", side ? "todos" : ""), [side]);
+  // The details panel and the side share the right: ⌘\\ (and the header's button) while the side shows hides the side
+  // and shows the panel; else it toggles the panel.
+  const sideRef = useRef(side);
+  sideRef.current = side;
+  const togglePanel = useCallback(() => {
+    if (sideRef.current) {
+      setSide(false);
+      setPanel(true);
+    } else setPanel((p) => !p);
+  }, []);
+  const [sideShare, setSideShare] = useState(() => clampShare(Number(store.get("sideWidth"))));
+  useEffect(() => store.set("sideWidth", String(sideShare)), [sideShare]);
+  // The To-dos count on the side's head (the same open to-dos the page counts, plus the done cards' ones).
+  const [sideTodoCount, setSideTodoCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!side) return;
+    const load = () =>
+      api.issues().then(
+        (d) => setSideTodoCount(openTodoCount(d.issues, d.me)),
+        () => {},
+      );
+    load();
+    window.addEventListener(TODOS_EVENT, load);
+    return () => window.removeEventListener(TODOS_EVENT, load);
+  }, [side]);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
@@ -1658,6 +1690,16 @@ export function App() {
     if (!hire && !botEdit) return;
     api.issues().then((d) => setGroupNames(d.groups.map((g) => g.name)), () => {});
   }, [hire, botEdit]);
+  /** ⇧J: the to-dos beside the task (again: hide). From a list page it goes back to the task with the to-dos beside it. */
+  const showSide = useCallback(() => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (LIST_PAGES.has(routeRef.current.page)) {
+      leaveListPage();
+      setSide(true);
+      return;
+    }
+    setSide((cur) => !cur);
+  }, [leaveListPage]);
   const showTodos = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setCreating(false);
@@ -2268,6 +2310,14 @@ export function App() {
         run: () => window.dispatchEvent(new Event(NEW_TODO)),
       },
       {
+        id: "side-todos",
+        label: side ? "Hide the to-dos beside the task" : "Show the to-dos beside the task",
+        group: "View",
+        keys: "⇧J",
+        run: () => showSide(),
+        when: !phone,
+      },
+      {
         id: "search",
         label: "Search tasks",
         group: "Tasks",
@@ -2489,17 +2539,6 @@ export function App() {
           !denied(task, "rename") &&
           document.querySelector<HTMLButtonElement>(".title-btn")?.click(),
       },
-      ...(inElectron
-        ? [
-            {
-              id: "tile",
-              label: "Taskdesk left, Chrome right",
-              group: "View",
-              keys: "⌥ ⌘ L",
-              run: tileWindows,
-            },
-          ]
-        : []),
       // The Mac app showing a server: private sessions run only on this Mac, never on or through the server.
       ...(inMacApp && server
         ? [
@@ -2541,7 +2580,7 @@ export function App() {
         label: panel ? "Hide details" : "Show details",
         group: "View",
         keys: "⌘ \\",
-        run: () => setPanel((p) => !p),
+        run: togglePanel,
       },
       ...TABS.map((t, i) => ({
         id: `tab-${t.id}`,
@@ -2588,6 +2627,14 @@ export function App() {
             },
           ]
         : []),
+      {
+        id: "memory",
+        label: "Memory: what agents remember about you…",
+        group: "Taskdesk",
+        keys: "⇧ J",
+        hint: undefined,
+        run: () => setSettings("memory"),
+      },
       {
         id: "usage",
         label: "Usage: where the Claude limits go…",
@@ -2908,6 +2955,15 @@ export function App() {
         run: () => setSettings("telegram"),
       },
       {
+        id: "slack",
+        label: sl?.linked ? "Slack…" : "Add Slack…",
+        group: "Taskdesk",
+        keys: undefined,
+        hint: sl?.linked ? "Your agent's Slack app" : "Talk to your agent from Slack",
+        when: !!sl,
+        run: () => setSettings("slack"),
+      },
+      {
         id: "find",
         label: "Find in this task",
         group: "This task",
@@ -3008,6 +3064,8 @@ export function App() {
     return c.filter((x) => x.when !== false);
   }, [
     togglePreview,
+    side,
+    showSide,
     browserDock,
     setBrowserDock,
     dockable,
@@ -3051,6 +3109,7 @@ export function App() {
     waOn, wa, tg,
     notifyOn,
     stopTask,
+    phone,
   ]);
   const runCmd = useCallback(
     (id: string) => {
@@ -3177,7 +3236,7 @@ export function App() {
       }
       if (modKey(e) && e.key === "\\") {
         e.preventDefault();
-        setPanel((p) => !p);
+        togglePanel();
         return;
       }
       if (modKey(e) && e.key.toLowerCase() === "k") {
@@ -3305,8 +3364,10 @@ export function App() {
       else if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && task) act(() => window.dispatchEvent(new CustomEvent(PICK_TOGGLE, { detail: Number(e.code.slice(5)) - 1 })));
       else if (e.shiftKey && e.key === "Enter" && task) act(() => window.dispatchEvent(new Event(PICK_SEND)));
       else if (e.key === "T") act(() => window.dispatchEvent(new Event(NEW_TODO)));
+      else if (e.key === "J" && !phone) act(() => showSide());
       else if (e.key === "A") act(() => setAccounts(true));
       else if (e.key === "Y") act(() => setSettings("usage"));
+      else if (e.key === "J") act(() => setSettings("memory"));
       else if (e.key === "M") act(() => setConnectors(true));
       else if (e.key === "L" && mp) act(() => setLoginsOpen(true));
       else if (e.key === "D" && server) act(() => setMacOpen(true));
@@ -3360,6 +3421,8 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [
     togglePreview,
+    showSide,
+    phone,
     toggleAwake,
     updateReady,
     srvCaps,
@@ -3432,20 +3495,23 @@ export function App() {
           }}
         />
   );
+  // A task that connects one service for the person (a key, an own OAuth app, an account, a failed sign-in, or every
+  // Connect on a computer on its own); it opens at once.
+  const connectByAgent = (e: CatalogEntry, failed?: string) => {
+    return api
+      .create({ prompt: connectPrompt(e, { shared: mp, failed }), cwd: "~", model: "" })
+      .then((t) => {
+        setSettings(null);
+        setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
+        setTab("working");
+        setSelected(t.id);
+      })
+      .catch((err) => flash((err as Error).message));
+  };
   const folderConnectors = (
         <Connectors
           server={server && !mp}
-          onConnect={mp ? undefined : (e) =>
-            api
-              .create({ prompt: connectPrompt(e), cwd: "~", model: "" })
-              .then((t) => {
-                setSettings(null);
-                setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
-                setTab("working");
-                setSelected(t.id);
-              })
-              .catch((err) => flash((err as Error).message))
-          }
+          onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
             setConnectors(false);
             setTerm({ id, label, autoClose: true });
@@ -3463,9 +3529,10 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
     { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
-    { id: "accounts", label: mp ? "Models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
+    { id: "accounts", label: mp ? "AI models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
+    { id: "memory", label: "Memory", group: "Taskdesk", keys: "⇧J" },
     ...(mp
       ? [
           { id: "logins" as const, label: "Connectors", group: "Access", keys: "⇧M", state: brokenLogins ? `${brokenLogins} need you` : undefined, warn: brokenLogins > 0 },
@@ -3477,6 +3544,7 @@ export function App() {
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
     ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
     ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Devices", state: tg.linked ? "Linked" : undefined }] : []),
+    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Devices", state: sl.linked ? "Linked" : undefined }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -3521,11 +3589,6 @@ export function App() {
             )}
             {inElectron && (
               <SetGroup title="Windows">
-                <SetRow label="Taskdesk left, Chrome right">
-                  <button type="button" className="btn sm" onClick={tileWindows} data-tip="Arrange · ⌥⌘L">
-                    Arrange <kbd>⌥⌘L</kbd>
-                  </button>
-                </SetRow>
                 {server && (
                   <SetRow label="Private sessions, only on this computer">
                     <button type="button" className="btn sm" onClick={openPrivate} data-tip="Open · ⌥⌘P">
@@ -3554,7 +3617,6 @@ export function App() {
           <>
             <SetTitle title="Behavior" />
             <SetGroup>
-              {inElectron && chromeAtStartApp()?.setChromeAtStart && <SetSwitch label="Chrome on the right at start" tip="On: Taskdesk opens on the left and Chrome on the right at start; off: Taskdesk takes the whole screen" on={chromeAtStart} onChange={toggleChromeAtStart} />}
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
@@ -3631,6 +3693,8 @@ export function App() {
             </SetGroup>
           </>
         );
+      case "memory":
+        return <MemoryPage flash={(t) => flash(t)} />;
       case "usage":
         return (
           <UsagePage
@@ -3676,6 +3740,7 @@ export function App() {
         return (
           <Logins
             notice={connectorNotice}
+            onAgent={(e, failed) => connectByAgent(e, failed)}
             onFolders={() => {
               setConnectorNotice(null);
               setSettings("folders");
@@ -3690,7 +3755,7 @@ export function App() {
       case "folders":
         return folderConnectors;
       case "passwords":
-        return <PasswordsPage flash={flash} onBrowser={() => (closeSettings(), setBrowserOpen({}))} />;
+        return <PasswordsPage flash={flash} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
       case "network":
@@ -3711,6 +3776,8 @@ export function App() {
         return <WhatsAppPage onChanged={loadWa} flash={flash} />;
       case "telegram":
         return <MessengerPage id="telegram" onChanged={loadChat} flash={flash} />;
+      case "slack":
+        return <MessengerPage id="slack" onChanged={loadChat} flash={flash} />;
       case "browser":
         return server ? (
           <>
@@ -3765,12 +3832,15 @@ export function App() {
       setPhoneChat(true);
     },
   };
+  // To-dos beside the task (web/side.ts, web/Side.tsx): the whole To-dos page right of the chat.
+  const cardTodoTasks = todoProps.tasks.filter((t) => t.openTodos?.length);
+  const sideCount = sideTodoCount === null ? null : sideTodoCount + cardTodoTasks.reduce((n, t) => n + (t.openTodos?.length ?? 0), 0);
   const pageView = hire ? (
     <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} />
+    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
@@ -3778,6 +3848,8 @@ export function App() {
   ) : flowsPage ? (
     <WorkflowsPage {...taskPageProps} tasks={flowTasks} onBack={() => closePage("workflows")} />
   ) : null;
+  const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen;
+  const sideSplit = sideHere;
   const searchCtx = { server, mp, electron: inElectron };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
@@ -3803,7 +3875,8 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView ? "with-panel" : ""}`}
+      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
       <aside className="side">
         <div className="side-top">
@@ -3905,7 +3978,7 @@ export function App() {
             mode={phone && phoneTab === "todos" ? "list" : "side"}
             onPage={showTodos}
             sel={todosPage && !creating}
-            listen={!todosPage || (phone && phoneTab === "todos")}
+            listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
           />
         </div>
         {!phone && botsShown && (
@@ -4265,10 +4338,9 @@ export function App() {
             }
             }
             onShell={openShell}
-            onTogglePanel={() => setPanel((p) => !p)}
+            onTogglePanel={togglePanel}
             closedPreview={closedPreview && !browserDocked ? closedPreview : undefined}
             onReopenPreview={togglePreview}
-            onTile={inElectron ? tileWindows : undefined}
             onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
             next={
               nextInput
@@ -4391,7 +4463,7 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && (
+      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && (
         <Panel
           task={task}
           events={events[task.id]}
@@ -4404,6 +4476,11 @@ export function App() {
         />
       )}
 
+      {sideSplit && (
+        <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
+          <IssuesPage side tasks={tasks} cardTasks={cardTodoTasks} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => setSide(false)} />
+        </SidePane>
+      )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
       {report && (
         <BugReport

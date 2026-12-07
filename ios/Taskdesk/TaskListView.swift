@@ -17,11 +17,11 @@ enum Section4: String, CaseIterable, Identifiable {
 
 /// The tabs (a standard TabView, so the system places its bar: at the bottom of an iPhone, in the side strip of
 /// the iPhone Duo). New task is not a place: it is the compose button in the Tasks page's bar, as in Mail and Notes.
-enum MainTab: Hashable { case tasks, todos, browser, settings }
+enum MainTab: Hashable { case tasks, todos, issues, browser, settings }
 
 struct TaskListView: View {
     @EnvironmentObject var store: Store
-    /// The open tab: Tasks, To-dos, Browser or Settings.
+    /// The open tab: Tasks, To-dos, Issues, Browser or Settings.
     @State private var tab: MainTab = .tasks
     @ObservedObject private var push = Push.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -48,10 +48,9 @@ struct TaskListView: View {
     /// Two columns side by side (regular width: the open iPhone Duo, an iPad). The split view decides it itself;
     /// this follows the same size class for what changes with it (the browser next to the chat).
     private var split: Bool { sizeClass == .regular }
-    /// Bumped shortly after the iPhone Duo folds or unfolds: the task pages are built again for the new pose.
-    /// Without it the chat's bar buttons (back, menu) stayed empty glass circles under the reply box instead of
-    /// moving to the Duo's side strip.
-    @State private var poseGen = 0
+    /// The column the split view shows while it is collapsed to one page (the closed iPhone Duo, an iPhone, a narrow
+    /// iPad window): the list, or the open task's chat pushed over it.
+    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
 
     struct Beside: Equatable {
         var url: String?
@@ -68,16 +67,26 @@ struct TaskListView: View {
     private var list: [TaskItem] { section == .input && !workingChip ? store.needsInput + store.working : store.list(section) }
     private var taskOpen: Bool { selected != nil }
 
+    /// The To-dos tab: the board (Issues.swift) while the server has it, else the plain list.
+    private var todosTab: MainTab { store.issueList != nil ? .issues : .todos }
+
     var body: some View {
         TabView(selection: $tab) {
             tasksPage
                 .tabItem { Label("Tasks", systemImage: "tray") }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
-            NavigationStack { todosList }
-                .tabItem { Label("To-dos", systemImage: "checklist") }
-                .badge(store.todoEntries.count)
-                .tag(MainTab.todos)
+            // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
+            if store.issueList != nil {
+                NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
+                    .tabItem { Label("To-dos", systemImage: "checklist") }
+                    .tag(MainTab.issues)
+            } else {
+                NavigationStack { todosList }
+                    .tabItem { Label("To-dos", systemImage: "checklist") }
+                    .badge(store.todoEntries.count)
+                    .tag(MainTab.todos)
+            }
             if store.hasBrowser {
                 // The live view starts only while its tab is open (it holds a connection to the server browser).
                 Group {
@@ -92,21 +101,21 @@ struct TaskListView: View {
                 .tag(MainTab.settings)
         }
         .onChange(of: tab) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
+        // The tracker went away (an older server after a switch): back to Tasks instead of an empty tab.
+        .onChange(of: store.issueList == nil) { _, gone in if gone && tab == .issues { tab = .todos } else if !gone && tab == .todos { tab = .issues } }
         .background { keyboardShortcuts }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
-        .onChange(of: split) { _, on in
-            if !on { beside = nil }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
-                poseGen += 1
-            }
-        }
+        .onChange(of: split) { _, on in if !on { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
+        // On one page an open task is the chat pushed over the list, no open task the list.
         .onChange(of: selected) { old, new in
             if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
+            compactColumn = new == nil ? .sidebar : .detail
         }
+        // Back from the chat on one page (the back button, the swipe): no open task.
+        .onChange(of: compactColumn) { _, c in if c == .sidebar && !split { selected = nil } }
         .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
@@ -121,7 +130,7 @@ struct TaskListView: View {
             guard on else { return }
             push.openTodos = false
             showNew = false; showSettings = false
-            tab = .todos
+            tab = todosTab
         }
         // A tapped Mac guard request: Your Mac, where Face ID decides.
         .onChange(of: push.openMac, initial: true) { _, on in
@@ -171,7 +180,7 @@ struct TaskListView: View {
     private var keyboardShortcuts: some View {
         Group {
             Button("Tasks") { tab = .tasks }.keyboardShortcut("1")
-            Button("To-dos") { tab = .todos }.keyboardShortcut("2")
+            Button("To-dos") { tab = todosTab }.keyboardShortcut("2")
             if store.hasBrowser { Button("Browser") { tab = .browser }.keyboardShortcut("3") }
             Button("Settings") { tab = .settings }.keyboardShortcut(store.hasBrowser ? "4" : "3")
             Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
@@ -186,31 +195,22 @@ struct TaskListView: View {
         if beside?.fromTask == false { beside = nil }
     }
 
-    /// Tasks: a standard split view. Two columns on a wide screen (the system keeps them clear of the Duo's fold
-    /// while it is partly folded), one page on an iPhone and the closed Duo, where the chat is pushed over the list.
+    /// Tasks: one standard split view for every width. Two columns on a wide screen (the open Duo, an iPad; partly
+    /// folded, the system keeps them clear of the fold); on a narrow one (an iPhone, the closed Duo, a narrow iPad
+    /// window) the system collapses it to one page with the chat pushed over the list.
+    /// Never two different navigation views swapped by width: every swap threw away the bars that own the chat's
+    /// buttons, and on the Duo those buttons were left behind as empty glass circles (docs/cards.md).
     private var tasksPage: some View {
-        Group {
-            if split {
-                NavigationSplitView(columnVisibility: $columns) {
-                    leftPage
-                        // The list is hidden and shown by our own button in the chat's top bar.
-                        .toolbar(removing: .sidebarToggle)
-                        // Room for two-line titles; partly folded, the system moves the columns clear of the fold.
-                        .navigationSplitViewColumnWidth(min: 320, ideal: 400)
-                } detail: {
-                    rightPage
-                }
-                .navigationSplitViewStyle(.balanced)
-            } else {
-                // One page: a plain stack; the chat is pushed over the list.
-                // The stack writes an empty path when it goes (the Duo opened): only a pop on one page closes the chat.
-                NavigationStack(path: Binding(get: { selected.map { [$0] } ?? [] }, set: { p in if !split { selected = p.last } })) {
-                    leftPage
-                        .navigationDestination(for: String.self) { id in detail(id) }
-                }
-            }
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+            leftPage
+                // The list is hidden and shown by our own button in the chat's top bar.
+                .toolbar(removing: .sidebarToggle)
+                // Room for two-line titles; partly folded, the system moves the columns clear of the fold.
+                .navigationSplitViewColumnWidth(min: 320, ideal: 400)
+        } detail: {
+            rightPage
         }
-        .id(poseGen)
+        .navigationSplitViewStyle(.balanced)
         .animation(.snappy, value: beside)
         // After a decision that left a task (archive, reminder, a sent answer), with Undo where it can be taken back.
         // In the list at the bottom; over an open task at the top, so the reply box stays free.
@@ -258,10 +258,22 @@ struct TaskListView: View {
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else {
-            NavigationStack {
+            // The detail column has its own bar; no stack of ours inside it.
+            Group {
                 if let id = selected {
                     detail(id)
+                        // One page: our own back button instead of the system's. On the iPhone Duo (iOS 27.1) the
+                        // system's back button, made when the split view first collapses after an unfolded launch,
+                        // stays an empty glass circle at the bottom instead of going to the side strip; bar buttons
+                        // of our own always go there (scripts/duo-poses.sh checks it).
+                        .navigationBarBackButtonHidden(!split)
                         .toolbar {
+                            if !split {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button { selected = nil } label: { Label("Tasks", systemImage: "chevron.backward") }
+                                        .keyboardShortcut("[", modifiers: .command)
+                                }
+                            }
                             if split {
                                 ToolbarItem(placement: .topBarLeading) {
                                     Button {
@@ -381,7 +393,7 @@ struct TaskListView: View {
                 ForEach(g.bots) { b in
                     Group {
                         // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
-                        if b.isAssistant { BotRow(b: b) } else if split { BotRow(b: b).tag(b.id) } else { NavigationLink(value: b.id) { BotRow(b: b) } }
+                        if b.isAssistant { BotRow(b: b) } else { NavigationLink(value: b.id) { BotRow(b: b) } }
                     }
                     .listRowBackground(rowCard(b.id))
                     .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
@@ -582,14 +594,39 @@ struct TaskListView: View {
 
     #if DEBUG
     /// Simulator walkthroughs: `-demoSection working`, `-demoOpen <taskId>`, `-demoNew 1`, `-demoSettings 1`, `-demoMine 1`,
+    /// `-demoInApp 1 -demoTab issues` (the Issues tab on the in-app demo, `-demoIssue <key>` opens one),
     /// `-demoBrowser <url>` (the server browser's live view on that page), `-demoInAppLink <url>` (a link in the in-app
     /// browser, InAppBrowser.swift) (debug builds only).
     private func demo() {
         let d = UserDefaults.standard
-        if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = .todos } else { section = chipOf(v) } }
+        if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
+        // `-demoCloseWatch 1`: the open task closes when the file `demoCloseNow` turns up in the app's tmp folder, as back,
+        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes).
+        if d.bool(forKey: "demoCloseWatch"), !Self.demoWatching {
+            Self.demoWatching = true
+            Task {
+                while true {
+                    try? await Task.sleep(for: .seconds(1))
+                    let f = FileManager.default.temporaryDirectory.appendingPathComponent("demoCloseNow")
+                    if FileManager.default.fileExists(atPath: f.path) {
+                        try? FileManager.default.removeItem(at: f)
+                        selected = nil; beside = nil
+                    }
+                }
+            }
+        }
         if d.bool(forKey: "demoNew") { showNew = true }
         if d.bool(forKey: "demoSettings") { tab = .settings }
+        // `-demoInApp 1`: the in-app demo (Demo.swift) instead of the shots' server; `-demoTab issues`: the Issues tab
+        // once the list is there (it shows only while the server has the tracker).
+        if d.bool(forKey: "demoInApp"), store.pairing?.isDemo != true { store.startDemo() }
+        if d.string(forKey: "demoTab") == "issues" {
+            Task {
+                for _ in 0..<40 where store.issueList == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                tab = .issues
+            }
+        }
         if let u = d.string(forKey: "demoBrowser") { browserURL = u.isEmpty ? nil : u; showBrowser = true }
         if d.object(forKey: "demoMine") != nil { store.who = d.bool(forKey: "demoMine") ? .mine : .all }
         if let s = d.string(forKey: "demoInAppLink"), let u = URL(string: s), !Self.demoLinkShown {
@@ -631,6 +668,7 @@ struct TaskListView: View {
     #if DEBUG
     private static var demoRan = false
     private static var demoLinkShown = false
+    private static var demoWatching = false
     #endif
 
     private func row(_ t: TaskItem) -> some View {
@@ -638,7 +676,8 @@ struct TaskListView: View {
         let own = store.canOwn(t)
         // The list's selection opens it: in the detail column, or pushed over the list on one page.
         return Group {
-            if split { TaskRow(task: t, owner: store.teammate(t)).tag(t.id) } else { NavigationLink(value: t.id) { TaskRow(task: t, owner: store.teammate(t)) } }
+            // A link with the task's id as its value: the split view's list selection (a chevron only on one page).
+            NavigationLink(value: t.id) { TaskRow(task: t, owner: store.teammate(t)) }
         }
             .listRowBackground(rowCard(t.id))
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
@@ -1032,5 +1071,18 @@ private struct RowMenu<Items: View>: ViewModifier {
     @ViewBuilder let items: () -> Items
     func body(content: Content) -> some View {
         if on { content.contextMenu { items() } } else { content }
+    }
+}
+
+/// The chat on one page has its own back button (TaskListView.rightPage), and a hidden system back button turns off
+/// iOS's swipe from the left edge. This keeps that swipe wherever there is a page to go back to.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer == interactivePopGestureRecognizer ? viewControllers.count > 1 : true
     }
 }

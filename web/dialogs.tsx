@@ -12,7 +12,6 @@ import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { VENDORS, byVendor, providerLimit, providerWins, vendorOf } from './vendors.ts';
 
-// "Taskdesk left, Chrome right" (⌥⌘L) exists only in the desktop app (Mac, Windows, Linux).
 const inElectron = navigator.userAgent.includes('Electron');
 
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
@@ -39,7 +38,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['C   or   ⌘N', 'New task'],
     ['/', 'Search'],
     ['G T', 'To-dos: board and list'],
-    ['⇧T', 'New to-do'],
+    ['⇧T', 'New to-do'], ['⇧J', 'To-dos beside the task (again: hide)'],
     ['⌘K', 'All commands'],
     ['G I   or   ⌘1', 'Needs you'],
     ['G W   or   ⌘2', 'Working'],
@@ -70,6 +69,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Q', 'Ask a question: the agent only answers, the task stays'],
     ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
     ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
+    ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
     ['#Cards', ''],
     ['1 – 9', 'Pick an option, next step or command'],
@@ -116,6 +116,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
         ] as [string, string][])),
     ['⇧P', `Places: ${here()} or another machine`],
     ['⇧Y', 'Usage: where the Claude limits go'],
+    ['⇧J', 'Memory: what agents remember about you'],
     ['⇧D', 'Your computer'],
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],
@@ -128,7 +129,6 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧S', 'Setup session'],
     ['⇧U', 'Update Taskdesk'],
     ['⇧W', 'Keep awake'],
-    ['⌥⌘L', 'Taskdesk left, Chrome right'],
     ['⌥⌘P', 'Private sessions'],
     ['#Settings pages', ''],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],

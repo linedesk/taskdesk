@@ -21,11 +21,13 @@ export type SettingsId =
   | "mac"
   | "places"
   | "usage"
+  | "memory"
   | "notifications"
   | "phone"
   | "network"
   | "whatsapp"
   | "telegram"
+  | "slack"
   | "browser"
   | "reports"
   | "general";
