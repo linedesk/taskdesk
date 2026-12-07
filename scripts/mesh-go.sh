@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by scripts/mesh-ios.sh and scripts/mesh-android.sh: the exact Go of mesh/go.mod, downloaded from go.dev and
 # checked against the SHA-256 below, and gomobile + gobind at the tool versions of mesh/go.mod (checked by its go.sum).
 # After it: $GO, $GO_VERSION, and gomobile, gobind and go on PATH. Needs $ROOT.
