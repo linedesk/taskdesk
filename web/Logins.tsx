@@ -70,6 +70,16 @@ function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
 /** The channel a sign-in window reports back on when it comes home (/?connectorLogin=…, App.tsx), then it closes. */
 export const SIGNIN_CHANNEL = 'taskdesk-connector-login';
 export const SIGNIN_POPUP = 'connectorPopup';
+/** Is this page the sign-in window of `name`? Its mark (name and time) counts 15 minutes; a window closed by hand
+ *  leaves one, and a later full-page sign-in must not take it for the window. */
+export function popupFor(mark: string | null, name: string, now = Date.now()): boolean {
+  try {
+    const m = JSON.parse(mark ?? '') as { name?: string; at?: number };
+    return m.name === name && typeof m.at === 'number' && now - m.at < 15 * 60_000;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A small window for a sign-in, opened right at the click (browsers block one opened after a wait); the address
@@ -80,6 +90,9 @@ function openSignInWindow(): Window | null {
   if ((window as Window & { taskdeskApp?: unknown }).taskdeskApp) return null;
   const w = window.open('', 'td-connector-signin', 'popup,width=520,height=720');
   if (!w) return null;
+  // No way back to this tab: the provider's page (from the connector's own metadata) must not be able to send it
+  // elsewhere. The window reports back on SIGNIN_CHANNEL, not through the opener.
+  w.opener = null;
   try {
     w.document.title = 'Signing in…';
     w.document.body.style.font = '14px system-ui, sans-serif';
@@ -248,7 +261,7 @@ export function Logins({
     const r = await api.loginAgain(name);
     try {
       if (popup && !popup.closed) {
-        localStorage.setItem(SIGNIN_POPUP, name);
+        localStorage.setItem(SIGNIN_POPUP, JSON.stringify({ name, at: Date.now() }));
         localStorage.removeItem('loginsReturn');
         popup.location.href = r.url;
         const text = 'Sign in in the window that opened; it closes by itself when you are done.';

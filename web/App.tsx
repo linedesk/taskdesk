@@ -55,7 +55,7 @@ import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myI
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
-import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP } from "./Logins.tsx";
+import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
@@ -523,7 +523,7 @@ export function App() {
     const ok = q.get("ok") === "1";
     // The small sign-in window of a Connect came home: tell the page that opened it, then close (it stays only when
     // the browser does not let it close: then it shows the same notice).
-    if (store.get(SIGNIN_POPUP) === name) {
+    if (popupFor(store.get(SIGNIN_POPUP), name)) {
       store.set(SIGNIN_POPUP, "");
       try {
         const ch = new BroadcastChannel(SIGNIN_CHANNEL);
@@ -3416,9 +3416,8 @@ export function App() {
   // A task that connects one service for the person (a key, an own OAuth app, an account, a failed sign-in, or every
   // Connect on a computer on its own); it opens at once.
   const connectByAgent = (e: CatalogEntry, failed?: string) => {
-    const redirect = mp && me?.person && server ? `${location.origin}/oauth/cb/${encodeURIComponent(me.person)}/${encodeURIComponent(e.id)}` : undefined;
     return api
-      .create({ prompt: connectPrompt(e, { redirect, failed }), cwd: "~", model: "" })
+      .create({ prompt: connectPrompt(e, { shared: mp, failed }), cwd: "~", model: "" })
       .then((t) => {
         setSettings(null);
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));

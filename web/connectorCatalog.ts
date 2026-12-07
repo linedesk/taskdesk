@@ -115,10 +115,19 @@ export const newName = (before: string[], after: string[]) => after.find((n) => 
  * The prompt of the task that connects one service for the person: a key, an OAuth app of their own or an account
  * (`byAgent`), a failed in-place sign-in, or every Connect on a computer on its own. The agent does every step it
  * can itself (the server browser, the person's saved logins), so the person does as little as possible.
- * `redirect`: where this server's sign-ins come back to (an own OAuth app needs it), when known.
+ * `shared`: a shared server (Taskdesk's own sign-in and its redirect), else a computer on its own (the kit's).
  */
-export function connectPrompt(e: CatalogEntry, { redirect, failed }: { redirect?: string; failed?: string } = {}): string {
+export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { shared?: boolean; failed?: string } = {}): string {
   const name = e.id;
+  // On a shared server Taskdesk's own sign-in (its link comes back to the server); on a computer on its own the kit's,
+  // which comes back to localhost.
+  const signIn = (n: string) =>
+    shared
+      ? `\`api\` POST /api/logins/login with {"name": "${n}"} gives the link; open it in the server browser and finish it with \`login_fill\`.`
+      : `\`taskdesk gateway login ${n} --start\` gives the link (JSON, \`url\`); open it in Chrome and sign in; the browser then ends on a http://localhost:53682/callback… page that does not load: pass that whole address to \`taskdesk gateway login --finish '<address>'\`.`;
+  const redirectStep = shared
+    ? `the address from \`api\` GET /api/logins/redirect?name=${name}`
+    : "`http://localhost:53682/callback`";
   const steps =
     e.how === "none"
       ? [`\`taskdesk add ${e.add} --name ${name}\`. Nothing to sign in to.`]
@@ -126,25 +135,25 @@ export function connectPrompt(e: CatalogEntry, { redirect, failed }: { redirect?
         ? [
             `\`taskdesk add ${e.add} --name ${name}\`. It names the key it waits for.`,
             `Get that key yourself: open the service's API key page in the server browser, sign in with \`login_fill\` (a "Sign in with Google" button, then \`login_fill\` on Google's page), create a key named "Taskdesk" with the least rights the connector needs.`,
-            "Put it straight into the key store, never into the chat, a file or a log: pipe it into `taskdesk secret set <NAME> --stdin` without printing it. Then `taskdesk apply`.",
+            "Put it straight into the key store, never into a message to me, a file or a log: pipe it into `taskdesk secret set <NAME> --stdin` without printing it. Then `taskdesk apply`.",
             "Only when the service blocks you (no saved login, 2FA on my phone, a paid plan): ask me on a card for exactly that one step, or for the key through a command card with `taskdesk secret set <NAME>` and `secret: true`.",
           ]
         : e.how === "app"
           ? [
-              `${e.title} does not let apps register themselves, so the sign-in needs an OAuth app of my own. Create it yourself in ${e.title}'s developer console in the server browser (sign in with \`login_fill\`): name "Taskdesk", redirect URL ${redirect ? `\`${redirect}\`` : "`https://<this Taskdesk's address>/oauth/cb/<my person id>/" + name + "`"}, the scopes the connector needs.`,
+              `${e.title} does not let apps register themselves, so the sign-in needs an OAuth app of my own. Create it yourself in ${e.title}'s developer console in the server browser (sign in with \`login_fill\`): name "Taskdesk", redirect URL ${redirectStep}, the scopes the connector needs.`,
               "Store its client secret (if it has one) like a key: pipe it into `taskdesk secret set " + name.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_OAUTH_CLIENT_SECRET --stdin` without printing it.",
               `\`taskdesk add ${e.add} --name ${name} --client-id <its client id> --client-secret-key ${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_OAUTH_CLIENT_SECRET\` (leave out the secret part when the app has none).`,
-              `Then the sign-in: \`api\` POST /api/logins/login with {"name": "${name}"} gives the link; open it in the server browser and finish it with \`login_fill\`. Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+              `Then the sign-in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
               "When the service has no developer console for me, or another official way works without an own app (a personal access token), use that instead.",
             ]
           : e.how === "account"
             ? [
                 `Ask me on a card which ${e.title} account to connect (offer the addresses you know from my saved logins), unless only one fits.`,
-                `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: \`api\` POST /api/logins/login with {"name": "<the connector's name>"} gives the link; do it in the server browser with \`login_fill\`. Only a step only I can do goes on a card.`,
+                `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`,
               ]
             : [
                 `\`taskdesk add ${e.add} --name ${name}\`.`,
-                `Sign it in: \`api\` POST /api/logins/login with {"name": "${name}"} gives the link; do it in the server browser with \`login_fill\`. Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+                `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
               ];
   return `Connect ${e.title} as a connector for all my agents, and do every step yourself.
 ${failed ? `\nConnecting it right on the Connectors page failed: ${failed}\n` : ""}
@@ -152,5 +161,5 @@ ${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}
 ${steps.length + 1}. Check it: \`taskdesk doctor\`, then one real call of a read-only tool of the new connector. Fix what fails.
 ${steps.length + 2}. Tell me in one line that it works (Settings › Connectors shows it as connected).
 
-Never ask for a password and never show a key in the chat. Ask me only for what only I can do.`;
+Never ask for a password and never write a key into a message to me. Ask me only for what only I can do.`;
 }

@@ -223,6 +223,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   // An OAuth app of your own (the service does not let apps register): its id here, its secret by key name.
   if (clientId) {
     if (c.type === 'stdio' || secretsOf(c).length) throw new Error('--client-id: only for a connector with a browser login')
+    if (clientSecretKey && (!/^[A-Z][A-Z0-9_]*$/.test(clientSecretKey) || ['HOME', 'PATH', 'TASKDESK_KIT_HOME'].includes(clientSecretKey))) throw new Error('--client-secret-key: a key name like ZOOM_OAUTH_CLIENT_SECRET')
     c.oauthClient = { id: clientId, ...(clientSecretKey ? { secret: `\${${clientSecretKey}}` } : {}) }
   }
   for (const k of ['env', 'headers']) if (c[k] && !Object.keys(c[k]).length) delete c[k]

@@ -54,9 +54,12 @@ async function answersOpen(url) {
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } }),
       signal: AbortSignal.timeout(8000),
+      // A redirect (to a sign-in page) is not an answer.
+      redirect: 'manual',
     })
+    const type = res.headers.get('content-type') ?? ''
     await res.body?.cancel()
-    return res.ok
+    return res.status === 200 && /application\/json|text\/event-stream/.test(type)
   } catch {
     return false
   }

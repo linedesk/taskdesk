@@ -249,7 +249,8 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   let { clientId, clientSecret } = have?.redirectUri === redirect ? have : {}
   // An OAuth app of the person's own (`taskdesk add … --client-id`), for services that do not let apps register
   // themselves: its id is in the connector, its secret (when it has one) in the key store under the name given.
-  if (c.oauthClient?.id && clientId !== c.oauthClient.id) {
+  // Read every time, so a secret rotated in the key store counts at the next sign-in.
+  if (c.oauthClient?.id) {
     clientId = c.oauthClient.id
     clientSecret = c.oauthClient.secret ? fill(c.oauthClient.secret, n => getSecret(n) ?? '') || undefined : undefined
     if (c.oauthClient.secret && !clientSecret) throw new Error(`${name}: the OAuth app's secret is not stored: taskdesk secret set ${c.oauthClient.secret.replace(/^\$\{|\}$/g, '')}`)

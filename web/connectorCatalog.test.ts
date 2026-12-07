@@ -41,9 +41,14 @@ test("keys, own OAuth apps and accounts go to a task; sign-ins stay on the page"
   assert.equal(byAgent(e("google")), true);
   assert.equal(byAgent(e("cloudflare")), false);
   assert.equal(byAgent(e("context7")), false);
-  const p = connectPrompt(e("asana"), { redirect: "https://td.example.com/oauth/cb/alice/asana", failed: "x" });
+  const p = connectPrompt(e("asana"), { shared: true, failed: "x" });
   assert.match(p, /--client-id/);
-  assert.match(p, /https:\/\/td\.example\.com\/oauth\/cb\/alice\/asana/);
+  assert.match(p, /GET \/api\/logins\/redirect\?name=asana/);
+  assert.match(p, /POST \/api\/logins\/login/);
+  const own = connectPrompt(e("asana"));
+  assert.match(own, /localhost:53682\/callback/);
+  assert.match(own, /taskdesk gateway login asana --start/);
+  assert.doesNotMatch(own, /\/api\/logins/);
   assert.match(p, /ASANA_OAUTH_CLIENT_SECRET --stdin/);
   assert.match(p, /failed: x/);
   assert.match(connectPrompt(e("slack")), /--stdin/);
