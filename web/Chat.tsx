@@ -344,13 +344,32 @@ function withRefChips(body: string, refs: Map<number, string>) {
     .join("");
 }
 
-/** A quoted earlier message (quote.ts): whose and its first lines, with a bar on the left, like WhatsApp's reply. */
-export function QuoteBlock({ quote, onClick, onRemove }: { quote: Quote; onClick?: () => void; onRemove?: () => void }) {
+/** A quoted earlier message (quote.ts): whose and its first lines, with a bar on the left, like WhatsApp's reply.
+ *  `source` is the quoted message's whole text: its attached images show as a thumbnail on the right, and each
+ *  "[image #n]" of the excerpt reads "Image n" with an image icon instead of the raw label. */
+export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote; source?: string; onClick?: () => void; onRemove?: () => void }) {
   const who = quote.who === "the agent's message" ? "Agent" : quote.who === "my message" ? "You" : quote.who.replace(/'s message$/, "");
+  const { files, refs } = splitAttachments(source ?? "");
+  const images = files.filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f));
+  const parts = refParts(quote.excerpt);
+  // The thumbnail: the first image the excerpt names, else the message's first image.
+  const named = parts.flatMap((p) => (typeof p === "string" ? [] : [refs.get(p.n)])).find((f): f is string => !!f && images.includes(f));
+  const thumb = named ?? images[0];
   const inner = (
     <>
       <span className="quote-who">{who}</span>
-      <span className="quote-text">{quote.excerpt}</span>
+      <span className="quote-text">
+        {parts.map((p, i) =>
+          typeof p === "string" ? (
+            p
+          ) : (
+            <span key={i} className="quote-img">
+              <I.image size={13} />
+              Image {p.n}
+            </span>
+          ),
+        )}
+      </span>
     </>
   );
   return (
@@ -361,6 +380,12 @@ export function QuoteBlock({ quote, onClick, onRemove }: { quote: Quote; onClick
         </button>
       ) : (
         <div className="quote-main">{inner}</div>
+      )}
+      {thumb && (
+        <span className="quote-thumb">
+          <img src={mediaSrc(thumb)} alt="" />
+          {images.length > 1 && <span className="quote-more">+{images.length - 1}</span>}
+        </span>
       )}
       {onRemove && (
         <button type="button" className="icon-btn sm quote-x" onClick={onRemove} data-tip="Remove the quote · esc" aria-label="Remove the quote">
@@ -388,7 +413,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 }
 
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
-function UserMsg({ text, author, label, voice, children, onQuote }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void }) {
+function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   const { body: withPicks, files, refs } = splitAttachments(text);
   // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
   const { body: whole, picks } = splitPicks(withPicks);
@@ -418,7 +443,7 @@ function UserMsg({ text, author, label, voice, children, onQuote }: { text: stri
         <div className="msg-author">{label}</div>
       )}
       {voice && <VoiceHead voice={voice} />}
-      {quote && <QuoteBlock quote={quote} onClick={onQuote ? () => onQuote(quote) : undefined} />}
+      {quote && <QuoteBlock quote={quote} source={quoteSource?.(quote)} onClick={onQuote ? () => onQuote(quote) : undefined} />}
       {body && (
         <div className="msg-body" onClick={openRef}>
           <Md text={withRefChips(body, refs)} />
@@ -1845,6 +1870,7 @@ export function Chat(props: {
         <div key={ev.id} className="msg-row user" data-ev={ev.id}>
         <UserMsg
           onQuote={jumpToQuote}
+          quoteSource={(q) => sourceOf(quotable, q)?.text}
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
           author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
@@ -2250,6 +2276,7 @@ export function Chat(props: {
             {quote && (
               <QuoteBlock
                 quote={quote}
+                source={quotable.find((e) => e.id === quote.id)?.text}
                 onClick={() => scrollToEvent(quote.id) || flashNote("That message is no longer in this chat")}
                 onRemove={() => {
                   setQuote(null);
@@ -2422,7 +2449,7 @@ function StatusBadge({ task }: { task: Task }) {
           : task.pending === "done"
             ? ["Done", "muted"]
             : task.pending === "error" || task.pending === "limit"
-              ? [task.pending === "error" ? "Error" : "Usage limit", "bad"]
+              ? [task.pending === "error" ? "Error" : task.limitLogin ? "Login expired" : "Usage limit", "bad"]
               : task.pending === "stopped"
                 ? ["Stopped", "muted"]
                 : ["Your turn", "strong"];
