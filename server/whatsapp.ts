@@ -12,8 +12,8 @@
 // message reaches WhatsApp too).
 //
 // Data per person: <data>/whatsapp/<person>/config.json (allowlist, the chat task) and auth/ (the linked-device keys,
-// 0700). Only the person changes the allowlist, never an agent (it is the door to everything their agents can do);
-// the person or their own agent makes invites. Routes: routes/whatsapp.ts.
+// 0700). Only the person changes the allowlist and makes invites, never an agent (both are doors to everything their
+// agents can do). Routes: routes/whatsapp.ts.
 //
 // The chat itself (the chat task, cards as numbered choices, commands, the outgoing messages) is shared with the other
 // messengers: channels.ts. This file only links the number, receives and sends.
@@ -163,8 +163,10 @@ export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
 }
 
 /** A one-time code (24 h) that lets another person of this server join the owner's WhatsApp number: they send it from
- *  their own WhatsApp, and from then on their messages go to their own agent. The line's owner or their agent. */
+ *  their own WhatsApp, and from then on their messages go to their own agent. Only the line's owner, never an agent:
+ *  a code lets a number into another person's agent, so it is a door like the allowlist. */
 export function invite(ctx: Ctx, guest: unknown, valid = 24 * 3600_000): { code: string; until: number } {
+  if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person invites someone to their WhatsApp number.');
   if (typeof guest !== 'string' || !/^[a-z0-9_-]+$/i.test(guest) || guest === ctx.person) throw new Error('Name the person to invite.');
   const code = `TD-${randomBytes(4).toString('hex').toUpperCase()}`;
   const until = Date.now() + valid;
@@ -466,7 +468,8 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
     const code = /\bTD-[0-9A-F]{8}\b/i.exec(plain)![0].toUpperCase();
     const { [code]: _used, ...rest } = lineCfg.invites ?? {};
     writeConfig(line, { invites: rest, guests: { ...lineCfg.guests, [from!]: who.person! } });
-    writeConfig(who.person, { line, replyTo: jid, allow: [from!] });
+    // Added to the guest's own list, never in place of it.
+    writeConfig(who.person, { line, replyTo: jid, allow: [...new Set([...(readConfig(who.person).allow ?? []), from!])] });
     console.log(`[whatsapp] ${keyOf(line)}: ${who.person} joined with a code`);
     return say(who.person, `Welcome${getPerson(who.person ?? '')?.name ? `, ${getPerson(who.person ?? '')!.name}` : ''}! This chat is your own Taskdesk agent now: it works with your access, as in your Taskdesk app. Write or send a voice note to start. /help shows the commands.`, [], { via: whatsappChannel });
   }

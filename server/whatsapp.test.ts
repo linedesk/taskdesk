@@ -80,7 +80,8 @@ test('a typed number answers the open card or picks next steps; other text is a 
 test('shared line: a guest joins with a one-time code and then writes to their own agent', () => {
   const bob = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
   const agent = { person: 'bob', actor: { kind: 'agent', taskId: 'abcd1234', person: 'bob' } } as const;
-  assert.match(wa.invite(agent, 'carol').code, /^TD-/);
+  assert.throws(() => wa.invite(agent, 'carol'), /Only the person/);
+  assert.throws(() => wa.invite({ ...bob, via: 'abcd1234' }, 'carol'), /Only the person/);
   const { code } = wa.invite(bob, 'alice');
   const cfg = wa.readConfig('bob');
   assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550123', 'hi'), { person: 'bob' });

@@ -50,7 +50,11 @@ export function register(router: Router) {
         }
         if (parts[2] === 'send') return json(res, 200, await sendText(person, body.text, body.media));
         if (parts[2] === 'react') return json(res, 200, await react(person, body.emoji, body.to));
-        if (parts[2] === 'invite') return json(res, 200, invite(ctx, body.person));
+        if (parts[2] === 'invite') {
+          // A code lets a number into another person's agent: only the person's own click, never an agent.
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can invite someone to your WhatsApp number: Settings › WhatsApp › Share this number.' });
+          return json(res, 200, invite(ctx, body.person));
+        }
         if (parts[2] === 'new') {
           newChat(person);
           return json(res, 200, await status(person));
