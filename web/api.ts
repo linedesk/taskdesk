@@ -308,11 +308,8 @@ export const api = {
   /** Whether this Taskdesk has speech to text (voice messages need it). */
   speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
-  // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list.
-  tasks: () => call<Task[]>('GET', '/api/tasks').then((t) => {
-    if (!Array.isArray(t)) throw new Error('The service sent no task list');
-    return t;
-  }),
+  // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list (lists.ts).
+  tasks: () => list<Task>('/api/tasks', 'task list'),
   usagePlan: (account: string, plan: string | null) => call<{ ok: true }>('POST', '/api/usage/plan', { account, plan }),
   usage: (range: number | string) => call<UsageSummary>('GET', typeof range === 'number' ? `/api/usage?days=${range}` : `/api/usage?month=${range}`),
   /** How this server updates itself (server mode; server/serverupdate.ts). */
