@@ -42,6 +42,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
@@ -3839,6 +3840,32 @@ export function App() {
   const todoCount = tasks.reduce((n, t) => n + (!mp || isMine(t) ? (t.openTodos?.length ?? 0) : 0), 0);
   // Claude in Chrome never set up (no profile has the extension): nothing to warn about, the line stays away.
   const chromeOdd = extensionAnywhere && (!account?.chrome || !account.chrome.extension || (!!account.code && !!account.chrome.email && account.chrome.email !== account.code.email));
+  // A slash command of the reply box (Chat.tsx, slash.ts) that is a Taskdesk button: its ⌘K command, the details
+  // panel, or a new conversation (/clear).
+  const slashCtx = useRef({ commands, task, flash });
+  slashCtx.current = { commands, task, flash };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { slash } = (e as CustomEvent<SlashRunDetail>).detail;
+      const { commands: cmds, task: t, flash: say } = slashCtx.current;
+      const run = slash.run;
+      if (run.kind === "details") return setPanel(true);
+      if (run.kind === "clear") {
+        if (!t) return;
+        return void api
+          .clear(t.id)
+          .then((r) => say(r.already ? "This task has no conversation yet." : "Conversation cleared: the next message starts a new session."))
+          .catch((err: Error) => say(err.message));
+      }
+      if (run.kind !== "command") return;
+      const c = cmds.find((x) => x.id === run.id && x.when !== false);
+      if (c) c.run();
+      else say(`/${slash.name} is not available here.`);
+    };
+    window.addEventListener(SLASH_RUN, on);
+    return () => window.removeEventListener(SLASH_RUN, on);
+  }, []);
+
   return (
     <TaskActions.Provider value={taskActions}>
     <div

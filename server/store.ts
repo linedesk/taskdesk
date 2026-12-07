@@ -12,6 +12,8 @@ import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { applyPlan, doneTodosOf, isPlanTool, nowOf, openTodosOf, type PlanItem } from './now.ts';
 
+import type { SessionCommand } from '../web/slash.ts';
+
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const EVENTS_DIR = path.join(DATA_DIR, 'events');
@@ -83,6 +85,8 @@ export type Task = {
   chrome?: boolean;
   /** The connectors (MCP servers) of the last Claude session and the folder rule that chose them (rule null = default). */
   mcp?: { rule: string | null; limited: boolean; servers: { name: string; status: string }[] } | null;
+  /** The slash commands of the task's Claude Code session (web/slash.ts): the reply box's "/" menu. */
+  commands?: SessionCommand[];
   /** Set while the task waits for the usage limit (pending 'limit'). */
   limitResetsAt?: number | null;
   /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to

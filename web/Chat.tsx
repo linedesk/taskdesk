@@ -40,6 +40,8 @@ import { StepStrip } from "./Steps.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
+import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
+import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
 import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -1643,6 +1645,11 @@ export function Chat(props: {
   const send = () => {
     if (voice.recording) return void voice.stop().then(sendVoice);
     if (!canSend) return;
+    const own = asking ? null : slashAction(draft.trim(), slashes);
+    if (own) return runSlash(own.slash, own.args);
+    // A command for the agent's Claude Code runs only between turns and answers no card.
+    const command = !asking && isAgentCommand(draft.trim(), task.commands);
+    if (command && task.busy) return flashNote("The agent is working: send the command when it is done");
     const typed = withQuote(draft.trim(), quote);
     // Sending closes the reply box, so the single-key shortcuts work again.
     props.onCloseComposer();
@@ -1652,7 +1659,7 @@ export function Chat(props: {
     // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
     // silently the newest one.
     if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full));
-    const askId = focused?.id;
+    const askId = command ? undefined : focused?.id;
     deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full));
   };
 
@@ -1691,6 +1698,41 @@ export function Chat(props: {
     window.addEventListener(ASK_KEY, openAsk);
     return () => window.removeEventListener(ASK_KEY, openAsk);
   }, [openAsk]);
+
+  // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
+  const slashes = useMemo(() => slashList(task.commands), [task.commands]);
+  const slashQ = composing && !asking ? slashQuery(draft) : null;
+  const [slashOff, setSlashOff] = useState<string | null>(null);
+  const slashItems = useMemo(() => (slashQ === null || slashOff === draft ? null : matchSlash(slashQ, slashes)), [slashQ, slashOff, draft, slashes]);
+  const [slashSel, setSlashSel] = useState(0);
+  useEffect(() => setSlashSel(0), [slashQ]);
+  const runSlash = (slash: Slash, args: string) => {
+    props.onCloseComposer();
+    setDraft("");
+    window.dispatchEvent(new CustomEvent<SlashRunDetail>(SLASH_RUN, { detail: { slash, args } }));
+  };
+  const pickSlash = (s: Slash) => {
+    // A command that takes arguments waits for them; the rest run at once.
+    if (s.run.kind === "agent" && s.argumentHint) {
+      setDraft(`/${s.name} `);
+      requestAnimationFrame(() => composerRef.current?.focus());
+      return;
+    }
+    // /clear drops the session: picked from a part of its name it only fills the box, ↵ again runs it.
+    if (s.run.kind === "clear" && draft.trim() !== `/${s.name}`) {
+      setDraft(`/${s.name}`);
+      setSlashOff(`/${s.name}`);
+      return;
+    }
+    if (s.run.kind === "agent" && task.busy) return flashNote("The agent is working: send the command when it is done");
+    if (s.run.kind === "agent") {
+      props.onCloseComposer();
+      setDraft("");
+      void props.onReply(`/${s.name}`, "continue");
+      return;
+    }
+    runSlash(s, "");
+  };
 
   // Compact the session now (⇧C, the button): the session summarizes the conversation and goes on from the summary.
   const compactNow = useCallback(() => {
@@ -2195,6 +2237,7 @@ export function Chat(props: {
                 }}
               />
             )}
+            {slashItems && <SlashMenu items={slashItems} selected={slashSel} onPick={pickSlash} onHover={setSlashSel} />}
             {files.chips}
             {files.picker}
             {folderPick && (
@@ -2256,6 +2299,30 @@ export function Chat(props: {
                     e.preventDefault();
                     setDraft(r.text);
                     requestAnimationFrame(() => composerRef.current?.setSelectionRange(r.caret, r.caret));
+                    return;
+                  }
+                }
+                if (slashItems && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
+                  const n = slashItems.length;
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSlashOff(draft);
+                    return;
+                  }
+                  if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                    e.preventDefault();
+                    setSlashSel((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                    return;
+                  }
+                  if (n && e.key === "Tab" && !e.shiftKey) {
+                    e.preventDefault();
+                    setDraft(`/${slashItems[Math.min(slashSel, n - 1)].name} `);
+                    return;
+                  }
+                  if (n && e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    pickSlash(slashItems[Math.min(slashSel, n - 1)]);
                     return;
                   }
                 }
