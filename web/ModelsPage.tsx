@@ -2,7 +2,9 @@
 // Google, OpenAI, open source; vendors.ts). Each row shows its name, a status and the one usage that limits it where
 // the plan reports one (Claude, Antigravity); everything else sits in the
 // row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
+import { I } from './icons.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { record } from './undo.ts';
 import { api, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
@@ -114,6 +116,10 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     if (m === mode) return;
     const was = mode;
     setMode(m);
+    record(`Automatic: ${ROUTE_MODE_INFO[m].label}`, () => {
+      setMode(was);
+      return api.saveSettings({ routeMode: was });
+    });
     api.saveSettings({ routeMode: m }).then(() => onSaved(`Automatic: ${ROUTE_MODE_INFO[m].label}.`), (e) => (setMode(was), fail(e)));
   };
   useEffect(() => {
@@ -137,6 +143,8 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
       delta,
     );
     if (ids.join() === usable.map((a) => a.id).join()) return;
+    const before = usable.map((a) => a.id);
+    record('Changed the order of the Claude accounts', () => api.accountOrder(before).then(() => load()));
     setAccounts((all) => all && all.map((a) => (ids.includes(a.id) ? { ...a, rank: ids.indexOf(a.id) } : a)));
     api.accountOrder(ids).then(() => load(), fail);
   };
@@ -319,11 +327,11 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
         <h2>AI models</h2>
         <span className="mrow-fill" />
         <button type="button" className={`btn sm ghost ${loading ? 'busy' : ''}`} onClick={() => !loading && load(true)} data-tip="Check the usage again · R">
-          {loading ? <span className="spin sm" /> : '↻'} Refresh
+          {loading ? <span className="spin sm" /> : <I.refresh />} Refresh
         </button>
         <span className="rowmenu" ref={addRef}>
           <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip="Add a Claude account (A) or a provider (N)">
-            + Add
+            <I.plus /> Add
           </button>
           {addOpen && (
             <span className="rowmenu-list" role="menu">
@@ -385,7 +393,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
         {!accounts && !error && <div className="mrow skel"><span className="skel-line w40" /></div>}
         {usable.map((a, i) => accountRow(a, i))}
         {notShared.map((a) => accountRow(a, -1))}
-        {accounts && !accounts.length && <div className="mrow muted">No Claude account yet. Add one with + Add.</div>}
+        {accounts && !accounts.length && <div className="mrow muted">No Claude account yet. Add one with Add.</div>}
       </div>
       {adding && (
         <AddAccount
@@ -409,7 +417,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
       {!others.length && (
         <div className="mgroup">
           <div className="mgroup-head">Other providers</div>
-          <div className="mrow muted">None yet. Google Antigravity, OpenAI Codex and open models (OpenRouter, Ollama, LM Studio): + Add.</div>
+          <div className="mrow muted">None yet. Google Antigravity, OpenAI Codex and open models (OpenRouter, Ollama, LM Studio): Add.</div>
         </div>
       )}
 

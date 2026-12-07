@@ -2,7 +2,9 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
+import { InfoTip } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
@@ -79,7 +81,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['/ in the reply box', 'Slash commands, like Claude Code: /model, /clear, /compact, your own commands and skills'],
     ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
     ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
-    ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
+    ['@  (in reply)', 'Reference a folder of the task: pick it, ↵ puts @path/ into the text; the folder button opens the desktop app\'s file dialog'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
     ['#Cards', ''],
     ['1 – 9', 'Pick an option, next step or command'],
@@ -108,6 +110,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['V', 'Artifact preview'],
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
+    ['P', 'Pick an element in the preview (desktop app)'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
@@ -262,7 +265,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
 
 const minutesAgo = (at: number) => {
   const m = Math.round((Date.now() - at) / 60_000);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 
 export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
@@ -372,6 +375,14 @@ export function AccountSwitch({
     if (a.expired && !server) return signIn(a.email, false);
     if (!acctUsable(a)) return;
     if (a.active) setCachedUse(AUTO_PICK);
+    // Z switches back: to the account that was active, or to the provider that was the default.
+    const was = accounts?.find((x) => x.active && x.email !== a.email);
+    const wasUse = use;
+    if (a.active ? wasUse : was)
+      record(a.active ? 'New tasks back on Claude' : `Switched to ${a.email}`, () =>
+        a.active && wasUse ? api.use(wasUse.provider, wasUse.model) : was ? api.switchAccount(was.email, chrome && !server) : undefined,
+      );
+    else recordCant(a.active ? 'New tasks back on Claude' : `Switched to ${a.email}`, 'The account before it is not known here; switch with ⇧A.');
     const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: `New tasks run on Claude again, Automatic (${a.email}).`, resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
     onSwitched(a.active ? 'Switching new tasks back to Claude…' : `Switching to ${a.email}…`);
     onClose();
@@ -591,7 +602,7 @@ export function AccountSwitch({
                 <span className="acct-head">
                   <Logo kind="claude" />
                   <span className="acct-email">{a.email}</span>
-                  {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? 'Signed in · pick to use Claude again' : 'In use'}</span>}
+                  {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? 'Signed in' : 'In use'}</span>}
                   {a.expired && <span className="badge bad">{server ? 'Token rejected' : 'Login expired'}</span>}
                   {!a.expired && a.limitedUntil && <span className="badge bad">Limited · {resetText(a.limitedUntil)}</span>}
                   {busy === a.email && <span className="badge">Switching…</span>}
@@ -664,9 +675,12 @@ export function AccountSwitch({
             })()}
           {!providersOnly && accounts && accounts.length === 1 && others.length === 0 && (
             <p className="acct-note">
+              Several Claude accounts
+              <InfoTip>
               {server
                 ? 'To use several Claude accounts on this server, add one token per account as TASKDESK_ACCOUNT_<LABEL>_TOKEN in /etc/taskdesk/env (claude setup-token) and restart the service. At a usage limit new tasks then move to the next account.'
                 : 'To switch between several Claude accounts, add each one here (N); they then show here with their usage.'}
+              </InfoTip>
             </p>
           )}
           {accounts && !providersOnly && !others.length && <div className="acct-section">Other providers</div>}
@@ -931,6 +945,8 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(`Model: ${modelName(models, providers, m)}.`);
+              const was = task.route && !task.provider ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
+              record(`Model ${modelName(models, providers, m)} for “${task.title.slice(0, 40)}”`, () => api.setModel(task.id, was.provider, was.model));
               api.setModel(task.id, m.provider, m.model).catch((e) => onDone(`Could not change the model: ${(e as Error).message}`));
             }}
           />

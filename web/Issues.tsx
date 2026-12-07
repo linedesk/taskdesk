@@ -9,10 +9,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
+import { Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, byDone, byPriority, dropInto, laneOf, matches, type LaneId } from "./issues.ts";
+import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, byDone, byPriority, dropInto, issueBack, issueChangeText, laneOf, matches, type LaneId } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
+import { record, undoable } from "./undo.ts";
+
+/** After an undo: every list of to-dos loads again (this page, the sidebar). */
+const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
 
 const store = {
   get: (k: string) => {
@@ -139,7 +144,7 @@ type Props = {
   multi: boolean;
   onOpenTask: (t: Task) => void;
   onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>;
-  flash: (m: string) => void;
+  flash: (m: string, o?: { undo?: boolean }) => void;
   onBack: () => void;
   /** Beside a task (web/side.ts, the split version): always the list, the page keys only after a click into it. */
   side?: boolean;
@@ -171,12 +176,9 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const [showOldDone, setShowOldDone] = useState(false);
   const [menu, setMenu] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
-  // Undo (Z): every delete goes on a list, so Z takes back one after the other, newest first (no time limit).
-  const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
-  const undoList = useRef<{ text: string; run: () => void }[]>([]);
+  // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
   const [importing, setImporting] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
-  const undoRef = useRef<{ text: string; run: () => void } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -201,13 +203,6 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   useEffect(() => store.set("issues:group", group), [group]);
   useEffect(() => store.set("issues:mine", mine ? "1" : "0"), [mine]);
   useEffect(() => store.set("issues:listBy", listBy), [listBy]);
-  useEffect(() => {
-    undoRef.current = undo;
-    if (undo) undoList.current = [...undoList.current.slice(-99), undo];
-    if (!undo) return;
-    const t = setTimeout(() => setUndo(null), 6000);
-    return () => clearTimeout(t);
-  }, [undo]);
 
   const me = data?.me ?? "me";
   const people = data?.people ?? [];
@@ -221,6 +216,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   /** Change an issue at once on screen, then on the server; on an error load the truth again. */
   const edit = useCallback(
     (i: Issue, fields: IssueFields) => {
+      const back = issueBack(i, fields);
+      record(issueChangeText(i, fields), () => api.editIssue(i.id, back).then(reloadTodos));
       setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === i.id ? optimistic(x, fields) : x)) } : d));
       return api.editIssue(i.id, fields).then(
         (n) => setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === n.id ? n : x)) } : d)),
@@ -240,11 +237,20 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         return;
       }
       setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === i.id ? { ...x, assignee: "agent", status: "progress" } : x)) } : d));
-      api.todoTask({ id: i.id }, note).then(
-        (t) => {
-          flash(`An agent started on "${i.text.slice(0, 40)}"`);
+      undoable(
+        `Started an agent on “${i.text.slice(0, 40)}”`,
+        () => api.todoTask({ id: i.id }, note),
+        async (t) => {
+          // The agent stops, its task goes, and the to-do is back where it was.
+          await api.action(t.id, "stop").catch(() => {});
+          await api.action(t.id, "delete");
+          await api.editIssue(i.id, { assignee: i.assignee, status: i.status, taskId: i.taskId ?? null });
+          reloadTodos();
+        },
+      ).then(
+        () => {
+          flash(`An agent started on "${i.text.slice(0, 40)}"`, { undo: true });
           load();
-          void t;
         },
         (e: Error) => {
           flash(e.message);
@@ -259,16 +265,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     (i: Issue) => {
       setData((d) => (d ? { ...d, issues: d.issues.filter((x) => x.id !== i.id) } : d));
       if (open === i.id) setOpen(null);
-      api.deleteIssue(i.id).then(
-        () =>
-          setUndo({
-            text: `Deleted "${i.text.slice(0, 40)}"`,
-            run: () =>
-              api.restoreIssue(i).then(
-                () => load(),
-                (e: Error) => flash(e.message),
-              ),
-          }),
+      undoable(`Deleted “${i.text.slice(0, 40)}”`, () => api.deleteIssue(i.id), () => api.restoreIssue(i).then(reloadTodos)).then(
+        () => flash(`Deleted “${i.text.slice(0, 40)}”`, { undo: true }),
         (e: Error) => {
           flash(e.message);
           load();
@@ -328,12 +326,12 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     if (!title) return;
     const g = group !== "all" && group !== "none" ? group : undefined;
     const fields: IssueFields & { title: string } = { title, tidy: true, ...(g ? { group: g } : {}), assignee: how === "me" ? me : null, status: how === "me" ? "todo" : "backlog" };
-    api.addIssue(fields).then(
+    undoable(`Added “${title.slice(0, 40)}”`, () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
       (i) => {
         setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
         setSel(i.id);
         if (how === "agent") startAgent(i);
-        else flash(`Added${how === "me" ? " to your to-dos" : " to the inbox"}. We sort and tag it for you.`);
+        else flash(`Added${how === "me" ? " to your to-dos" : " to the inbox"}. We sort and tag it for you.`, { undo: true });
       },
       (e: Error) => flash(e.message),
     );
@@ -385,14 +383,6 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       if (k === "c") return take(), addRef.current?.focus();
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
-      if (k === "z" && undoList.current.length) {
-        take();
-        const last = undoList.current.pop()!;
-        last.run();
-        undoRef.current = null;
-        setUndo(null);
-        return flash(`Undone: ${last.text}`);
-      }
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
@@ -726,10 +716,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           </button>
         </div>}
         {view === "list" && (
-          <select className="is-select" value={listBy} onChange={(e) => setListBy(e.target.value as "status" | "who")} aria-label="Group the list by">
-            <option value="status">By status</option>
-            <option value="who">By who</option>
-          </select>
+          <Select className="is-select" value={listBy} onChange={(v) => setListBy(v as "status" | "who")} ariaLabel="Group the list by" options={[{ value: "status", label: "By status" }, { value: "who", label: "By who" }]} />
         )}
         <span className="sp" />
         {onBeside && (
@@ -821,21 +808,6 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         )}
       </div>
       {groupsOpen && data && <GroupsPanel data={data} multi={multi} onClose={() => setGroupsOpen(false)} onReload={load} flash={flash} />}
-      {undo && (
-        <div className="is-undo" role="status">
-          {undo.text}
-          <button
-            type="button"
-            onClick={() => {
-              undoList.current = undoList.current.filter((x) => x !== undo);
-              undo.run();
-              setUndo(null);
-            }}
-          >
-            Undo <kbd>Z</kbd>
-          </button>
-        </div>
-      )}
     </section>
   );
 }
@@ -893,7 +865,7 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
     setOn(false);
     setName("");
     if (!n) return onDone(null);
-    api.addIssueGroup({ name: n }).then(onDone, (e: Error) => onError(e.message));
+    undoable(`Made the group “${n}”`, () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(onDone, (e: Error) => onError(e.message));
   };
   return (
     <input
@@ -904,7 +876,11 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
-        if (e.key === "Enter") save();
+        if (e.key === "Enter") {
+          // Handled here: the app must not also take this Enter (it would open a reply box behind this page).
+          e.preventDefault();
+          save();
+        }
         if (e.key === "Escape") {
           e.stopPropagation();
           setOn(false);
@@ -980,7 +956,7 @@ function Detail({
   onDelete: () => void;
   onClose: () => void;
   onReload: () => void;
-  flash: (m: string) => void;
+  flash: (m: string, o?: { undo?: boolean }) => void;
 }) {
   const [title, setTitle] = useState(i.text);
   const [notes, setNotes] = useState(i.notes ?? "");
@@ -1045,43 +1021,23 @@ function Detail({
         <div className="is-props">
           <Prop label="Status">
             <StatusIcon s={i.status} />
-            <select value={i.status} onChange={(e) => void onEdit({ status: e.target.value as IssueStatus })} aria-label="Status">
-              {STATUS_ORDER.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_NAMES[s]}
-                </option>
-              ))}
-            </select>
+            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />
           </Prop>
           <Prop label="Who">
             <Avatar who={i.assignee} people={data.people} task={task} />
-            <select
+            <Select
               value={i.assignee ?? ""}
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 if (v === "agent") return onAgent();
                 void onEdit({ assignee: v || null, ...(v && i.status === "backlog" ? { status: "todo" as const } : {}) });
               }}
-              aria-label="Who does it"
-            >
-              <option value="">Nobody yet</option>
-              {data.people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id === data.me ? "You" : p.name}
-                </option>
-              ))}
-              <option value="agent">An agent</option>
-            </select>
+              ariaLabel="Who does it"
+              options={[{ value: "", label: "Nobody yet" }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name })), { value: "agent", label: "An agent" }]}
+            />
           </Prop>
           <Prop label="Priority">
             <PriorityIcon p={i.priority} />
-            <select value={i.priority} onChange={(e) => void onEdit({ priority: Number(e.target.value) })} aria-label="Priority">
-              {[1, 2, 3, 4, 0].map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_NAMES[p]}
-                </option>
-              ))}
-            </select>
+            <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p] }))} />
           </Prop>
           <Prop label="Group">
             {g && <span className="is-gdot" style={{ background: g.color }} />}
@@ -1094,7 +1050,7 @@ function Detail({
                   setNewGroup(false);
                   const n = e.target.value.trim();
                   if (n)
-                    api.addIssueGroup({ name: n }).then(
+                    undoable(`Made the group “${n}”`, () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(
                       (ng) => {
                         onReload();
                         void onEdit({ group: ng.id });
@@ -1103,7 +1059,7 @@ function Detail({
                     );
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  if (e.key === "Enter") (e.preventDefault(), (e.target as HTMLInputElement).blur());
                   if (e.key === "Escape") {
                     e.stopPropagation();
                     setNewGroup(false);
@@ -1111,22 +1067,15 @@ function Detail({
                 }}
               />
             ) : (
-              <select
+              <Select
                 value={i.group ?? ""}
-                onChange={(e) => {
-                  if (e.target.value === "+new") return setNewGroup(true);
-                  void onEdit({ group: e.target.value || null });
+                onChange={(v) => {
+                  if (v === "+new") return setNewGroup(true);
+                  void onEdit({ group: v || null });
                 }}
-                aria-label="Group"
-              >
-                <option value="">No group</option>
-                {data.groups.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-                <option value="+new">New group…</option>
-              </select>
+                ariaLabel="Group"
+                options={[{ value: "", label: "No group" }, ...data.groups.map((x) => ({ value: x.id, label: x.name })), { value: "+new", label: "New group…" }]}
+              />
             )}
           </Prop>
           <Prop label="Tags" wrap>
@@ -1263,8 +1212,25 @@ function ago(at: number): string {
 }
 
 /** Groups: rename, colour, key, shared with the team or only me, remove. A panel on the page, no dialog. */
-function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueList; multi: boolean; onClose: () => void; onReload: () => void; flash: (m: string) => void }) {
-  const save = (g: IssueGroup, f: { name?: string; color?: string; shared?: boolean; key?: string }) => api.editIssueGroup(g.id, f).then(onReload, (e: Error) => flash(e.message));
+function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueList; multi: boolean; onClose: () => void; onReload: () => void; flash: (m: string, o?: { undo?: boolean }) => void }) {
+  const save = (g: IssueGroup, f: { name?: string; color?: string; shared?: boolean; key?: string }) => {
+    const back: typeof f = {};
+    for (const k of Object.keys(f) as (keyof typeof f)[]) (back as Record<string, unknown>)[k] = g[k];
+    return undoable(f.name !== undefined && f.name !== g.name ? `Renamed the group “${g.name}”` : `Changed the group “${g.name}”`, () => api.editIssueGroup(g.id, f), () => api.editIssueGroup(g.id, back).then(reloadTodos)).then(onReload, (e: Error) => flash(e.message));
+  };
+  // Removing a group: its to-dos stay, without a group. Undo makes it again (a new id) and puts them back in it.
+  const removeGroup = (g: IssueGroup) => {
+    const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
+    return undoable(
+      `Removed the group “${g.name}”`,
+      () => api.deleteIssueGroup(g.id),
+      async () => {
+        const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: g.shared, key: g.key });
+        await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
+        reloadTodos();
+      },
+    ).then(() => (onReload(), flash(`Removed the group “${g.name}”`, { undo: true })), (e: Error) => flash(e.message));
+  };
   return (
     <div className="is-groups" role="region" aria-label="Groups">
       <header>
@@ -1289,7 +1255,7 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
             </label>
           )}
           <span className="n">{data.issues.filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length} open</span>
-          <button type="button" className="icon-btn" aria-label={`Remove ${g.name}`} data-tip="Remove the group (its to-dos stay)" onClick={() => api.deleteIssueGroup(g.id).then(onReload, (e: Error) => flash(e.message))}>
+          <button type="button" className="icon-btn" aria-label={`Remove ${g.name}`} data-tip="Remove the group (its to-dos stay)" onClick={() => void removeGroup(g)}>
             <I.trash />
           </button>
         </div>

@@ -6,7 +6,9 @@
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
+import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
+import { InfoTip, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
@@ -282,8 +284,11 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
         <>
           {pa && <div className="bots-list"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
           <p className="bots-intro">
-            A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
-            when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend. Popular ones to start with:
+            A teammate with a standing job. Popular ones to start with:
+            <InfoTip>
+              A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
+              when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend.
+            </InfoTip>
           </p>
           <div className="bots-grid">
             {TEMPLATES.filter((t) => t.popular).map((t) => (
@@ -564,13 +569,7 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
             <button type="button" role="radio" aria-checked={notify === "manager"} className={notify === "manager" ? "on" : ""} onClick={() => setNotify("manager")}>
               Ask the manager
             </button>
-            <select value={manager} onChange={(e) => setManager(e.target.value)} disabled={notify !== "manager"} aria-label="Manager">
-              {crew.map((id) => (
-                <option key={id} value={id}>
-                  {personName(id)}
-                </option>
-              ))}
-            </select>
+            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel="Manager" options={crew.map((id) => ({ value: id, label: personName(id) }))} />
             <button type="button" role="radio" aria-checked={notify === "team"} className={notify === "team" ? "on" : ""} onClick={() => setNotify("team")}>
               Ask everyone
             </button>
@@ -666,6 +665,8 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
     try {
       // Another owner: an offer, theirs once they take it over. Back to the owner: the offer is taken back.
       const offer = isMultiplayer() && !!owner && owner !== (task.ownerOffer?.to ?? task.owner);
+      const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
+      record(`Changed the Bot ${bot.name}`, () => api.setBot(task.id, old));
       await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), unit: unit.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
       flash(offer && owner !== task.owner ? `${face} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${face} ${name.trim()} saved.`);
       onClose();
@@ -676,7 +677,9 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
   };
   const end = async () => {
     try {
-      await api.endBot(task.id);
+      await quiet(() => api.endBot(task.id));
+      const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
+      record(`Ended the Bot ${bot.name}`, () => api.setBot(task.id, old));
       flash(`${bot.name} is a normal task again. Its scheduled runs go on until you end the workflow.`);
       onClose();
     } catch (e) {

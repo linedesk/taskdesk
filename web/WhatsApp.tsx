@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { getMe } from "./team.ts";
 
 /** The words for a state: linked and up, linked but down, or not linked. */
 export function waStateText(s: { linked?: boolean; state: WhatsAppStatus["state"]; number?: string | null }): { text: string; tone: "ok" | "bad" | "" } {
@@ -86,24 +87,27 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
   const linking = st.state === "linking";
   return (
     <>
-      <SetTitle title="WhatsApp">
+      <SetTitle
+        title="WhatsApp"
+        sub="Talk to your agent from WhatsApp, like a chat with an assistant."
+        info={
+          <>
+            Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the agent answers
+            there, with the same access as your tasks.
+            <ul className="wa-points">
+              <li>Only the numbers you allow below reach your agent. Every other chat, group or status is ignored.</li>
+              <li>Voice notes work (Taskdesk writes them down), and so do photos and files.</li>
+              <li>
+                Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
+              </li>
+            </ul>
+          </>
+        }
+      >
         <span className={`badge ${state.tone}`} data-testid="wa-state">
           {state.text}
         </span>
       </SetTitle>
-      <SetGroup>
-        <p className="wa-intro">
-          Talk to your Taskdesk agent from WhatsApp, like to an assistant in a chat. You give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp:
-          the agent answers there, with the same access as your tasks.
-        </p>
-        <ul className="wa-points">
-          <li>Only the numbers you allow below reach your agent. Every other chat, group or status is ignored.</li>
-          <li>Voice notes work (Taskdesk writes them down), and so do photos and files.</li>
-          <li>
-            Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
-          </li>
-        </ul>
-      </SetGroup>
 
       {st.line ? (
         <SetGroup title="Your chat">
@@ -188,6 +192,8 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
         </SetGroup>
       )}
 
+      {!st.line && linked && <ShareLine number={st.number} />}
+
       {!st.line && (
         <AllowList
           allow={st.allow}
@@ -248,6 +254,54 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
           Add
         </button>
       </SetRow>
+    </SetGroup>
+  );
+}
+
+/** Shared server: give another person of this server a one-time code (24 h) to use this number with their own agent.
+ *  Only here, the person's own click: the server refuses agents (a code lets a number into someone's agent). */
+function ShareLine({ number }: { number: string | null }) {
+  const others = (getMe().people ?? []).filter((p) => p.id !== getMe().person);
+  const [who, setWho] = useState("");
+  const [made, setMade] = useState<{ person: string; code: string; until: number } | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!others.length) return null;
+  const make = () => {
+    if (!who) return;
+    setBusy(true);
+    setErr("");
+    api
+      .whatsappInvite(who)
+      .then((r) => setMade({ person: who, ...r }))
+      .catch((e) => setErr((e as Error).message))
+      .finally(() => setBusy(false));
+  };
+  const name = (id: string) => others.find((p) => p.id === id)?.name ?? id;
+  return (
+    <SetGroup title="Share this number" note="Another person of this server writes to their own agent through your number. Their messages never reach yours.">
+      <SetRow label="Invite" tip="Makes a one-time code, valid 24 h. They send it from their own WhatsApp to this number.">
+        <select className="set-input" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Person to invite" disabled={busy}>
+          <option value="">Pick a person</option>
+          {others.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn sm" onClick={make} disabled={busy || !who}>
+          Make code
+        </button>
+      </SetRow>
+      {made && (
+        <SetRow label={`Code for ${name(made.person)}`} tip={`Valid until ${new Date(made.until).toLocaleString()}`}>
+          <span className="mono" data-testid="wa-invite-code">{made.code}</span>
+          <span className="muted">
+            They send it from their WhatsApp to {number ? <span className="mono">+{number}</span> : "this number"}.
+          </span>
+        </SetRow>
+      )}
+      {err && <p className="mrow field-error">{err}</p>}
     </SetGroup>
   );
 }

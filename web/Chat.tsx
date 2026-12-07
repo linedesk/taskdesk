@@ -21,7 +21,8 @@ import {
   type Task,
 } from "./api.ts";
 import { remindAtOf, whenText } from "./when.ts";
-import { ArtifactCards, artifactsIn, isArtifact } from "./Artifact.tsx";
+import { splitPicks, type PickedShown } from "./picker.ts";
+import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
@@ -42,7 +43,7 @@ import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
-import { atTrigger, insertFolder } from "./folderrefs.ts";
+import { atTrigger, insertFolder, nativePicker, pickedLabels } from "./folderrefs.ts";
 import { QUICK_EMOJI, reactionChips } from "./reactions.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
@@ -379,9 +380,27 @@ function AgentCites({ ev, events, onJump }: { ev: ChatEvent & { text: string }; 
   );
 }
 
+/** The elements a message picked in the preview: one row each (its image number, the element, where it is written). */
+function PickedList({ picks }: { picks: PickedShown[] }) {
+  return (
+    <div className="msg-picks">
+      {picks.map((p, i) => (
+        <div key={i} className="msg-pick" data-tip={[p.selector, p.url].filter(Boolean).join(" · ")}>
+          <I.pick />
+          {p.n > 0 && <span className="msg-pick-n">image #{p.n}</span>}
+          <span className="msg-pick-what">{p.what}</span>
+          {p.source && <code className="msg-pick-src">{p.source}</code>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
 function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
-  const { body: whole, files, refs } = splitAttachments(text);
+  const { body: withPicks, files, refs } = splitAttachments(text);
+  // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
+  const { body: whole, picks } = splitPicks(withPicks);
   // A reply to an earlier message (quote.ts): the quote shows as a block above the text; a click jumps to that message.
   const { quote, body: rest } = splitQuote(whole);
   const body = quote ? rest.trim() : whole;
@@ -420,7 +439,8 @@ function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }:
           {voice.seconds > 6 && <i style={{ width: `${Math.min(70, 25 + voice.seconds * 2)}%` }} />}
         </div>
       )}
-      {media.length > 0 && <MediaList paths={media} tiles />}
+      {picks.length > 0 && <PickedList picks={picks} />}
+      {media.length > 0 && <MediaList paths={media} tiles picked={picks.length > 0} />}
       {other.map((f) => (
         <div key={f} className="msg-file" title={f}>
           {f.split("/").pop()}
@@ -485,8 +505,9 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
   );
 }
 
-/** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones. */
-export function MediaList({ paths, tiles }: { paths: string[]; tiles?: boolean }) {
+/** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
+ * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
+export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: boolean; picked?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [from, setFrom] = useState<DOMRect | null>(null);
   if (!paths.length) return null;
@@ -501,7 +522,7 @@ export function MediaList({ paths, tiles }: { paths: string[]; tiles?: boolean }
             <button
               type="button"
               key={p}
-              className="media-tile"
+              className={picked && /(^|-)element-\d+\.png$/.test(name) ? "media-tile picked" : "media-tile"}
               onClick={(e) => {
                 setFrom(e.currentTarget.getBoundingClientRect());
                 setOpen(i);
@@ -680,7 +701,7 @@ export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; key
   const tip = asked ? "Asked. The answer shows above this card" : `Explain this ${what} before you decide. Nothing is picked${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
     <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={`Explain this ${what}`}>
-      ?
+      <I.question />
     </button>
   );
 }
@@ -1245,7 +1266,7 @@ const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by ===
 export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !!e.uuid && !e.queued && isMine(task);
 
 /** The text of a person's message without the attachment list. */
-const bodyOf = (text: string) => splitAttachments(text).body || text;
+const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
 const short = (text: string, n = 70) => {
   const one = bodyOf(text).replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
@@ -1762,6 +1783,22 @@ export function Chat(props: {
     },
     onImageRemoved: (n) => setDraft((cur) => dropRef(cur, n)),
   }, keptKey(task.id));
+  // An element picked in this task's preview (Artifact.tsx): its screenshot as an image chip at the cursor (or the end),
+  // with its description for the agent (picker.ts, the block before the file list).
+  const addFiles = files.add;
+  const addPick = files.addPick;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<PickedDetail>).detail;
+      if (d?.taskId !== task.id) return;
+      if (d.file) addFiles([d.file], { pick: d.pick });
+      else addPick(d.pick);
+      // The last pick (no ⇧): the keys come back to Taskdesk, into the reply box, to say what to change.
+      if (!d.pick.more) requestAnimationFrame(() => requestAnimationFrame(() => composerRef.current?.focus()));
+    };
+    window.addEventListener(PICKED_EVENT, on);
+    return () => window.removeEventListener(PICKED_EVENT, on);
+  }, [task.id, addFiles, addPick]);
   // Dropped or pasted files need the reply box, so it opens for them.
   useEffect(() => {
     if (files.items.length && !composing) onOpenComposer();
@@ -1770,22 +1807,30 @@ export function Chat(props: {
   const canSend = !!draft.trim() || files.items.some((it) => !it.error);
   // A folder reference (folderrefs.ts): the picker replaces text[from, to) (the typed "@", or nothing) with "@<path>/".
   const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
-  const openFolderPick = () => {
+  // The folder button: in the desktop app this computer's own Open dialog (files and folders), in a browser the
+  // built-in picker. A typed "@" always opens the built-in one (the task folder's subfolders).
+  const openFolderPick = async () => {
     const ta = composerRef.current;
     const at = ta ? (document.activeElement === ta ? ta.selectionStart : ta.value.length) : draft.length;
-    setFolderPick({ from: at, to: at });
+    const native = nativePicker();
+    if (!native) return setFolderPick({ from: at, to: at });
+    const label = pickedLabels((await native().catch(() => null)) ?? [], isServerMode());
+    if (label) putRef(at, at, label);
+    else ta?.focus();
   };
-  const pickFolder = (label: string) => {
-    const at = folderPick;
-    setFolderPick(null);
-    if (!at) return;
-    const r = insertFolder(draft, at.from, at.to, label);
+  const putRef = (from: number, to: number, label: string) => {
+    const r = insertFolder(composerRef.current?.value ?? draft, from, to, label);
     setDraft(r.text);
     requestAnimationFrame(() => {
       const el = composerRef.current;
       el?.focus();
       el?.setSelectionRange(r.caret, r.caret);
     });
+  };
+  const pickFolder = (label: string) => {
+    const at = folderPick;
+    setFolderPick(null);
+    if (at) putRef(at.from, at.to, label);
   };
 
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
@@ -2202,6 +2247,8 @@ export function Chat(props: {
               onBlur={() => setRenaming(false)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  // Handled here: the app must not also open the reply box on this Enter.
+                  e.preventDefault();
                   actions.rename(task, e.currentTarget.value);
                   setRenaming(false);
                 }
@@ -2612,8 +2659,8 @@ export function Chat(props: {
                   className="icon-btn sm"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={openFolderPick}
-                  data-tip="Reference a folder · or type @"
-                  aria-label="Reference a folder"
+                  data-tip="Reference files or folders · or type @ for the task folder"
+                  aria-label="Reference files or folders"
                 >
                   <I.folder />
                 </button>
