@@ -55,7 +55,11 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var work: [WorkItem]?
     /// The pages an agent opened in the preview (`ui` open_artifact), newest first, at most 8 (Previews.swift).
     var previews: [TaskPreview]?
+    /// Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now
+    /// (POST /api/tasks/:id/start-now) starts it on the server.
+    var placeWait: PlaceWait?
 
+    struct PlaceWait: Codable, Equatable { var since: Double; var reason: String }
     struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String?; var agentTask: String? }
     struct DoneTodo: Codable, Equatable { var i: Int; var text: String; var at: Double }
     struct NowLine: Codable, Equatable {
@@ -194,6 +198,11 @@ struct MacPage: Decodable {
     var online: Bool?
     var host: String?
     var auto: MacAuto?
+    /// A computer that asks to be paired (waits for the person's OK) or one the person refused.
+    struct Asking: Decodable, Identifiable { var id: String; var name: String?; var hostName: String?; var platform: String?
+        var label: String { hostName ?? name ?? "A computer" } }
+    var pendingList: [Asking]?
+    var refused: [Asking]?
 }
 
 /// `where == "mac"`: runs on the person's Mac over the server's Mac channel: a run_on_mac card's buttons, or a click in the web UI or the Mac app.
@@ -777,6 +786,15 @@ struct API {
     func mac() async throws -> MacPage { try JSONDecoder().decode(MacPage.self, from: await send("/api/mac", timeout: 15)) }
     func setMacAuto(on: Bool) async throws -> MacAuto {
         try JSONDecoder().decode(MacAuto.self, from: await send("/api/mac/auto", method: "POST", body: ["on": on], timeout: 15))
+    }
+    /// Allow (pairs it, also a refused one) or refuse a computer that asks to be paired.
+    /// (The answer is the Mac status without `side`, so the page reloads with `mac()` after it.)
+    func macPairing(allow: Bool, mac: String) async throws {
+        _ = try await send("/api/mac/pairing", method: "POST", body: ["allow": allow, "mac": mac], timeout: 15)
+    }
+    /// A refused computer may ask again.
+    func macForgetRefused(mac: String) async throws {
+        _ = try await send("/api/mac/refused/forget", method: "POST", body: ["mac": mac], timeout: 15)
     }
     /// "I'm closing my computer" (server/closing.ts): every task there moves to the server; the answer says how many.
     func macClosing() async throws -> MacClosing {

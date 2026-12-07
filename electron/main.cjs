@@ -70,6 +70,9 @@ const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
 // Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
+// Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
+// event) must not make this computer's service look for a proxy that is gone.
+if (MAC && !MESH) mesh.removeLive(MESH_LIVE);
 // App preferences of this Mac.
 const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
 function readPrefs() {
@@ -337,26 +340,6 @@ ipcMain.handle('server:change', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   changeServer();
   return true;
-});
-// The folder button of the reply box and the new-task box (web/folderrefs.ts): this computer's own Open dialog for files
-// and folders, from the Taskdesk window or the private one. Answers the picked paths, each with whether it is a folder.
-// macOS shows files and folders in one dialog; Windows and Linux cannot (Electron then shows a folder dialog there).
-ipcMain.handle('pick:paths', async (e) => {
-  const w = BrowserWindow.fromWebContents(e.sender);
-  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return null;
-  const r = await dialog.showOpenDialog(w, {
-    title: 'Reference files or folders',
-    buttonLabel: 'Reference',
-    properties: ['openFile', 'openDirectory', 'multiSelections'],
-  });
-  if (r.canceled) return [];
-  return r.filePaths.map((p) => {
-    let dir = false;
-    try {
-      dir = fs.statSync(p).isDirectory();
-    } catch {}
-    return { path: p, dir };
-  });
 });
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).

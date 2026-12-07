@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Care: Taskdesk keeps itself healthy. A scheduled job that fails gets repaired by an agent at once; the nightly retro became the nightly care run, which also updates Taskdesk when it is behind, sweeps the day's failures and reports problems in Taskdesk itself as a GitHub issue (masked; on by default, Settings › Care switches it to issue and fix, or off).
 - Scripts that still call `claude-kit` or read `~/.config/claude-kit` work again: the old command runs `taskdesk` and the old folder is a link to `~/.config/taskdesk`, until 2027-06-30.
 - A task or Bot whose Antigravity or Codex sign-in expired moves on to the next ready provider (Claude first) by itself, like at a quota limit, instead of stopping with an error.
 
@@ -19,7 +20,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Bots: teams and subteams, admins manage every Bot, Hire a Bot in words, to-dos an agent can do.
 - Images: tiles, a preview strip and `[image #n]` labels in your message. Cards: a side question keeps the open choice card. The code copy button stays pinned.
 - Safer: sealed tokens bound to their purpose, a live unix socket is never taken over, sudo commands in the server terminal are refused instead of ending in a card that can only fail.
-- The repository is `linedesk/taskdesk`; contributions need no sign-off (MIT under GitHub's terms).
+- The repository is `taskdeskdev/taskdesk`; contributions need no sign-off (MIT under GitHub's terms).
 
 ## 0.2.0 (2026-12-06)
 

@@ -9,6 +9,8 @@ struct PlanItem: Equatable {
     var content: String
     var activeForm: String?
     var status: Status
+    /// When work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order.
+    var at: Int? = nil
     /// What the step does right now while in progress, else its name.
     var text: String { status == .in_progress && !(activeForm ?? "").isEmpty ? activeForm! : content }
 }
@@ -19,10 +21,11 @@ struct PlanEvent: Decodable {
     var name: String?
     var args: String?
     var result: String?
+    var by: String?
     var hidden: Bool = false
-    private enum CodingKeys: String, CodingKey { case kind, name, args, result, hidden }
-    init(kind: String, name: String?, args: String?, result: String?, hidden: Bool = false) {
-        self.kind = kind; self.name = name; self.args = args; self.result = result; self.hidden = hidden
+    private enum CodingKeys: String, CodingKey { case kind, name, args, result, by, hidden }
+    init(kind: String, name: String?, args: String?, result: String?, by: String? = nil, hidden: Bool = false) {
+        self.kind = kind; self.name = name; self.args = args; self.result = result; self.by = by; self.hidden = hidden
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -30,6 +33,7 @@ struct PlanEvent: Decodable {
         name = try c.decodeIfPresent(String.self, forKey: .name)
         args = try c.decodeIfPresent(String.self, forKey: .args)
         result = try c.decodeIfPresent(String.self, forKey: .result)
+        by = try? c.decodeIfPresent(String.self, forKey: .by)
         hidden = c.contains(.hidden)
     }
 }
@@ -69,10 +73,13 @@ enum Plan {
             let id = input["taskId"].map { "\($0)" } ?? ""
             if input["status"] as? String == "deleted" { return plan.filter { $0.id != id } }
             let st = status(input["status"])
+            // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+            let next = (plan.compactMap(\.at).max() ?? 0) + 1
             return plan.map { p in
                 guard p.id == id else { return p }
                 var q = p
                 if let st { q.status = st }
+                if p.at == nil, let st, st != .pending { q.at = next }
                 if let s = (input["subject"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { q.content = s }
                 if let a = input["activeForm"] as? String { q.activeForm = a }
                 return q
@@ -80,25 +87,52 @@ enum Plan {
         }
     }
 
-    /// The current step list of a chat (nil: none).
+    /// The steps in the order the agent works on them: the ones it took up, in that order (so done ones first), then
+    /// the open ones in the order it made them.
+    static func workOrder(_ plan: [PlanItem]) -> [PlanItem] {
+        plan.filter { $0.at != nil }.sorted { $0.at! < $1.at! } + plan.filter { $0.at == nil }
+    }
+
+    /// Tool calls after a message of the person without any change to the list: the agent went on to other work.
+    static let staleAfterMessage = 5
+    /// Tool calls without any change to a list that still has open steps: the agent no longer follows it.
+    static let staleAfter = 50
+
+    /// The current step list of a chat in work order (nil: none, or none the agent still follows). A done card closes
+    /// the list (its open steps count as done); a list with open steps the agent stopped updating is not shown.
     static func of(_ events: [PlanEvent]) -> [PlanItem]? {
         var plan: [PlanItem]? = nil
-        for e in events { plan = apply(plan, e) }
-        return (plan ?? []).isEmpty ? nil : plan
+        var message = false // the person wrote after the last change of the list
+        var work = 0 // tool calls since the last change of the list (since that message, when there is one)
+        for e in events where !e.hidden {
+            if e.kind == "tool", tools.contains(e.name ?? "") {
+                plan = apply(plan, e); message = false; work = 0
+            } else if e.kind == "done" {
+                if let p = plan, p.contains(where: { $0.status != .completed }) {
+                    plan = p.map { var q = $0; q.status = .completed; return q }
+                }
+            } else if e.kind == "user", e.by == "person" {
+                if !message { work = 0 }
+                message = true
+            } else if e.kind == "tool" { work += 1 }
+        }
+        guard let plan, !plan.isEmpty else { return nil }
+        let open = plan.contains { $0.status != .completed }
+        if open && work >= (message ? staleAfterMessage : staleAfter) { return nil }
+        return workOrder(plan)
     }
 
     static func of(_ events: [ChatEvent]) -> [PlanItem]? {
-        of(events.lazy.filter { $0.kind == "tool" && tools.contains($0.name ?? "") }
-            .map { PlanEvent(kind: $0.kind, name: $0.name, args: $0.args, result: $0.result) })
+        of(events.map { PlanEvent(kind: $0.kind, name: $0.name, args: $0.args, result: $0.result, by: $0.by) })
     }
 
     /// Steps show only when they help: two or more.
     static func shows(_ plan: [PlanItem]?) -> Bool { (plan?.count ?? 0) >= 2 }
 
-    /// The step in progress (else the first open one) and the counts, for one line.
+    /// The step in progress (the newest one started, else the first open one) and the counts, for one line.
     static func head(_ plan: [PlanItem]) -> (done: Int, of: Int, index: Int) {
         let done = plan.filter { $0.status == .completed }.count
-        let index = plan.firstIndex { $0.status == .in_progress } ?? plan.firstIndex { $0.status != .completed } ?? -1
+        let index = plan.lastIndex { $0.status == .in_progress } ?? plan.firstIndex { $0.status != .completed } ?? -1
         return (done, plan.count, index)
     }
 }

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -145,7 +146,11 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun putOff(id: String) { later.value = later.value + id }
     fun show(id: String) { later.value = later.value - id; front.value = id }
     /** A notification's request (its bare id): in front of the popup once it is loaded. */
-    fun showGrant(grant: String) { later.value = later.value.filterNot { it.substringAfter(':') == grant }.toSet(); front.value = grant }
+    fun showGrant(grant: String) {
+        // A computer asking to be paired (push.ts `grant: pair-<id>`) is no approval request: its page shows it.
+        if (grant.startsWith("pair-")) return
+        later.value = later.value.filterNot { it.substringAfter(':') == grant }.toSet(); front.value = grant
+    }
 
     private fun finish(id: String, n: Note?) {
         if (n != null) {
@@ -264,6 +269,42 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         mac.value = before?.copy(auto = MacPage.Switch(on))
         scope.launch {
             runCatching { a.call("/api/mac/auto", "POST", mapOf("on" to on)) }.onFailure { mac.value = before; note.value = Note(false, it.message ?: "Failed.") }
+        }
+    }
+
+    /**
+     * "I'm closing my computer" (server/closing.ts, POST /api/mac/closing): every task there moves to the server; the
+     * answer says how many move and how many of them were working (the iPhone's Your computer page does the same).
+     */
+    fun closing() {
+        val a = api ?: return
+        if (busy.value == "closing") return
+        busy.value = "closing"
+        scope.launch {
+            try {
+                val r = json.parseToJsonElement(a.call("/api/mac/closing", "POST", emptyMap<String, Any?>(), long = true)).jsonObject
+                val moving = r["moving"]?.jsonPrimitive?.intOrNull ?: 0
+                val working = r["working"]?.jsonPrimitive?.intOrNull ?: 0
+                note.value = Note(true, closingText(moving, working))
+            } catch (e: Exception) {
+                note.value = Note(false, e.message ?: "Failed.")
+            } finally {
+                if (busy.value == "closing") busy.value = null
+            }
+        }
+    }
+
+    /** A computer that asks to be paired: allow it (also a refused one) or refuse it (it stops asking). POST /api/mac/pairing. */
+    fun pairing(id: String, allow: Boolean) = macCall("/api/mac/pairing", mapOf("allow" to allow, "mac" to id))
+
+    /** A refused computer may ask again. */
+    fun forgetRefused(id: String) = macCall("/api/mac/refused/forget", mapOf("mac" to id))
+
+    private fun macCall(path: String, body: Map<String, Any>) {
+        val a = api ?: return
+        scope.launch {
+            runCatching { a.call(path, "POST", body) }.onFailure { note.value = Note(false, it.message ?: "Failed.") }
+            mac.value = runCatching { json.decodeFromString(MacPage.serializer(), a.call("/api/mac")) }.getOrNull() ?: mac.value
         }
     }
 
@@ -503,3 +544,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         mac.value = null
     }
 }
+
+/** What "I'm closing my computer" started, in the words of the iPhone's Your computer page (MacView.swift `closing`). */
+fun closingText(moving: Int, working: Int): String =
+    if (moving == 0) "No task runs on your computer: close it whenever you like."
+    else "Moving ${if (moving == 1) "1 task" else "$moving tasks"} to the server" +
+        (if (working > 0) ": working ones finish their step, push and go on there (up to a minute)" else "") + "."

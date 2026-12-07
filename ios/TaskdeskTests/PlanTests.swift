@@ -33,7 +33,7 @@ final class PlanTests: XCTestCase {
         let json = #"[{"id":"a","at":1,"kind":"tool","name":"TaskCreate","summary":"","args":"{\"subject\":\"A\"}","result":"Task #1 created"},{"id":"b","at":2,"kind":"tool","name":"TaskCreate","summary":"","args":"{\"subject\":\"B\",\"activeForm\":\"Doing B\"}","result":"Task #2 created"},{"id":"c","at":3,"kind":"tool","name":"TaskUpdate","summary":"","args":"{\"taskId\":\"2\",\"status\":\"in_progress\"}"}]"#
         let events = try JSONDecoder().decode([ChatEvent].self, from: Data(json.utf8))
         let plan = try XCTUnwrap(Plan.of(events))
-        XCTAssertEqual(plan.map(\.text), ["A", "Doing B"])
-        XCTAssertEqual(Plan.head(plan).index, 1)
+        XCTAssertEqual(plan.map(\.text), ["Doing B", "A"]) // work order: the step taken up first
+        XCTAssertEqual(Plan.head(plan).index, 0)
     }
 }

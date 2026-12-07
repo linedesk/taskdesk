@@ -6,6 +6,7 @@ struct TaskdeskApp: App {
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
     @State private var offer: Pairing?
+    @State private var code: CodeLink?
 
     init() {
         KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
@@ -13,6 +14,8 @@ struct TaskdeskApp: App {
         #if DEBUG
         // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs without the alert (debug builds only).
         if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: s), let p = Pairing.from(url: url) { p.save() }
+        // `-demoApp 1`: the built-in demo ("Try the demo"), so screenshots need no Taskdesk of their own.
+        if UserDefaults.standard.bool(forKey: "demoApp") { Demo.reset(); Demo.pairing.save() }
         #endif
     }
 
@@ -26,7 +29,16 @@ struct TaskdeskApp: App {
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Behavior says so.
             .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
             .onOpenURL { url in
+                // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
+                if url.scheme?.lowercased() == "otpauth" {
+                    if store.pairing != nil { code = CodeLink(url: url.absoluteString) }
+                    return
+                }
                 offer = Pairing.from(url: url)
+            }
+            .sheet(item: $code) { c in
+                if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
+                else { BadCodeLink() }
             }
             .alert("Pair with this Taskdesk?", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
                 Button("Pair") { store.pair(p) }
@@ -98,7 +110,7 @@ struct PairView: View {
                 Section {
                     Button("Try the demo") { store.startDemo() }
                 } footer: {
-                    Text("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
+                    HelpText("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
                 }
             }
             .navigationTitle("Pair with Taskdesk")
@@ -162,6 +174,19 @@ struct PairView: View {
             store.pair(p)
         } else {
             badLink = true
+        }
+    }
+}
+
+/// An otpauth:// link the app was opened with (AddCodeSheet).
+struct CodeLink: Identifiable { var url: String; var id: String { url } }
+
+struct BadCodeLink: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ContentUnavailableView("Not a code Taskdesk can keep", systemImage: "exclamationmark.triangle", description: Text("Only time-based one-time codes (TOTP) work. Ask the site for an authenticator-app code."))
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
         }
     }
 }

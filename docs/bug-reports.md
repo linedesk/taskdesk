@@ -4,7 +4,7 @@ People report bugs and ideas to the Taskdesk team from every client, in a few se
 when it hits an error. Same feature on the web, the desktop app (Mac, Windows, Linux), the iPhone and Android.
 
 **GitHub is the preferred way.** Taskdesk is open source and built by agents, so a report works best as an issue in
-`linedesk/taskdesk` (`TASKDESK_REPORT_REPO`) and, when the cause is in reach, a pull request with the fix: the
+`taskdeskdev/taskdesk` (`TASKDESK_REPORT_REPO`) and, when the cause is in reach, a pull request with the fix: the
 project then improves itself. "Take it to GitHub" (the report sheet's main button) and "Fix it on GitHub" (the first
 option of an offer card, `bug-github`) start a new task of the person (`startGithubReport` in `routes/tasks.ts`,
 prompt `githubReportPrompt` in `prompts.ts`) with the masked report (no screenshot) and the person's words. Its agent
@@ -12,6 +12,12 @@ signs the person in to GitHub when needed (a command card), follows CONTRIBUTING
 searches for the same issue, shows the issue text on a card before it posts, opens it with the template, and when it
 can, makes the fix in a fork or a worktree with a test and opens a pull request (`Fixes #…`); it never merges.
 The setup checklist's GitHub step says so too. Sending privately to the team (below) stays for what should not be public.
+
+**Nothing leaves without the person's click, with one exception: care.** Everything on this page waits for the
+person. The nightly care run ([care.md](care.md)) reports failures whose cause is in Taskdesk itself on its own, as an
+issue in the same repo (a duplicate gets a comment instead), with the same masked report and no screenshot, or through
+the private endpoint without a GitHub login. That is on by default and switched in Settings › Care ("Report problems in
+Taskdesk": Issue, Issue and fix, Off); only the person changes it. The manual flows below do not change.
 
 ## What a person sees
 

@@ -1,10 +1,13 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
-import { offerReport } from './bugreport.ts';
+import { notABug, offerReport, reportRepo } from './bugreport.ts';
+import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
+import { isRetroJob, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
 import { activity, type By as ActBy } from './activity.ts';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { can, unsupported, type Engine } from './engines.ts';
@@ -12,19 +15,20 @@ import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
-import { botChatNote, botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
-import { agentAppend, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { botChatNote, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
+import { agentAppend, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { isInboxAgent, readInbox } from './inbox.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
-import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { afterRun, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
-import { claudeSpawnerFor, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
+import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
@@ -34,7 +38,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS } from './computercua.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
-import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
+import { MCP_TOKEN_HEADER, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, accountWorked, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
@@ -55,7 +59,7 @@ import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder } from './mac
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
+import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
 import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
 import { looksReady } from './modelready.ts';
@@ -655,8 +659,11 @@ type Run = {
   tools: Set<string>;
   /** The service stops (drain): the session was ended at a safe point and goes on after the restart (no afterTurn). */
   parked?: boolean;
-  /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). */
+  /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). An
+   *  Antigravity turn under the relay, and a Codex turn after a reattach, have one too. */
   relay?: RelayChild;
+  /** A Codex or Antigravity turn under the relay: what a detach keeps of it (null: not at a point it can let go). */
+  engine?: { snap: () => EngineSnap | null };
   /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
   detaching?: boolean;
   /** When readSession last got a message (the detach waits until the SDK has handed on what it read). */
@@ -722,8 +729,14 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
 
 /** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
  *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
-function stepListHooks(): NonNullable<Options['hooks']>['UserPromptSubmit'] {
-  return [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: STEP_LIST_NOTE } })] }];
+function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromptSubmit'] {
+  return [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: stepListNote(taskId) } })] }];
+}
+
+/** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
+export function stepListNote(taskId: string): string {
+  const open = (planOf(getEvents(taskId), { stale: true }) ?? []).filter((p) => p.status !== 'completed');
+  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open)}` : STEP_LIST_NOTE;
 }
 
 /** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
@@ -731,7 +744,7 @@ function stepListHooks(): NonNullable<Options['hooks']>['UserPromptSubmit'] {
 function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks'] | undefined {
   const chat = chatHooks(task, fresh);
   const heavy = here && heavyOn() ? heavyHooks() : null;
-  const steps = isChat(task) || task.incognito ? null : stepListHooks();
+  const steps = isChat(task) || task.incognito ? null : stepListHooks(task.id);
   if (!heavy && !steps) return chat;
   return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), ...(heavy ? { PreToolUse: heavy } : {}) };
 }
@@ -1477,7 +1490,16 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
 }
 
 /** A session that a restart of the service need not end: Claude Code runs under the relay and is still there. */
-const detachable = (run: Run) => !!run.relay && !run.relay.gone && run.relay.exitCode === null && !run.parked;
+const detachable = (run: Run) => {
+  if (run.parked) return false;
+  const relayOk = !!run.relay && !run.relay.gone && run.relay.exitCode === null;
+  // A Codex turn the SDK runs has no RelayChild here (codexas.ts holds it): its relay is there while the turn is.
+  if (run.engine) return run.engine.snap() !== null && (!run.relay || relayOk);
+  return relayOk;
+};
+
+/** Codex and agy under the relay: where the server's wrapper runs them there (not TASKDESK_RELAY=off). */
+const engineRelayOn = () => isMultiplayer() && process.env.TASKDESK_RELAY !== 'off' && wrapperHasEngineRelay();
 
 /** The relay for a new session (where the server's wrapper has it), or the attach of a reattach. Incognito boxes and
  *  everything off this server start as before. */
@@ -1719,7 +1741,7 @@ const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mc
 
 /** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
  *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
-function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id)) {
+function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const key = readKeyFor(p.key, owner?.id ?? null);
   const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
@@ -1729,6 +1751,8 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
     // TASKDESK_MCP_TOKEN: the task's token for its connectors (env_http_headers), a secret of the unit, never argv.
     Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
+    // Under the relay: the turn outlives a restart of the service (detach, codexReattach).
+    if (relay) env.TASKDESK_CODEX_RELAY = '1';
   }
   return new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
@@ -1768,13 +1792,14 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   run.unit = unitForTask(task.id);
   const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
+  const relayed = shared && engineRelayOn();
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     mcp_servers: {
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
-  });
+  }, run.unit, relayed);
   const opts: ThreadOptions = {
     model: task.model || undefined,
     workingDirectory: task.cwd,
@@ -1785,13 +1810,22 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     webSearchMode: 'live',
   };
   const toolEvents = new Map<string, string>();
+  run.toolEvents = toolEvents;
   for (let attempt = 0; ; attempt++) {
     const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
     let seen = false;
+    // Lines of the CLI's output handled here (one event per line): after a restart the reattach reads the relay from
+    // the start and skips them.
+    let lines = 0;
+    // Before its first event the CLI may not run yet (nothing to let go): such a turn drains the old way.
+    if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines } : null) };
     try {
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
+        // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
+        if (run.detaching) await new Promise<never>(() => {});
         seen = true;
+        lines++;
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
       }
       return;
@@ -1817,6 +1851,59 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     await codexTurn(task, run, provider, message);
   } finally {
     endEngineTurn(task);
+  }
+}
+
+/**
+ * The second half of a Codex turn a restart interrupted: the CLI went on under the relay. The relay still has its
+ * output from the start; the lines the old service handled are skipped, the rest go on as in codexTurn, until the CLI
+ * exits. (Codex's own calls to Taskdesk's MCP endpoint that came during the restart failed: the agent sees an error.)
+ */
+async function codexReattach(task: Task, run: Run, provider: Provider, snap: RelaySnap) {
+  const eng = snap.engine as Extract<EngineSnap, { kind: 'codex' }>;
+  run.inbox.close();
+  try {
+    // The connectors at /mcp/<task>/<name> again: Codex still calls them.
+    await engineServers(task, run);
+    run.unit = snap.unit;
+    let stderr = '';
+    const child = engineRelay(taskOwner(task), 'codex', [], { cwd: task.cwd, unit: snap.unit, attach: { from: 0 }, onStderr: (d) => (stderr = (stderr + d).slice(-4000)) });
+    run.relay = child;
+    const ended = new Promise<number | null>((r) => child.once('exit', (code: number | null) => r(code)));
+    child.on('error', (e: Error) => console.error(`[${task.id}] codex reattach: ${e.message}`));
+    const toolEvents = run.toolEvents ?? new Map<string, string>();
+    run.toolEvents = toolEvents;
+    let lines = 0;
+    run.engine = { snap: () => ({ kind: 'codex', lines }) };
+    const onAbort = () => child.kill('SIGTERM');
+    run.abort.signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+        run.lastMsgAt = Date.now();
+        // A detach of this turn (the next restart): wait; once let go, nothing more is handled here.
+        while (run.detaching && !run.parked) await wait(50);
+        if (run.parked) await new Promise<never>(() => {});
+        lines++;
+        if (lines <= eng.lines) continue;
+        let e: ThreadEvent;
+        try {
+          e = JSON.parse(line) as ThreadEvent;
+        } catch {
+          continue;
+        }
+        handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+      }
+      const code = await ended;
+      if (child.gone || run.abort.signal.aborted) return;
+      if (code !== 0) {
+        if (CODEX_SIGNED_OUT.test(stderr)) throw new Error(codexSignedOut(provider, ownerName(task)));
+        throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
+      }
+    } finally {
+      run.abort.signal.removeEventListener('abort', onAbort);
+    }
+  } finally {
+    if (!run.parked) endEngineTurn(task);
   }
 }
 
@@ -1930,18 +2017,86 @@ const AGY_NOTE = `
 The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser) and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
-/** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. */
-function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): ChildProcess {
+/** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. A
+ *  turn's agy (`run`) runs under the relay where the server has it: the turn outlives a restart of the service. */
+function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): AcpChild & { exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (s?: NodeJS.Signals) => boolean } {
   const args = ['acp', '--dangerously-skip-permissions'];
   if (isMultiplayer()) {
     const owner = taskOwner(task);
     if (run) run.unit = unit;
+    if (run && engineRelayOn()) {
+      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit });
+      run.relay = rc;
+      return rc;
+    }
     return runAs(owner, 'agy', args, { cwd: task.cwd, unit });
   }
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))) as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+type AgyChild = ReturnType<typeof agyProcess>;
+
+/** The chat side of an agy turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
+function agyUpdates(task: Task, names: string[], toolEvents: Map<string, string>) {
+  return new Updates({
+    text: (text) => addEvent(task.id, { kind: 'assistant', text }),
+    tool: (id, ev) => {
+      const known = toolEvents.get(id);
+      if (known) patchEvent(task.id, known, ev);
+      else toolEvents.set(id, addEvent(task.id, ev).id);
+    },
+    context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
+  }, ['taskdesk', ...names]);
+}
+
+const agyAcp = (child: AgyChild, updates: Updates) => new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
+
+/**
+ * The part of an agy turn from its prompt on, also for a reattach: waits for the prompt's answer, maps errors, and
+ * ends the process and its unit. A detach (the service stops) leaves the prompt open: this never returns then.
+ */
+async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: () => AgyChild; acp: () => Acp; updates: Updates; sessionId: () => string | null }, body: () => Promise<{ stopReason?: string }>) {
+  const stop = () => {
+    const sessionId = t.sessionId();
+    if (sessionId) t.acp().notify('session/cancel', { sessionId });
+    // A turn that does not end on cancel within a few seconds: the process goes (the session is saved as it goes).
+    setTimeout(() => {
+      const child = t.child();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    }, 5000).unref();
+  };
+  run.abort.signal.addEventListener('abort', stop, { once: true });
+  try {
+    const r = await body();
+    t.updates.flush();
+    run.outcome.lastText = t.updates.last;
+    if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = true;
+    else if (r.stopReason === 'refusal') run.outcome.error = 'Antigravity refused to go on with this request.';
+  } catch (e) {
+    t.updates.flush();
+    run.outcome.lastText = t.updates.last;
+    if (run.abort.signal.aborted) {
+      run.outcome.aborted = true;
+      return;
+    }
+    const acp = t.acp();
+    const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
+    if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
+    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
+      const ms = resetsIn(text);
+      run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    } else run.outcome.error = (e as Error).message;
+  } finally {
+    run.abort.signal.removeEventListener('abort', stop);
+    const child = t.child();
+    child.stdin?.end();
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    // Wait until the unit is gone: the next turn of this task starts in the same unit name.
+    if (isMultiplayer() && run.unit) await stopRunAs(run.unit).catch(() => {});
+  }
 }
 
 /**
@@ -1954,27 +2109,14 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
   const names = await engineServers(task, run);
   let child = agyProcess(task, run);
   const toolEvents = new Map<string, string>();
-  const updates = new Updates({
-    text: (text) => addEvent(task.id, { kind: 'assistant', text }),
-    tool: (id, ev) => {
-      const known = toolEvents.get(id);
-      if (known) patchEvent(task.id, known, ev);
-      else toolEvents.set(id, addEvent(task.id, ev).id);
-    },
-    context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
-  }, ['taskdesk', ...names]);
-  const open = () => new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
-  let acp = open();
+  run.toolEvents = toolEvents;
+  const updates = agyUpdates(task, names, toolEvents);
+  let acp = agyAcp(child, updates);
   let sessionId: string | null = null;
-  const stop = () => {
-    if (sessionId) acp.notify('session/cancel', { sessionId });
-    // A turn that does not end on cancel within a few seconds: the process goes (the session is saved as it goes).
-    setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    }, 5000).unref();
-  };
-  run.abort.signal.addEventListener('abort', stop, { once: true });
-  try {
+  // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
+  let promptId: number | null = null;
+  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names }) };
+  await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     try {
       await init();
@@ -1984,7 +2126,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
       if (!(isMultiplayer() && run.unit && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
       child = agyProcess(task, run);
-      acp = open();
+      acp = agyAcp(child, updates);
       await init();
     }
     const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
@@ -2018,30 +2160,36 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
       }
     }
     if (run.abort.signal.aborted) throw new Error('stopped');
-    const r = await acp.request<{ stopReason?: string }>('session/prompt', { sessionId, prompt: [{ type: 'text', text: message }] });
-    updates.flush();
-    run.outcome.lastText = updates.last;
-    if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = true;
-    else if (r.stopReason === 'refusal') run.outcome.error = 'Antigravity refused to go on with this request.';
-  } catch (e) {
-    updates.flush();
-    run.outcome.lastText = updates.last;
-    if (run.abort.signal.aborted) {
-      run.outcome.aborted = true;
-      return;
-    }
-    const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
-    if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
-    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
-      const ms = resetsIn(text);
-      run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else run.outcome.error = (e as Error).message;
+    const prompt = acp.request<{ stopReason?: string }>('session/prompt', { sessionId, prompt: [{ type: 'text', text: message }] });
+    promptId = acp.lastId;
+    return prompt;
+  });
+}
+
+/**
+ * The second half of an agy turn a restart interrupted: agy went on under the relay; a new client attaches from the
+ * offset, answers the agent's requests the old service had not answered, and waits for the same prompt's answer.
+ */
+async function agyReattach(task: Task, run: Run, provider: Provider, snap: RelaySnap) {
+  const eng = snap.engine as Extract<EngineSnap, { kind: 'antigravity' }>;
+  run.inbox.close();
+  // The connectors at /mcp/<task>/<name> again: agy's bridges still call them.
+  const names = await engineServers(task, run);
+  run.unit = snap.unit;
+  const child = engineRelay(taskOwner(task), 'agy', [], { cwd: task.cwd, unit: snap.unit, attach: { from: snap.offset, replay: snap.pending } });
+  run.relay = child;
+  child.stdout.on('data', () => (run.lastMsgAt = Date.now()));
+  const toolEvents = run.toolEvents ?? new Map<string, string>();
+  run.toolEvents = toolEvents;
+  const updates = agyUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents);
+  updates.restore(eng.text);
+  const acp = agyAcp(child, updates);
+  const prompt = acp.adopt<{ stopReason?: string }>(eng.promptId, eng.nextId);
+  run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
+  try {
+    await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId }, () => prompt);
   } finally {
-    run.abort.signal.removeEventListener('abort', stop);
-    child.stdin?.end();
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    // Wait until the unit is gone: the next turn of this task starts in the same unit name.
-    if (isMultiplayer() && run.unit) await stopRunAs(run.unit).catch(() => {});
+    endEngineTurn(task);
   }
 }
 
@@ -2616,6 +2764,11 @@ async function settleTurn(taskId: string, run: Run) {
     crashTries.delete(taskId);
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'error' });
+    // Care (care.ts): into the failure log; a scheduled run's error also starts the repair.
+    if (!notABug(outcome.error)) {
+      const job = scheduled && jobId ? task.workflow?.jobs.find((j) => j.id === jobId) : undefined;
+      careFailure(task, { kind: 'turn-error', text: outcome.error, ...(job ? { job: job.id, cron: job.cron } : {}) });
+    }
     // Offer a bug report to the Taskdesk team (bugreport.ts: not for limits, sign-ins or offers turned off).
     try {
       offerReport(taskId, 'error', outcome.error);
@@ -3407,7 +3560,12 @@ type RunSnap = {
   reopen: string[];
   scheduled: boolean;
 } & Pick<Run, 'before' | 'asked' | 'askedIds' | 'prior' | 'fresh' | 'keepFresh' | 'compact'>;
-type RelaySnap = Omit<NonNullable<Task['relay']>, 'run'> & { run: RunSnap };
+/** A Codex or agy turn under the relay, for the reattach: Codex's lines the service handled; agy's session, the id of
+ *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
+type EngineSnap =
+  | { kind: 'codex'; lines: number }
+  | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[] };
+type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
 /** The state of a run for after the restart (all plain data). */
 export function snapshotRun(taskId: string, run: Run): RunSnap {
@@ -3467,28 +3625,47 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
  */
 async function detach(taskId: string, run: Run): Promise<void> {
   const relay = run.relay;
-  if (!relay || run.detaching) return;
+  if ((!relay && !run.engine) || run.detaching) return;
   run.detaching = true;
-  relay.hold();
-  const until = Date.now() + 15_000;
-  while (Date.now() < until && relay.openRequests().length) await wait(100);
-  // Quiet for a moment: readSession has what the SDK read, and what the SDK wrote went through the attach.
-  const quiet = Date.now() + 3_000;
-  while (Date.now() < quiet && Date.now() - Math.max(run.lastMsgAt ?? 0, relay.lastWriteAt) < 300) await wait(50);
-  if (relay.exitCode !== null || relay.gone) {
-    // Ended meanwhile: the turn finishes as usual (or the restart resumes it).
-    run.detaching = false;
-    relay.release();
-    return;
+  if (relay) {
+    relay.hold();
+    const until = Date.now() + 15_000;
+    while (Date.now() < until && relay.openRequests().length) await wait(100);
+    // Quiet for a moment: readSession has what the SDK read, and what the SDK wrote went through the attach.
+    const quiet = Date.now() + 3_000;
+    while (Date.now() < quiet && Date.now() - Math.max(run.lastMsgAt ?? 0, relay.lastWriteAt) < 300) await wait(50);
+    if (relay.exitCode !== null || relay.gone) {
+      // Ended meanwhile: the turn finishes as usual (or the restart resumes it).
+      run.detaching = false;
+      relay.release();
+      return;
+    }
   }
+  const engine = run.engine?.snap() ?? undefined;
   const t = getTask(taskId);
   const unsent = [...run.inbox.takeUnsent(), ...run.inbox.late, ...run.inbox.held];
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
-  const snap: RelaySnap = { unit: run.unit ?? unitForTask(taskId), offset: relay.offset, pending: relay.openRequests(), at: Date.now(), init: relay.initResponse, run: snapshotRun(taskId, run) };
+  // Codex and agy reach Taskdesk's MCP endpoint with the task's token: it must stay the same after the restart.
+  const snap: RelaySnap = { unit: run.unit ?? unitForTask(taskId), offset: relay?.offset ?? 0, pending: relay?.openRequests() ?? [], at: Date.now(), init: relay?.initResponse, run: snapshotRun(taskId, run), ...(engine ? { engine, token: mcpTokenFor(taskId) } : {}) };
   if (t) updateTask(taskId, { busy: true, relay: snap as unknown as Task['relay'], queue: [...t.queue, ...unsent.map((p) => ({ text: p.text, mode: run.mode }))] });
   run.parked = true;
-  relay.detach();
+  if (relay) relay.detach();
+  // A Codex turn the SDK runs: codexas.ts holds the attach; SIGUSR2 lets go of it without ending the unit.
+  else signalCodexAs(run.unit ?? unitForTask(taskId));
+}
+
+/** SIGUSR2 to this service's codexas.ts processes of `unit` (children of the SDK's spawn, found in /proc). */
+function signalCodexAs(unit: string) {
+  for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) !== process.pid) continue;
+      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('codexas.ts')) continue;
+      if (!fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`TASKDESK_CODEX_UNIT=${unit}`)) continue;
+      process.kill(Number(pid), 'SIGUSR2');
+    } catch {}
+  }
 }
 
 /**
@@ -3568,6 +3745,7 @@ export function recover() {
     }
     const snap = (t.relay ?? null) as RelaySnap | null;
     if (snap) updateTask(t.id, { relay: null });
+    if (snap?.token) restoreMcpToken(t.id, snap.token);
     if (!t.busy) continue;
     updateTask(t.id, { busy: false });
     const queued = t.queue.map((q) => q.text);
@@ -3583,10 +3761,11 @@ export function recover() {
   }
 }
 
-/** A snapshot this start can attach to: a Claude Code session of a person on this server, from the last few minutes. */
+/** A snapshot this start can attach to: a session (Claude Code, Codex, agy) of a person on this server, of the engine
+ *  the task still has, from the last few minutes. */
 function reattachable(t: Task, snap: RelaySnap): boolean {
   if (!isMultiplayer() || !t.owner || t.incognito || t.status === 'archived') return false;
-  if (engineOf(getProvider(t.provider)) !== 'claude' || snap.unit !== unitForTask(t.id)) return false;
+  if (engineOf(getProvider(t.provider)) !== (snap.engine?.kind ?? 'claude') || snap.unit !== unitForTask(t.id)) return false;
   return Date.now() - snap.at < 30 * 60_000 && Number.isSafeInteger(snap.offset);
 }
 
@@ -3624,7 +3803,10 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
   console.log(`[${t.id}] attaching again to its session (offset ${snap.offset}, ${snap.pending.length} open request(s))`);
   await driveTurn(t, run, provider, async () => {
     try {
-      await runClaude(getTask(t.id) ?? t, run, provider, '', [], snap);
+      const task = getTask(t.id) ?? t;
+      if (snap.engine?.kind === 'codex') await codexReattach(task, run, provider, snap);
+      else if (snap.engine?.kind === 'antigravity') await agyReattach(task, run, provider, snap);
+      else await runClaude(task, run, provider, '', [], snap);
     } catch (e) {
       if (!run.lastMsgAt && !run.abort.signal.aborted) {
         console.error(`[${t.id}] reattach failed, resuming the session instead: ${String(e)}`);
@@ -3804,6 +3986,7 @@ export function tick() {
   resumeOnServerAccount();
   if (!isServer()) returnFromLimit();
   fireReminders(now);
+  startRepairs(now);
   for (const t of listTasks()) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
@@ -3855,6 +4038,9 @@ async function gated(t: Task, job: WorkflowJob) {
   if (isMultiplayer() && !owner) return;
   const result = await runGate(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const d = gateDecision(result);
+  // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
+  const gf = gateFailure(result);
+  if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${(result.err || result.out).trim().slice(-800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
   const now = getTask(t.id);
   if (!now?.workflow) return;
@@ -3873,6 +4059,78 @@ async function gated(t: Task, job: WorkflowJob) {
   startRun(t.id, job, d.note);
 }
 
+/** Care (care.ts): records a failure in the task owner's log and queues the immediate repair when it is due. */
+function careFailure(t: Task, input: Omit<FailureInput, 'task' | 'title'>) {
+  if (t.incognito) return;
+  try {
+    const person = t.owner ?? null;
+    const on = getSettings(person).careRepair && process.env.TASKDESK_CARE_REPAIR !== 'off';
+    withCare(person, (file) => {
+      const f = addFailure(file, { ...input, task: t.id, title: t.title });
+      if (wantsRepair(file, f, on)) queueRepair(file, f);
+    });
+  } catch (e) {
+    console.error(`care: ${t.id}:`, (e as Error).message);
+  }
+}
+
+/** A job ran fine: its open failures in the log are fixed (written only when there were some). */
+function careFine(t: Task, jobId: string) {
+  try {
+    const file = loadCare(t.owner ?? null);
+    if (jobRanFine(file, t.id, jobId)) saveCare(t.owner ?? null, file);
+  } catch {
+    // nothing logged
+  }
+}
+
+/**
+ * Immediate repairs (care.ts): a queued repair starts a turn in its task as soon as the task is free (not working, no
+ * limit, not put away with a reminder), with the failure, the job and what to do (`careRepairPrompt`). It ends like a
+ * scheduled run ("Quiet:" stays in Workflows). One that finds no free moment in REPAIR_WAIT_MS is dropped; the nightly
+ * care run sweeps it.
+ */
+export function startRepairs(now = Date.now()) {
+  let queued: ReturnType<typeof queuedRepairs>;
+  try {
+    queued = queuedRepairs();
+  } catch {
+    return;
+  }
+  for (const { person, failure: f } of queued) {
+    const t = getTask(f.task);
+    if (!t || t.incognito) {
+      setRepair(person, f.id, 'dropped', 'the task is gone');
+      continue;
+    }
+    if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
+      setRepair(person, f.id, 'dropped', 'repairs are off');
+      continue;
+    }
+    if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
+      setRepair(person, f.id, 'dropped', 'the task was not free in time');
+      continue;
+    }
+    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || t.placeWait) continue;
+    const job = t.workflow?.jobs.find((j) => j.id === f.job);
+    setRepair(person, f.id, 'started');
+    activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
+    // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
+    if (job) scheduledRuns.add(t.id);
+    void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system');
+  }
+}
+
+/** Care's hourly sweep: Bots that are stuck (an error, a usage limit) go into their owner's failure log, once a day. */
+export function careSweep() {
+  for (const t of listTasks()) {
+    if (!t.bot || t.status === 'archived' || t.incognito) continue;
+    const stuck = statsOf(t, [], 0).stuck;
+    // Paused after failed runs is in the log already (countFailure).
+    if (stuck && stuck.why !== 'paused after failed runs') careFailure(t, { kind: 'stuck', text: `The Bot is stuck: ${stuck.why}.` });
+  }
+}
+
 /**
  * A scheduled run of `jobId` ended: a "Failed:" end counts, any other end starts the count again. After FAIL_PAUSE
  * failed runs in a row the job pauses (tick skips it) and Taskdesk shows one card. True when it paused now.
@@ -3881,7 +4139,14 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   const wf = getTask(taskId)?.workflow;
   const job = wf?.jobs.find((j) => j.id === jobId);
   if (!wf || !job || job.paused) return false;
-  const r = afterRun(job.failures, isFailedEnd(lastText));
+  const failed = isFailedEnd(lastText);
+  const r = afterRun(job.failures, failed);
+  // Care (care.ts): a failed run goes into the failure log (and starts the repair at its first failure); a good run
+  // marks the job's earlier failures fixed.
+  const t0 = getTask(taskId)!;
+  if (failed) careFailure(t0, { kind: 'run-failed', job: job.id, cron: job.cron, text: lastText.trim() });
+  else careFine(t0, job.id);
+  if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${lastText.trim().replace(/^failed:\s*/i, '').slice(0, 500)}` });
   if (r.failures === (job.failures ?? 0) && !r.pause) return false;
   updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now() } : {}) } : j)) } });
   if (!r.pause) return false;
@@ -3932,6 +4197,9 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
   const fresh = (!!job.fresh || !!t.bot) && engineOf(getProvider(t.provider)) === 'claude' && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t));
+  // The nightly retro job is the nightly care run too (docs/care.md): its care steps go along, for the job's owner.
+  const care = isRetroJob(job.prompt) && careForJob(job.prompt, t.owner ?? null) ? careNightlyNote({ n: ownerName(t), reports: getSettings(t.owner ?? null).careReports, server: isServer(), repo: reportRepo(), kit: retroKit() }) : '';
+  prompt += care;
   if (fresh) {
     // The first message is the same every run (the prompt cache holds it); the gate's output goes to run_input.
     const model = runModelOf(job, !!t.route);
@@ -3940,7 +4208,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t));
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t)) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }

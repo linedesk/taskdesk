@@ -17,6 +17,19 @@ import SwiftUI
 
     var unlocked: Bool { !opened.isEmpty }
 
+    /// Pages of these vaults on screen (the list and a vault pushed from it). Pushing a vault hides the list, so the
+    /// list's onDisappear alone must not lock: only leaving all of them (or the app going to the background) does.
+    private var shown = 0
+    func appeared() { shown += 1 }
+    func disappeared() {
+        shown -= 1
+        // A push shows the new page before or after the old one leaves; look again once the move is done.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            if shown <= 0 { lock() }
+        }
+    }
+
     func load(_ api: API?) async {
         guard let api else { return }
         await PwShared.sendSaves(api)
@@ -66,11 +79,11 @@ import SwiftUI
     /// The usernames for the logins iOS offers above the keyboard (only after an unlock: they are sealed).
     private func publishAutoFill() {
         guard let page else { return }
-        var entries: [(host: String, user: String, record: String)] = []
+        var entries: [PwShared.Entry] = []
         for v in page.vaults where opened[v.slug] != nil {
-            for it in v.items where !it.archived && it.kind == "login" && it.fields["password"] != nil {
+            for it in v.items where !it.archived && it.kind == "login" && (it.fields["password"] != nil || it.fields["otp"] != nil) {
                 let user = value(v, it, "username") ?? ""
-                for h in it.hosts { entries.append((h, user, "\(v.slug)/\(it.id)")) }
+                for h in it.hosts { entries.append(.init(host: h, user: user, record: "\(v.slug)/\(it.id)", title: it.title, password: it.fields["password"] != nil, code: it.fields["otp"] != nil)) }
             }
         }
         PwShared.publish(entries)
@@ -146,13 +159,14 @@ struct PasswordVaultsLink: View {
         Section {
             NavigationLink { PasswordVaultsView() } label: { Label("Passwords", systemImage: "key.horizontal") }
         } footer: {
-            Text("Your vaults in Taskdesk: open, change, and set how much agents may use them.")
+            HelpText("Your vaults in Taskdesk: open, change, and set how much agents may use them.")
         }
     }
 }
 
 struct PasswordVaultsView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var s = PwSession()
 
     var body: some View {
@@ -173,7 +187,7 @@ struct PasswordVaultsView: View {
                         }
                     }
                 } footer: {
-                    Text(s.unlocked ? "Open until you leave this page." : "To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk.")
+                    HelpText(s.unlocked ? "Open until you leave this page." : "To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk.")
                 }
                 Section {
                     if s.unlocked {
@@ -189,7 +203,9 @@ struct PasswordVaultsView: View {
         .navigationTitle("Passwords")
         .task { await s.load(store.api) }
         .refreshable { await s.load(store.api) }
-        .onDisappear { s.lock() }
+        .onAppear { s.appeared() }
+        .onDisappear { s.disappeared() }
+        .onChange(of: scenePhase) { _, p in if p == .background { s.lock() } }
     }
 }
 
@@ -210,7 +226,7 @@ struct PwVaultView: View {
                     Picker(selection: Binding(get: { v.level }, set: { l in Task { await s.setLevel(store.api, vault: v, level: l) } })) {
                         ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
                     } label: { Text("Agents") }
-                } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
+                } footer: { HelpText(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
                 let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
                 Section {
                     ForEach(items) { it in
@@ -227,6 +243,8 @@ struct PwVaultView: View {
         }
         .searchable(text: $query)
         .navigationTitle(vault?.name ?? "")
+        .onAppear { s.appeared() }
+        .onDisappear { s.disappeared() }
         .toolbar {
             if s.unlocked { Button { adding = true } label: { Image(systemName: "plus") } }
         }

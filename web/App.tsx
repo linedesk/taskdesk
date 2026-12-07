@@ -64,6 +64,7 @@ import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
+import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
@@ -422,8 +423,6 @@ export function App() {
   const [privateSide, setPrivateSide] = useState(false);
   // What is set up here (caps.ts): keys, commands and Settings rows show only with their prerequisite.
   const [srvCaps, setSrvCaps] = useState<ServerCaps>(getCaps());
-  // Claude in Chrome in any Chrome profile (the setup check): without it the footer's Chrome line stays quiet.
-  const [extensionAnywhere, setExtensionAnywhere] = useState(true);
   // The WhatsApp chat (⇧H, WhatsApp.tsx): only when the server runs it (/api/setup `whatsapp`), never on the private side.
   const [waOn, setWaOn] = useState(false);
   const [wa, setWa] = useState<WhatsAppSummary | null>(null);
@@ -444,7 +443,6 @@ export function App() {
         setPrivateSide(!!s.private);
         setCaps({ incognito: s.mode === "server", ...(s.incognito !== undefined ? { incognito: s.incognito } : {}), ...s.caps });
         setSrvCaps(getCaps());
-        setExtensionAnywhere(!!s.extension);
         setWaOn(!!s.whatsapp && !s.private);
       })
       .catch(() => {});
@@ -1220,7 +1218,7 @@ export function App() {
       .then((r) => {
         setBugOffers(r.offers);
         setBugRows(r.reports);
-        setBugGithub({ repo: r.repo ?? "linedesk/taskdesk", login: r.github ?? null });
+        setBugGithub({ repo: r.repo ?? "taskdeskdev/taskdesk", login: r.github ?? null });
       })
       .catch(() => setBugRows([]));
   }, []);
@@ -1241,6 +1239,39 @@ export function App() {
   useEffect(() => {
     if (settings === "reports" || bugOffers === null) loadBugReports();
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Settings › Care (docs/care.md): one status call, loaded while the section is open (every 30 s).
+  const [care, setCare] = useState<CareStatus | null>(null);
+  useEffect(() => {
+    if (settings !== "care") return;
+    let live = true;
+    const load = () => api.care().then((c) => live && setCare(c)).catch(() => {});
+    load();
+    const t = setInterval(load, 30_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [settings]);
+  const changeCare = useCallback(
+    (body: { repair?: boolean; reports?: CareReports; nightly?: boolean }, done: string) => {
+      setCare((c) => (c ? { ...c, settings: { ...c.settings, ...(body.repair !== undefined ? { repair: body.repair } : {}), ...(body.reports ? { reports: body.reports } : {}) }, nightly: body.nightly !== undefined ? { ...c.nightly, on: body.nightly } : c.nightly } : c));
+      api
+        .setCare(body)
+        .then((c) => {
+          setCare(c);
+          flash(done);
+        })
+        .catch((e) => {
+          flash((e as Error).message);
+          api.care().then(setCare).catch(() => {});
+        });
+    },
+    [flash],
+  );
+  const openCareTask = useCallback((id: string) => {
+    setSettings(null);
+    setSelected(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
     record(`Follow-ups in the same task ${on ? "on" : "off"}`, () => togglesRef.current.toggleSameTask());
@@ -2728,6 +2759,13 @@ export function App() {
         run: () => setSettings("usage"),
       },
       {
+        id: "care",
+        label: "Care: updates, repairs and reports…",
+        group: "Taskdesk",
+        hint: "How Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Taskdesk project",
+        run: () => setSettings("care"),
+      },
+      {
         id: "account",
         label: "AI models and providers…",
         group: "Taskdesk",
@@ -3648,6 +3686,7 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
     { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
+    { id: "care", label: "Care", group: "Taskdesk" },
     { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
@@ -3751,6 +3790,74 @@ export function App() {
             </SetGroup>
           </>
         );
+      case "care": {
+        // Settings › Care (docs/care.md): one place for how Taskdesk keeps itself healthy.
+        const up = care ? updateLine(care.update) : null;
+        return (
+          <>
+            <SetTitle title="Care" />
+            {care === null && (
+              <SetGroup>
+                <SetRow label="Loading…" />
+              </SetGroup>
+            )}
+            {care && (
+              <>
+                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
+                  <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer updates itself within 5 minutes of a change; the nightly care run checks it"}>
+                    <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
+                    {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
+                      <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
+                        Update now <kbd>⇧U</kbd>
+                      </button>
+                    )}
+                  </SetRow>
+                  {server && srvUpdate?.admin && srvUpdate.installed && <SetSwitch label="Automatic updates" tip="Admins only: the server follows its channel by itself" on={srvUpdate.auto !== false} onChange={(on) => askSrvUpdate({ auto: on }, on ? "Automatic updates on" : "Automatic updates off")} />}
+                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
+                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
+                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
+                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
+                      {REPORT_CHOICES.map((c) => (
+                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
+                          {c.label}
+                        </button>
+                      ))}
+                    </span>
+                  </SetRow>
+                  <SetRow label="Last nightly run" tip="What the nightly care run did last">
+                    <span className="muted">{nightlyLine(care.nightly)}</span>
+                    {care.nightly.taskId && (
+                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
+                        Open
+                      </button>
+                    )}
+                  </SetRow>
+                </SetGroup>
+                <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
+                  {care.failures.length === 0 && <SetRow label="None" />}
+                  {care.failures.slice(0, 20).map((f) => {
+                    const st = failureState(f);
+                    return (
+                      <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
+                        {f.report?.url ? (
+                          <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
+                            {st.text}
+                          </a>
+                        ) : (
+                          <span className={`badge ${st.tone}`}>{st.text}</span>
+                        )}
+                        <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
+                          Open
+                        </button>
+                      </SetRow>
+                    );
+                  })}
+                </SetGroup>
+              </>
+            )}
+          </>
+        );
+      }
       case "reports":
         return (
           <>
@@ -3761,7 +3868,7 @@ export function App() {
                   Report a bug <kbd>⇧Q</kbd>
                 </button>
               </SetRow>
-              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "linedesk/taskdesk"}, opened by your agents with your GitHub login`}>
+              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "taskdeskdev/taskdesk"}, opened by your agents with your GitHub login`}>
                 {bugGithub?.login ? (
                   <span className="muted">Signed in as {bugGithub.login}</span>
                 ) : (
@@ -4092,8 +4199,6 @@ export function App() {
   );
   // The To-dos badge of the phone's bottom bar: the open to-dos of my done cards.
   const todoCount = tasks.reduce((n, t) => n + (!mp || isMine(t) ? (t.openTodos?.length ?? 0) : 0), 0);
-  // Claude in Chrome never set up (no profile has the extension): nothing to warn about, the line stays away.
-  const chromeOdd = extensionAnywhere && (!account?.chrome || !account.chrome.extension || (!!account.code && !!account.chrome.email && account.chrome.email !== account.code.email));
   return (
     <TaskActions.Provider value={taskActions}>
     <div
@@ -4436,7 +4541,7 @@ export function App() {
         {server && macPage?.side === "server" && macPage.pending && (
           <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your computer · ⇧D">
             <span className="team-state" />
-            {macPage.pending.name} wants to connect as your computer
+            {macPage.pending.hostName ?? macPage.pending.name} waits for your OK to run your tasks
             <kbd>⇧D</kbd>
           </button>
         )}
@@ -4453,20 +4558,12 @@ export function App() {
             name={me?.name || "You"}
             admin={!!(mp && me?.admin)}
             connected={connected}
-            lines={[
-              { k: "Code", v: privateSide ? "Server accounts, then this computer" : (account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in")) },
-              ...(!server && chromeOdd
-                ? [{
-                    k: "Chrome",
-                    v: account?.chrome ? account.chrome.email || account.chrome.profile : "not found",
-                    warn: account?.chrome && !account.chrome.extension ? "no Claude extension" : undefined,
-                  }]
-                : []),
-              ...(models.use ? [{ k: "Tasks", v: models.label(models.use), strong: true }] : []),
-            ]}
-            onAccounts={() => setAccounts(true)}
             onSettings={() => setSettings("general")}
-            onHelp={() => setHelp(true)}
+            onUsage={() => setAccounts(true)}
+            onShortcuts={() => setHelp(true)}
+            onTour={() => setTour(true)}
+            onReport={() => void openReport({ task: task?.id ?? null })}
+            onSignOut={inElectron && changeServerApp() ? changeServer : undefined}
           />
         </div>
         {phone && (

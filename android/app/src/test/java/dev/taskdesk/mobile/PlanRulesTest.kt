@@ -28,7 +28,7 @@ class PlanRulesTest {
             val events = o["events"]!!.jsonArray.map { e ->
                 val x = e.jsonObject
                 fun s(k: String) = x[k]?.jsonPrimitive?.contentOrNull
-                PlanRules.Ev(s("kind")!!, s("name"), s("args"), s("result"), x.containsKey("hidden"))
+                PlanRules.Ev(s("kind")!!, s("name"), s("args"), s("result"), x.containsKey("hidden"), s("by"))
             }
             val plan = PlanRules.of(events)
             val want = (o["plan"] as? JsonArray)?.map { i ->
@@ -51,7 +51,7 @@ class PlanRulesTest {
             {"id":"b","kind":"tool","name":"TaskCreate","args":"{\"subject\":\"B\",\"activeForm\":\"Doing B\"}","result":"Task #2 created"},
             {"id":"c","kind":"tool","name":"TaskUpdate","args":"{\"taskId\":\"2\",\"status\":\"in_progress\"}"}]"""
         val plan = PlanRules.ofChat(json.decodeFromString<List<ChatEvent>>(text))!!
-        assertEquals(listOf("A", "Doing B"), plan.map { it.text })
-        assertEquals(1, PlanRules.head(plan).index)
+        assertEquals(listOf("Doing B", "A"), plan.map { it.text }) // work order: the step taken up first
+        assertEquals(0, PlanRules.head(plan).index)
     }
 }

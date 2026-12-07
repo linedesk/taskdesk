@@ -15,12 +15,13 @@ import kotlinx.serialization.json.contentOrNull
  */
 object PlanRules {
     enum class Status(val wire: String) { PENDING("pending"), IN_PROGRESS("in_progress"), COMPLETED("completed") }
-    data class Item(val id: String, val content: String, val activeForm: String?, val status: Status) {
+    /** `at`: when work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order. */
+    data class Item(val id: String, val content: String, val activeForm: String?, val status: Status, val at: Int? = null) {
         /** What the step does right now while in progress, else its name. */
         val text: String get() = if (status == Status.IN_PROGRESS && !activeForm.isNullOrEmpty()) activeForm else content
     }
     /** What the rules read of a chat event. */
-    data class Ev(val kind: String, val name: String?, val args: String?, val result: String?, val hidden: Boolean = false)
+    data class Ev(val kind: String, val name: String?, val args: String?, val result: String?, val hidden: Boolean = false, val by: String? = null)
     data class Head(val done: Int, val of: Int, val index: Int)
 
     val TOOLS = setOf("TodoWrite", "TaskCreate", "TaskUpdate")
@@ -59,30 +60,59 @@ object PlanRules {
                 val st = status(str(input, "status"))
                 val subject = str(input, "subject")?.trim()?.takeIf { it.isNotEmpty() }
                 val form = str(input, "activeForm")
+                // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+                val next = (plan.mapNotNull { it.at }.maxOrNull() ?: 0) + 1
                 return plan.map { p ->
-                    if (p.id != id) p else p.copy(status = st ?: p.status, content = subject ?: p.content, activeForm = form ?: p.activeForm)
+                    if (p.id != id) p
+                    else p.copy(status = st ?: p.status, content = subject ?: p.content, activeForm = form ?: p.activeForm,
+                        at = if (p.at == null && st != null && st != Status.PENDING) next else p.at)
                 }
             }
         }
     }
 
-    /** The current step list of a chat (null: none). */
+    /** The steps in the order the agent works on them: the ones it took up, in that order (so done ones first), then the
+     *  open ones in the order it made them. */
+    fun workOrder(plan: List<Item>): List<Item> = plan.filter { it.at != null }.sortedBy { it.at } + plan.filter { it.at == null }
+
+    /** Tool calls after a message of the person without any change to the list: the agent went on to other work. */
+    const val STALE_AFTER_MESSAGE = 5
+    /** Tool calls without any change to a list that still has open steps: the agent no longer follows it. */
+    const val STALE_AFTER = 50
+
+    /** The current step list of a chat in work order (null: none, or none the agent still follows). A done card closes the
+     *  list (its open steps count as done); a list with open steps the agent stopped updating is not shown. */
     fun of(events: List<Ev>): List<Item>? {
         var plan: List<Item>? = null
-        for (e in events) plan = apply(plan, e)
-        return plan?.takeIf { it.isNotEmpty() }
+        var message = false // the person wrote after the last change of the list
+        var work = 0 // tool calls since the last change of the list (since that message, when there is one)
+        for (e in events) {
+            if (e.hidden) continue
+            if (e.kind == "tool" && e.name in TOOLS) {
+                plan = apply(plan, e); message = false; work = 0
+            } else if (e.kind == "done") {
+                if (plan?.any { it.status != Status.COMPLETED } == true) plan = plan.map { it.copy(status = Status.COMPLETED) }
+            } else if (e.kind == "user" && e.by == "person") {
+                if (!message) work = 0
+                message = true
+            } else if (e.kind == "tool") work++
+        }
+        if (plan.isNullOrEmpty()) return null
+        val open = plan.any { it.status != Status.COMPLETED }
+        if (open && work >= (if (message) STALE_AFTER_MESSAGE else STALE_AFTER)) return null
+        return workOrder(plan)
     }
 
     fun ofChat(events: List<ChatEvent>): List<Item>? =
-        of(events.filter { it.kind == "tool" && it.name in TOOLS }.map { Ev(it.kind, it.name, it.args, it.result, it.hidden != null) })
+        of(events.map { Ev(it.kind, it.name, it.args, it.result, it.hidden != null, it.by) })
 
     /** Steps show only when they help: two or more. */
     fun shows(plan: List<Item>?): Boolean = (plan?.size ?: 0) >= 2
 
-    /** The step in progress (else the first open one) and the counts, for one line. */
+    /** The step in progress (the newest one started, else the first open one) and the counts, for one line. */
     fun head(plan: List<Item>): Head {
         val done = plan.count { it.status == Status.COMPLETED }
-        var index = plan.indexOfFirst { it.status == Status.IN_PROGRESS }
+        var index = plan.indexOfLast { it.status == Status.IN_PROGRESS }
         if (index < 0) index = plan.indexOfFirst { it.status != Status.COMPLETED }
         return Head(done, plan.size, index)
     }
