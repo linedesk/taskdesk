@@ -121,9 +121,6 @@ const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 type ServerApp = { changeServer?: () => Promise<boolean> };
 const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
 const changeServer = () => void changeServerApp()?.();
-const tileWindows = () => {
-  window.open("taskdesk://tile");
-};
 // Private sessions (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
 const openPrivate = () => {
   window.open("taskdesk://private");
@@ -2466,17 +2463,6 @@ export function App() {
           !denied(task, "rename") &&
           document.querySelector<HTMLButtonElement>(".title-btn")?.click(),
       },
-      ...(inElectron
-        ? [
-            {
-              id: "tile",
-              label: "Taskdesk left, Chrome right",
-              group: "View",
-              keys: "⌥ ⌘ L",
-              run: tileWindows,
-            },
-          ]
-        : []),
       // The Mac app showing a server: private sessions run only on this Mac, never on or through the server.
       ...(inMacApp && server
         ? [
@@ -3490,11 +3476,6 @@ export function App() {
             )}
             {inElectron && (
               <SetGroup title="Windows">
-                <SetRow label="Taskdesk left, Chrome right">
-                  <button type="button" className="btn sm" onClick={tileWindows} data-tip="Arrange · ⌥⌘L">
-                    Arrange <kbd>⌥⌘L</kbd>
-                  </button>
-                </SetRow>
                 {server && (
                   <SetRow label="Private sessions, only on this computer">
                     <button type="button" className="btn sm" onClick={openPrivate} data-tip="Open · ⌥⌘P">
@@ -4279,7 +4260,6 @@ export function App() {
             onTogglePanel={() => setPanel((p) => !p)}
             closedPreview={closedPreview && !browserDocked ? closedPreview : undefined}
             onReopenPreview={togglePreview}
-            onTile={inElectron ? tileWindows : undefined}
             onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
             next={
               nextInput

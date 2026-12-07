@@ -58,7 +58,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Connection", words: "server address connect disconnect sign out log out switch change", only: ["electron"] },
   { section: "general", label: "Server", group: "Connection", words: "server address connect disconnect sign out log out switch change url host", only: ["electron"] },
   { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] },
-  { section: "general", label: "Taskdesk left, Chrome right", group: "Windows", words: "arrange tile split screen side by side", only: ["electron"] },
   { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] },
   { section: "general", label: "Help" },
   { section: "general", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" },

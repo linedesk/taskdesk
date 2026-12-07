@@ -1,5 +1,5 @@
 // Taskdesk desktop app (macOS, Windows, Linux): a window that shows the Taskdesk service.
-// Links open in Google Chrome; ⌥⌘L (Ctrl+Alt+L) puts Taskdesk left and Chrome on the right half. On Windows and Linux there is no local service and no
+// Links open in Google Chrome. On Windows and Linux there is no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
 const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
@@ -93,7 +93,7 @@ function halves() {
   };
 }
 
-// Where the window opens: the whole screen. (⌥⌘L arranges Taskdesk left and Chrome right when asked.)
+// Where the window opens: the whole screen.
 function startBounds() {
   return halves().full;
 }
@@ -101,59 +101,6 @@ function startBounds() {
 function osa(script) {
   if (!MAC) return Promise.resolve(null);
   return new Promise((resolve) => execFile('osascript', ['-e', script], (err, out) => resolve(err ? null : out.trim())));
-}
-
-// The person's own Chrome: the main Chrome process with Chrome's default profile folder. The Taskdesk Chrome
-// (browser_mac) is a second Chrome process with its own --user-data-dir; AppleScript's "Google Chrome" and
-// `open -a` may reach that one when both run, so we pick the process by its pid.
-const CHROME_MAIN = /\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome(\s|$)/;
-function chromePids() {
-  return new Promise((resolve) =>
-    execFile('ps', ['-axo', 'pid=,command='], { maxBuffer: 8 << 20 }, (err, out) => {
-      if (err) return resolve({ own: null, all: 0 });
-      const main = out
-        .split('\n')
-        .map((l) => l.trim().match(/^(\d+)\s+(.*)$/))
-        .filter((m) => m && CHROME_MAIN.test(m[2]) && !/\s--type=/.test(m[2]));
-      const own = main.find((m) => !/\s--user-data-dir=/.test(m[2]));
-      resolve({ own: own ? Number(own[1]) : null, all: main.length });
-    }),
-  );
-}
-
-// A new window (or the start) of the own Chrome: a second launch with the default profile hands it to the running one.
-function launchOwnChrome(args = []) {
-  return new Promise((resolve) => execFile('open', ['-na', 'Google Chrome', ...(args.length ? ['--args', ...args] : [])], () => resolve()));
-}
-
-// Windows: the open Chrome window goes to the right half (PowerShell + user32, platform.moveChromeScript); without one,
-// Chrome opens a new window there and it is placed once it shows. Linux: a new Chrome window on the right half (Chrome
-// takes the position for a new window). When Chrome is not installed, nothing happens.
-function powershell(script, timeout = 15_000) {
-  return new Promise((resolve) =>
-    execFile('powershell.exe', platform.powershellArgs(script), { windowsHide: true, timeout }, (err, out) => {
-      if (err) console.log('[powershell]', err.message.split('\n')[0]);
-      resolve(err ? null : String(out).trim());
-    }),
-  );
-}
-
-async function placeChromeElsewhere() {
-  const right = halves().right;
-  if (WIN) {
-    const rect = screen.dipToScreenRect(null, right);
-    if ((await powershell(platform.moveChromeScript(rect))) === 'moved') return;
-    const chrome = platform.findChrome();
-    if (!chrome || !spawnDetached(chrome, platform.chromeWindowArgs(right))) return;
-    for (let i = 0; i < 10; i++) {
-      await new Promise((r) => setTimeout(r, 700));
-      if ((await powershell(platform.moveChromeScript(rect))) === 'moved') return;
-    }
-    return;
-  }
-  const chrome = platform.findChrome();
-  if (!chrome) return;
-  spawnDetached(chrome, platform.chromeWindowArgs(right));
 }
 
 function spawnDetached(cmd, args) {
@@ -166,58 +113,6 @@ function spawnDetached(cmd, args) {
     console.log('[spawn]', cmd, err.message);
     return false;
   }
-}
-
-async function placeChrome() {
-  if (!MAC) return placeChromeElsewhere();
-  const r = halves().right;
-  let { own, all } = await chromePids();
-  if (!own) {
-    await launchOwnChrome();
-    for (let i = 0; i < 25 && !own; i++) {
-      await new Promise((res) => setTimeout(res, 200));
-      ({ own, all } = await chromePids());
-    }
-  }
-  if (!own) return;
-  const count = await osa(`tell application "System Events" to count of windows of (first process whose unix id is ${own})`);
-  if (count === '0') {
-    await launchOwnChrome();
-    await new Promise((res) => setTimeout(res, 600));
-  }
-  const moved = await osa(`
-    tell application "System Events"
-      set p to first process whose unix id is ${own}
-      set frontmost of p to true
-      tell window 1 of p
-        set position to {${r.x}, ${r.y}}
-        set size to {${r.width}, ${r.height}}
-      end tell
-    end tell
-    return "ok"`);
-  if (moved === 'ok') return;
-  // No Accessibility for Taskdesk yet: ask macOS once (its own prompt); Chrome's AppleScript is safe only when it is
-  // the one Chrome running.
-  if (process.platform === 'darwin') systemPreferences.isTrustedAccessibilityClient(true);
-  if (all > 1) return;
-  await osa(`
-    tell application "Google Chrome"
-      if (count of windows) = 0 then make new window
-      set bounds of front window to {${r.x}, ${r.y}, ${r.x + r.width}, ${r.y + r.height}}
-      activate
-    end tell`);
-}
-
-async function tile() {
-  if (win) win.setBounds(halves().left);
-  await placeChrome();
-  app.focus({ steal: true });
-  // Windows gives the focus back only to a window that is on top for a moment (Chrome was just brought forward).
-  if (WIN && win) {
-    win.setAlwaysOnTop(true);
-    win.focus();
-    win.setAlwaysOnTop(false);
-  } else win?.focus();
 }
 
 function openInChrome(url) {
@@ -612,7 +507,6 @@ function createWindow() {
     win.show();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'taskdesk://tile') { void tile(); return { action: 'deny' }; }
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
     if (url.startsWith('taskdesk://private-task?')) { void startPrivateTask(url); return { action: 'deny' }; }
     openInChrome(url);
@@ -758,7 +652,6 @@ function openPrivate() {
   taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'taskdesk://tile') { void tile(); return { action: 'deny' }; }
     if (url !== 'taskdesk://private') openInChrome(url);
     return { action: 'deny' };
   });
@@ -1070,7 +963,6 @@ function menu() {
     {
       label: 'Window',
       submenu: [
-        { label: 'Taskdesk Left, Chrome Right', accelerator: platform.accel('Alt+Cmd+L'), click: () => tile() },
         ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
         { type: 'separator' },
         { role: 'minimize' },
@@ -1099,8 +991,7 @@ app.on('second-instance', (_e, argv) => {
 function openProtocol(url) {
   if (!url) return;
   console.log('[link]', url.split('?')[0]);
-  if (url === 'taskdesk://tile') void tile();
-  else if (win) win.show();
+  if (win) win.show();
 }
 
 // The local service (launchd dev.taskdesk.service) also runs the Mac agent: the link that lets a Taskdesk server use
