@@ -94,7 +94,9 @@ enum Demo {
             issue("i4", "WA-10", "Translate the pricing page", "todo", 2, "ig1", "demo", ["ui"], 6000, ["due": TodoRules.dayString(Date(timeIntervalSince1970: (now + 86_400_000) / 1000))])
             issue("i5", "INF-3", "Move backups to the new bucket", "todo", 4, "ig2", "demo", [], 5000)
             issue("i6", "WA-9", "Share button on the phone app", "backlog", 0, "ig1", NSNull(), ["ios"], 4000)
+            issue("i8", "INF-5", "Upgrade to Postgres 17", "progress", 2, "ig2", "agent", [], 8500, ["agentTask": "t1"])
             issue("i7", "INF-2", "Rotate the staging keys", "done", 3, "ig2", "agent", [], 3000, ["doneAt": now - 3000])
+            issue("i9", "WA-7", "Fix the broken footer links", "done", 4, "ig1", "demo", [], 20 * 86_400_000, ["doneAt": now - 20 * 86_400_000])
             for id in ["t4", "t5"] { workUntil[id] = now + 20_000 }
         }
 

@@ -11,7 +11,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=bots for the Bots section and a Bot's tiles.
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
-# SHOTS_ONLY=issues for the Issues tab (on the in-app demo: its list, Mine and All, and one issue's page).
+# SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
@@ -346,9 +346,10 @@ if [ "${SHOTS_ONLY:-}" = workingchip ]; then
 fi
 if [ "${SHOTS_ONLY:-}" = imagerefs ]; then shot 40-image-refs 10 -demoOpen demo-imgref; kill %1 2>/dev/null || true; exit 0; fi
 issue_shots() { # the Issues tab (Issues.swift), on the in-app demo (Demo.swift)
-  shot 80-issues-mine 10 -demoInApp 1 -demoTab issues -issueWho mine
-  shot 81-issues-all 10 -demoInApp 1 -demoTab issues -issueWho all
-  shot 82-issue-page 10 -demoInApp 1 -demoTab issues -issueWho all -demoIssue WA-10
+  shot 80-issues-lanes 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane agents -issueMine 0 -issueGroupFilter all
+  shot 81-issues-you 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -issueMine 0 -issueGroupFilter all
+  shot 82-issues-list 10 -demoInApp 1 -demoTab issues -issueView list -issueMine 0 -issueGroupFilter all
+  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue WA-10
 }
 if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi

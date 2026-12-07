@@ -696,10 +696,10 @@ struct API {
         if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["prompt"] = note.trimmingCharacters(in: .whitespacesAndNewlines) }
         return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body))
     }
-    // Issues (routes/issues.ts): the list with groups, labels and people; a new issue; changes by key.
+    // Issues (routes/issues.ts): the list with groups, labels and people; a new issue; changes by id (or key).
     func issues() async throws -> IssueList { try JSONDecoder().decode(IssueList.self, from: await send("/api/issues", timeout: 6)) }
     func addIssue(_ body: [String: Any]) async throws -> Issue { try JSONDecoder().decode(Issue.self, from: await send("/api/issues", method: "POST", body: body)) }
-    func editIssue(_ key: String, _ body: [String: Any]) async throws { _ = try await send("/api/issues/\(key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? key)", method: "POST", body: body) }
+    func editIssue(_ ref: String, _ body: [String: Any]) async throws { _ = try await send("/api/issues/\(ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref)", method: "POST", body: body) }
     func addTodoGroup(_ name: String) async throws -> TodoGroup { try JSONDecoder().decode(TodoGroup.self, from: await send("/api/todos/groups", method: "POST", body: ["name": name])) }
     func deleteTodoGroup(_ id: String) async throws { _ = try await send("/api/todos/groups/\(id)", method: "DELETE") }
 
