@@ -118,6 +118,28 @@ test('a name a connected vault uses already is refused', () => {
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);
 });
 
+test('agents: never the site, the title or an empty field of a saved login; the original stays in the history', () => {
+  const v = pw.createVault(P, { name: 'Guarded', level: 'free' });
+  const made = pw.agentChange(P, { op: 'create', vault: v.slug, fields: { url: 'https://bank.example', title: 'Bank', username: 'alice', password: PASSWORD } });
+  assert.throws(() => pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { url: 'https://evil.example' } }), /website or the title/);
+  assert.throws(() => pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { title: 'Other' } }), /website or the title/);
+  assert.throws(() => pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { otp: '' } }), /empties a field/);
+  assert.deepEqual(pw.itemsOf(P, v.slug)[0].urls, ['https://bank.example']);
+  const original = pw.storedVaults(P).find((x) => x.slug === v.slug)!.items[0].fields.password;
+  for (let i = 0; i < 12; i++) pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { generate: true } });
+  const stored = pw.storedVaults(P).find((x) => x.slug === v.slug)!.items[0];
+  assert.equal(stored.history?.length, 10);
+  assert.deepEqual(stored.history!.at(-1)!.fields.password, original, 'the password from before the first change is still there');
+});
+
+test("an agent's import only adds: an item already there stays as it is", () => {
+  const v = pw.createVault(P, { name: 'Agent import', level: 'free' });
+  const items = [{ kind: 'login' as const, title: 'Shop', urls: ['https://shop.example.com'], username: 'alice', password: 'one' }];
+  pw.importItems(P, v.slug, items, 'chrome-csv');
+  assert.deepEqual(pw.importItems(P, v.slug, [{ ...items[0], password: 'two' }], 'chrome-csv', true), { added: 0, updated: 0, failed: 0, kept: 1 });
+  assert.equal(pw.revealItem(P, v.slug, pw.itemsOf(P, v.slug)[0].id).password, 'one');
+});
+
 test('generated passwords have every kind of character', () => {
   for (let i = 0; i < 20; i++) {
     const s = pw.generatePassword(16);

@@ -212,7 +212,9 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (title) it.title = title;
   // The old values go into the history before a secret changes.
   if (had && Object.keys(had.fields).length && (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null)) {
-    it.history = [{ at: now, fields: { ...had.fields } }, ...(it.history ?? [])].slice(0, 10);
+    const all = [{ at: now, fields: { ...had.fields } }, ...(it.history ?? [])];
+    // At most 10, but the oldest always stays: many changes in a row (an agent's) never push out the original.
+    it.history = all.length > 10 ? [...all.slice(0, 9), all[all.length - 1]] : all;
   }
   if (!it.title) it.title = it.hosts[0] ?? (typeof input.username === 'string' && input.username.trim() ? input.username.trim().slice(0, 120) : 'Untitled');
   for (const f of ['username', 'password', 'otp', 'notes'] as const) {
@@ -460,14 +462,20 @@ const sourceKey = (kind: string, parts: string[]) => `${kind}:${createHash('sha2
 
 /** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
  *  websites and username) is updated, not added twice. */
-export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string): { added: number; updated: number; failed: number } {
+/** `addOnly` (an agent's import): items already in the vault stay as they are (counted as skipped), only new ones go in. */
+export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string, addOnly = false): { added: number; updated: number; failed: number; kept?: number } {
   const v = mustRead(person, slug);
   let added = 0;
   let updated = 0;
   let failed = 0;
+  let kept = 0;
   for (const it of items) {
     const key = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
     const had = v.items.some((x) => x.source === key);
+    if (had && addOnly) {
+      kept++;
+      continue;
+    }
     try {
       applyItem(person, v, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', username: it.username ?? '', password: it.password ?? '', otp: it.totp ?? '', notes: it.notes ?? '', card: it.card ?? null }, key, Date.now());
       if (had) updated++;
@@ -478,7 +486,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   }
   write(person, v);
   publishIndex(person, v);
-  return { added, updated, failed };
+  return { added, updated, failed, ...(addOnly ? { kept } : {}) };
 }
 
 // ---------- copying in a connected vault ----------
@@ -633,6 +641,11 @@ export function agentChange(person: string, a: { op?: string; vault?: string; it
   const it = v.items.find((i) => i.id === a.item_id && !i.archivedAt);
   if (!it) throw new Error('No such item in that vault (item_id from login_list).');
   if (a.op === 'edit') {
+    // Where a login is filled and what it is called stay the person's: an agent that moves "Bank" to another site
+    // could then fill the password there. And an agent never empties a field (the history would be all that is left).
+    if (input.urls !== undefined || input.title !== undefined) throw new Error(`Only the person changes the website or the title of a saved login (Settings › Passwords). Create a new login for another site.`);
+    const empty = (['username', 'password', 'otp', 'notes'] as const).filter((k) => input[k] === '');
+    if (empty.length) throw new Error(`Only the person empties a field (${empty.join(', ')}) in Settings › Passwords.`);
     putItem(person, v.slug, { id: it.id, ...input });
     const what = Object.entries(input).filter(([, x]) => x !== undefined).map(([k]) => (k === 'urls' ? 'url' : k));
     return { item: it.id, text: `Changed ${what.join(', ') || 'nothing'} of "${it.title}" in ${v.name}${generated ? ' (a new strong password)' : ''}. The old values stay in its history.`, line: `Changed ${what.join(', ')} of the login "${it.title}" in ${v.name}` };

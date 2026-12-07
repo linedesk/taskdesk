@@ -25,6 +25,7 @@ import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
 import { failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { isOwnVault } from './pwstore.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone } from './itemsonmac.ts';
@@ -401,6 +402,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
           if (typeof body.token !== 'string') throw new Error('A vault that fills at once needs a read-only token for the server.');
           await checkOneVault(body.token.trim());
           const index = JSON.parse(JSON.stringify(await checkFreeToken(body.token.trim(), String(body.name ?? '')))) as unknown[];
+          if (isOwnVault(person, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Taskdesk vault already has that name. Pick another name.' });
           putVault(person, { name: body.name, account: body.account, tier: 'free', token: body.token.trim(), index });
         }
         return json(res, 200, { vault: vaultInfo(setPhoneToken(person, { name: body.name, account: body.account, sealed: body.sealed })) });
