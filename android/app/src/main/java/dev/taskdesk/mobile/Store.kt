@@ -139,7 +139,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failedKey = j.key
                 MeshNode.forget(link)
-                joinError.value = (e.message ?: "Could not join.") +
+                joinError.value = (e.message ?: "Could not join").trimEnd().let { if (it.endsWith('.')) it else "$it." } +
                     " Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone."
             } finally {
                 joining.value = false

@@ -71,6 +71,10 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 	if _, _, err := net.SplitHostPort(cfg.Target); err != nil {
 		return nil, fmt.Errorf("meshclient: target %q: %w", cfg.Target, err)
 	}
+	// The node's own logs stay on the device: tsnet would upload them to Tailscale's log service, which has nothing
+	// to do with a server's own network. (The phone build leaves the uploader out entirely, ts_omit_logtail.)
+	logtail.Disable()
+	envknob.SetNoLogsNoSupport()
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}

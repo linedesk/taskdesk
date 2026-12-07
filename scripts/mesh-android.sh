@@ -26,9 +26,10 @@ trap 'rm -rf "$BIN"' EXIT
 mkdir -p "$OUT"
 cd "$ROOT/mesh"
 go build -o "$BIN/" golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+# ts_omit_logtail: no log uploader (it needs a log folder Android does not have, and the logs stay on the phone).
 # arm64 and 32-bit arm phones (minSdk 28 still has some), x86_64 for the emulator. Java package dev.taskdesk.mesh:
 # the app calls dev.taskdesk.mesh.mobile.Mobile.start / stop.
 PATH="$BIN:$PATH" gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi 28 \
-  -javapkg dev.taskdesk.mesh -trimpath -ldflags='-s -w' -o "$OUT/taskdesk-net.aar" ./mobile
+  -javapkg dev.taskdesk.mesh -tags ts_omit_logtail -trimpath -ldflags='-s -w' -o "$OUT/taskdesk-net.aar" ./mobile
 rm -f "$OUT/taskdesk-net-sources.jar"
 ls -l "$OUT/taskdesk-net.aar"

@@ -220,7 +220,10 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
 - The node is the Go package `mesh/mobile`, built by `scripts/mesh-android.sh` with gomobile (pinned in
   `mesh/go.mod` as a `tool`) and the pinned NDK into `android/app/build/mesh/taskdesk-net.aar` (not in git; the
   Android workflows build it before Gradle; arm64, arm and x86_64). Userspace: no `VpnService`, it carries only the
-  app's own requests.
+  app's own requests. Two Android specifics in `mesh/mobile`: `tailscale.com/feature/androidbin` (Android denies apps
+  the netlink socket Go's `net.Interfaces` needs; without it `tsnet.Up` fails with "netlinkrib: permission denied"),
+  and the build tag `ts_omit_logtail` (tsnet's log uploader wants a log folder Android does not have and panics;
+  `meshclient` also switches uploads to Tailscale's log service off on every platform).
 - `Pairing.parseJoin` takes the code (https control URL only, a plain host name and port as the target, the token
   as for `taskdesk://pair`). The control URL and target go into the preferences, the token into the Keystore file as
   before; the join key is used for the first start only and never stored. Pairing counts only once the node is up
