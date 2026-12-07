@@ -443,7 +443,54 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (hit.el) offsets.set(hit.el, { dx: hit.dx, dy: hit.dy, frame: hit.frame });
       if (hit.el !== current) setCurrent(hit.el);
     };
-    const onMove = (e: MouseEvent) => at(e.clientX, e.clientY);
+    // Frames of the same site get the same listeners (their clicks would reach their own page otherwise); their
+    // events say where in the frame, so each is moved by where its frame sits in the top page.
+    const offsetOf = (win: Window) => {
+      let dx = 0;
+      let dy = 0;
+      for (let v: Window = win; v !== window; ) {
+        const f = v.frameElement as HTMLElement | null;
+        if (!f) break;
+        const r = f.getBoundingClientRect();
+        dx += r.left + f.clientLeft;
+        dy += r.top + f.clientTop;
+        const up = f.ownerDocument.defaultView;
+        if (!up) break;
+        v = up;
+      }
+      return { dx, dy };
+    };
+    const topXY = (e: MouseEvent): [number, number] => {
+      const v = e.view as Window | null;
+      if (!v || v === window) return [e.clientX, e.clientY];
+      const o = offsetOf(v);
+      return [e.clientX + o.dx, e.clientY + o.dy];
+    };
+    const wins: Window[] = [];
+    const collect = (win: Window) => {
+      wins.push(win);
+      for (let i = 0; i < win.frames.length; i++) {
+        try {
+          const f = win.frames[i];
+          if (f.document) collect(f);
+        } catch {
+          // a frame of another site: picked as a whole (deepest)
+        }
+      }
+    };
+    collect(window);
+    const sheets: Array<[Document, CSSStyleSheet]> = [];
+    for (const v of wins.slice(1)) {
+      try {
+        const sh = new (v as unknown as { CSSStyleSheet: typeof CSSStyleSheet }).CSSStyleSheet();
+        sh.replaceSync('*, *::before, *::after { cursor: crosshair !important; }');
+        v.document.adoptedStyleSheets = [...v.document.adoptedStyleSheets, sh];
+        sheets.push([v.document, sh]);
+      } catch {
+        // no constructed sheets there: the frame keeps its cursor
+      }
+    }
+    const onMove = (e: MouseEvent) => at(...topXY(e));
     const swallow = (e: Event) => {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -451,7 +498,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     const onClick = (e: MouseEvent) => {
       swallow(e);
       if (e.button !== 0) return;
-      at(e.clientX, e.clientY);
+      at(...topXY(e));
       if (current && !closing) {
         closing = true;
         void describe(current, e.shiftKey).then(finish);
@@ -481,11 +528,24 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     const onScroll = () => (lastX >= 0 ? at(lastX, lastY) : draw());
     const blocked = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'contextmenu', 'auxclick', 'touchstart'];
     const finish = (out: Picked | null) => {
-      removeEventListener('mousemove', onMove, true);
-      removeEventListener('click', onClick, true);
-      removeEventListener('keydown', onKey, true);
-      removeEventListener('scroll', onScroll, true);
-      for (const t of blocked) removeEventListener(t, swallow, true);
+      for (const v of wins) {
+        try {
+          v.removeEventListener('mousemove', onMove, true);
+          v.removeEventListener('click', onClick, true);
+          v.removeEventListener('keydown', onKey, true);
+          v.removeEventListener('scroll', onScroll, true);
+          for (const t of blocked) v.removeEventListener(t, swallow, true);
+        } catch {
+          // the frame went away
+        }
+      }
+      for (const [d, sh] of sheets) {
+        try {
+          d.adoptedStyleSheets = d.adoptedStyleSheets.filter((x) => x !== sh);
+        } catch {
+          // gone
+        }
+      }
       host.remove();
       if (cursor) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== cursor);
       if (w.__taskdeskPick === handle) delete w.__taskdeskPick;
@@ -493,11 +553,13 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     };
     const handle = { cancel: () => finish(null) };
     w.__taskdeskPick = handle;
-    addEventListener('mousemove', onMove, true);
-    addEventListener('click', onClick, true);
-    addEventListener('keydown', onKey, true);
-    addEventListener('scroll', onScroll, true);
-    for (const t of blocked) addEventListener(t, swallow, true);
+    for (const v of wins) {
+      v.addEventListener('mousemove', onMove, true);
+      v.addEventListener('click', onClick, true);
+      v.addEventListener('keydown', onKey, true);
+      v.addEventListener('scroll', onScroll, true);
+      for (const t of blocked) v.addEventListener(t, swallow, true);
+    }
   });
 }
 
