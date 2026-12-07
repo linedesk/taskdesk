@@ -1051,3 +1051,16 @@ private struct RowMenu<Items: View>: ViewModifier {
         if on { content.contextMenu { items() } } else { content }
     }
 }
+
+/// The chat on one page has its own back button (TaskListView.rightPage), and a hidden system back button turns off
+/// iOS's swipe from the left edge. This keeps that swipe wherever there is a page to go back to.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer == interactivePopGestureRecognizer ? viewControllers.count > 1 : true
+    }
+}
