@@ -25,25 +25,34 @@ SHOT="$ROOT/ios-shots/shot.sh"
 
 # Device Hub's pose buttons sit five levels under its window (a full walk of the window takes a minute).
 pose() {
-  osascript - "$1" <<'AS' >/dev/null
+  local n
+  for n in 1 2 3 4 5 6; do
+    osascript - "$1" <<'AS' >/dev/null 2>&1 && { sleep 5; return 0; }
+on press(l, want)
+  repeat with x in l
+    if class of x is list then
+      if my press(x, want) then return true
+    else
+      try
+        if help of x is want then
+          click x
+          return true
+        end if
+      end try
+    end if
+  end repeat
+  return false
+end press
 on run argv
-  set want to item 1 of argv
   tell application "System Events" to tell process "Device Hub"
-    repeat with b in (every button of UI elements of (UI elements of (UI elements of (UI elements of (UI elements of window 1)))))
-      repeat with x in (b as list)
-        try
-          if help of x is want then
-            click x
-            return
-          end if
-        end try
-      end repeat
-    end repeat
+    set l to every button of UI elements of (UI elements of (UI elements of (UI elements of (UI elements of window 1))))
   end tell
-  error "no pose button " & want
+  if not my press(l, item 1 of argv) then error "no pose button"
 end run
 AS
-  sleep 5
+    sleep 5   # Device Hub still loading the device
+  done
+  echo "Device Hub: no pose button $1"; exit 1
 }
 # The app, launched with a task open.
 launch() {
