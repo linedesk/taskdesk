@@ -51,11 +51,11 @@ test('the old to-do files move in once: groups stay private, done stays done, an
   assert.equal(sign.due, '2099-01-10');
   assert.equal(l.issues.find((i) => i.id === 'a0000002')!.status, 'done');
   const ag = l.issues.find((i) => i.id === 'a0000003')!;
-  assert.deepEqual([ag.status, ag.assignee, ag.agentTask], ['progress', 'agent', 'feedbeef']);
+  assert.deepEqual([ag.status, ag.assignee, ag.agentTask], ['progress', 'ann', 'feedbeef'], 'a handed-over to-do stays in the person\'s list');
   assert.equal(issues.listIssues('bob').issues.length, 0, "Bob sees nothing of Ann's private to-dos");
   assert.ok(fs.existsSync(path.join(data, 'people', 'ann', 'todos.json')), 'the old file stays');
   // The to-do calls: Ann's to-dos are the issues she does herself.
-  assert.deepEqual(todos.listTodos('ann').todos.map((t) => t.id).sort(), ['a0000001', 'a0000002']);
+  assert.deepEqual(todos.listTodos('ann').todos.map((t) => t.id).sort(), ['a0000001', 'a0000002', 'a0000003']);
 });
 
 test('groups: keys, shared with the team or private, a move changes the key and the old one still finds it', () => {
@@ -110,7 +110,13 @@ test('fields: status keeps done in step, bad values are refused, a backlog issue
   issues.removeIssue('ann', b.id);
   assert.equal(issues.findIssue('ann', b.id), undefined);
   assert.equal(issues.restoreIssue('ann', t).id, b.id);
-  assert.throws(() => issues.restoreIssue('ann', t), /there already/);
+  assert.throws(() => issues.restoreIssue('ann', t), /no longer/, 'once');
+  // Undo puts back only the server's own copy, only for who removed it: a made-up issue is refused.
+  issues.removeIssue('ann', b.id);
+  assert.throws(() => issues.restoreIssue('bob', b.id), /no longer/);
+  assert.throws(() => issues.restoreIssue('ann', 'made-up'), /no longer/);
+  const again = issues.restoreIssue('ann', { id: b.id, creator: 'bob', auto: true, agentTask: 'x' } as never);
+  assert.deepEqual([again.creator, again.auto, again.agentTask], ['ann', undefined, undefined]);
 });
 
 test('labels: made when used, renamed and removed everywhere', () => {

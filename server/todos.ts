@@ -41,7 +41,8 @@ export function removeTodo(person: string | null, id: string) {
 }
 
 export function addGroup(person: string | null, name: unknown): Group {
-  return addIssueGroup(person, { name });
+  // A to-do group (the phone apps, agents' addTodo) stays the person's own, as before.
+  return addIssueGroup(person, { name, shared: false });
 }
 
 export function updateGroup(person: string | null, id: string, body: Record<string, unknown>): Group {

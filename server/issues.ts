@@ -68,15 +68,46 @@ export const meOf = (person: string | null) => person ?? 'me';
 
 function load(): File {
   if (cache) return cache;
+  let text: string | null = null;
   try {
-    const raw = JSON.parse(fs.readFileSync(FILE(), 'utf8')) as Partial<File>;
-    cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
-  } catch {
+    text = fs.readFileSync(FILE(), 'utf8');
+  } catch (e) {
+    // Only a missing file starts from the old to-dos; any other read error must not overwrite the issues: throw, the next call tries again.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The issues could not be read: ${(e as Error).message}`);
+  }
+  if (text === null) {
     cache = { version: 1, issues: [], groups: [], labels: [], seq: {} };
     migrate(cache);
     write(cache);
+    return cache;
   }
+  let raw: Partial<File>;
+  try {
+    raw = JSON.parse(text) as Partial<File>;
+  } catch {
+    // A broken file stays next to it (never overwritten); the tracker starts again from the old to-dos.
+    const aside = `${FILE()}.broken-${Date.now()}`;
+    fs.renameSync(FILE(), aside);
+    console.error(`[issues] issues.json did not read as JSON; kept as ${path.basename(aside)}`);
+    return load();
+  }
+  cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
+  if (adoptSingle(cache)) write(cache);
   return cache;
+}
+
+/** A single-person install that became a shared server: its issues and groups ('me') go to the first admin. */
+function adoptSingle(f: File): boolean {
+  if (!isMultiplayer()) return false;
+  const to = (listPeople().find((p) => p.admin) ?? listPeople()[0])?.id;
+  if (!to) return false;
+  let changed = false;
+  for (const i of f.issues) {
+    if (i.creator === 'me') (i.creator = to), (changed = true);
+    if (i.assignee === 'me') (i.assignee = to), (changed = true);
+  }
+  for (const g of f.groups) if (g.owner === 'me') (g.owner = to), (changed = true);
+  return changed;
 }
 
 function write(f: File) {
@@ -136,7 +167,8 @@ function migrate(f: File) {
         status: t.done ? 'done' : t.agentTask ? 'progress' : 'todo',
         priority: 0,
         labels: [],
-        assignee: t.agentTask ? 'agent' : me,
+        // An old to-do handed to an agent stays the person's (their list, the phone apps); `agentTask` links its task.
+        assignee: me,
         creator: me,
         order: -t.at,
         at: t.at,
@@ -201,7 +233,8 @@ export function listIssues(person: string | null, opts: { task?: string } = {}):
   let issues = f.issues.filter((i) => sees(f, me, i));
   if (opts.task) issues = issues.filter((i) => i.agentTask === opts.task || i.taskId === opts.task);
   const people = isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name })) : [{ id: 'me', name: 'You' }];
-  return { issues, groups: f.groups.filter((g) => seesGroup(me, g)), labels: f.labels, people, me };
+  const used = new Set(issues.flatMap((i) => i.labels));
+  return { issues, groups: f.groups.filter((g) => seesGroup(me, g)), labels: f.labels.filter((l) => used.has(l.name)), people, me };
 }
 
 /** An issue by id or key (also an old key), if the person sees it. */
@@ -232,7 +265,7 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?:
   const set: Partial<Issue> = {};
   if ('title' in body && !('text' in body)) body = { ...body, text: body.title };
   if ('text' in body) {
-    const t = text(body.text, 300).replace(/\n+/g, ' ');
+    const t = text(body.text, 500).replace(/\n+/g, ' ');
     if (!t) return { error: 'An issue needs a title.', set };
     set.text = t;
   }
@@ -294,6 +327,8 @@ function log(i: Issue, by: string, t: string) {
 /** Applies the fields; records what changed in the activity. */
 function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
   const now = Date.now();
+  // A person who changes a task's own issue makes it theirs: it no longer goes with its task (taskGone) nor takes its title.
+  if (by !== 'taskdesk' && by !== 'agent' && Object.keys(set).length) delete i.auto;
   if ('group' in set && (set.group ?? null) !== (i.group ?? null)) {
     // A move to another group takes that group's key; the old one still finds it.
     i.aliases = [...new Set([...(i.aliases ?? []), i.key])].slice(-5);
@@ -379,21 +414,33 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   return i;
 }
 
+/** Removed issues, kept for Undo: only the server's own copy comes back, only for the person who removed it. */
+const removed = new Map<string, { issue: Issue; by: string; at: number }>();
+const UNDO_MS = 30 * 60_000;
+
 export function removeIssue(person: string | null, ref: string) {
   const f = load();
   const i = findIssue(person, ref);
   if (!i) throw new Error('No such issue.');
   f.issues.splice(f.issues.indexOf(i), 1);
+  const now = Date.now();
+  for (const [id, r] of removed) if (now - r.at > UNDO_MS) removed.delete(id);
+  removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
   save(f);
 }
 
-/** Puts a removed issue back (Undo). */
-export function restoreIssue(person: string | null, issue: Issue): Issue {
+/** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
+export function restoreIssue(person: string | null, ref: string | { id?: unknown }): Issue {
   const f = load();
-  if (f.issues.some((x) => x.id === issue.id)) throw new Error('This issue is there already.');
+  const id = typeof ref === 'string' ? ref : String(ref?.id ?? '');
   const me = meOf(person);
+  const kept = removed.get(id);
+  if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This issue can no longer be put back.');
+  if (f.issues.some((x) => x.id === id)) throw new Error('This issue is there already.');
+  removed.delete(id);
+  const issue = kept.issue;
   const g = issue.group ? f.groups.find((x) => x.id === issue.group) : undefined;
-  const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, creator: issue.creator || me, updatedAt: Date.now() };
+  const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, updatedAt: Date.now() };
   if (!back.group) delete back.group;
   if (f.issues.some((x) => x.key === back.key)) back.key = nextKey(f, back.group);
   f.issues.push(back);
@@ -454,7 +501,7 @@ export function updateGroup(person: string | null, id: string, body: Record<stri
   if (typeof body.key === 'string' && body.key.toUpperCase() !== g.key) {
     const k = body.key.trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9]{0,5}$/.test(k)) throw new Error('A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).');
-    if (f.groups.some((x) => x.key === k)) throw new Error(`The key ${k} is taken.`);
+    if (f.groups.some((x) => x.key === k) || f.issues.some((x) => x.key.startsWith(`${k}-`) || x.aliases?.some((a) => a.startsWith(`${k}-`)))) throw new Error(`The key ${k} is taken.`);
     // The group's issues get the new key; their old keys still find them.
     for (const i of f.issues.filter((x) => x.group === g.id)) {
       i.aliases = [...new Set([...(i.aliases ?? []), i.key])].slice(-5);
@@ -579,7 +626,7 @@ export function syncFromTask(task: Task) {
       break;
     }
     if (i.auto && task.title && task.title !== i.text && !task.title.startsWith('🎤')) {
-      i.text = task.title.slice(0, 300);
+      i.text = task.title.slice(0, 500);
       i.updatedAt = Date.now();
       changed = true;
     }
@@ -613,7 +660,8 @@ export function taskGone(taskId: string) {
     if (i.auto && !closed(i.status)) f.issues.splice(f.issues.indexOf(i), 1);
     else {
       delete i.agentTask;
-      if (!closed(i.status)) apply(f, i, { status: 'backlog', assignee: null }, 'taskdesk');
+      // An agent's issue goes back to the backlog; a person's own (an old to-do they handed over) stays theirs.
+      if (!closed(i.status)) apply(f, i, i.assignee === 'agent' || !i.assignee ? { status: 'backlog', assignee: null } : i.status === 'progress' ? { status: 'todo' } : {}, 'taskdesk');
     }
   }
   if (changed) save(f);
@@ -714,10 +762,14 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     else f.seq[g.key] = Math.max(f.seq[g.key] ?? 0, num);
     ensureLabels(f, x.labels);
     const now = Date.now();
-    const i: Issue = { id: randomUUID().slice(0, 8), key, text: x.text.slice(0, 300), status: x.status, priority: x.priority, labels: x.labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: x.ext, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from Linear (${x.key})` }] };
+    const i: Issue = { id: randomUUID().slice(0, 8), key, text: x.text.slice(0, 500), status: x.status, priority: x.priority, labels: x.labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: x.ext, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from Linear (${x.key})` }] };
     if (x.key !== key) i.aliases = [x.key];
     if (x.notes) i.notes = x.notes.slice(0, 20_000);
-    if (x.due && cleanDue(x.due)) i.due = x.due;
+    if (x.due && cleanDue(x.due)) {
+      i.due = x.due;
+      // Already past: no late "due now" push for every imported issue.
+      i.fired = pastFires(x.due, [], now);
+    }
     if (x.status === 'done') Object.assign(i, { done: true, doneAt: now });
     f.issues.push(i);
     added++;

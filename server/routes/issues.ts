@@ -12,6 +12,7 @@
 //   POST   /api/issues/:idOrKey               the fields to change
 //   DELETE /api/issues/:idOrKey
 import type { Router } from './router.ts';
+import { isAdmin } from '../authz.ts';
 import { json, readBody, route } from './router.ts';
 import { addGroup, addIssue, findIssue, listIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
 import { importLinear } from '../issueimport.ts';
@@ -44,7 +45,7 @@ export function register(router: Router) {
       if (parts[2] === 'restore' && parts.length === 3 && method === 'POST') {
         const body = await readBody(req);
         if (!body.issue || typeof body.issue !== 'object') return json(res, 400, { error: 'Send the issue to put back.' });
-        return json(res, 200, restoreIssue(person, body.issue as Issue));
+        return json(res, 200, restoreIssue(person, (body.issue ?? body.id) as { id?: unknown }));
       }
       if (parts[2] === 'groups') {
         if (parts.length === 3 && method === 'POST') return json(res, 200, addGroup(person, await readBody(req)));
@@ -65,6 +66,8 @@ export function register(router: Router) {
       }
       if (parts[2] === 'import' && parts[3] === 'linear' && method === 'POST') {
         if (agent) return json(res, 403, { error: 'The person starts the Linear import (Issues › ⋯ › Import from Linear).' });
+        // The server's Linear key reads the whole workspace: on a shared server only an admin imports it.
+        if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server imports from Linear.' });
         const body = await readBody(req);
         return json(res, 200, await importLinear(person, Array.isArray(body.teams) ? body.teams.map(String) : undefined));
       }

@@ -597,8 +597,8 @@ export function register(router: Router) {
           fromTodo.link(task.id);
           if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
         }
-        // A task a person starts is an issue too (issues.ts): its agent does it; not the WhatsApp chat.
-        else if (body.channel !== 'whatsapp') {
+        // A task a person starts is an issue too (issues.ts): its agent does it; not the WhatsApp chat, not a task an agent starts.
+        else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
           try {
             issueForTask(ctx.person, task);
           } catch (e) {
