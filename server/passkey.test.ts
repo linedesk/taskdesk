@@ -102,7 +102,12 @@ test('a passkey made and used in the server browser is the Mac authenticator’s
         const { cdp: s } = await serverMux.caller('internal');
         const { targetId } = await s.call<{ targetId: string }>('Target.createTarget', { url: `${origin}/` });
         const { sessionId } = await s.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-        await new Promise((r) => setTimeout(r, 800));
+        // Wait until the page's script has loaded (a fixed sleep was too short on a busy CI runner).
+        for (let i = 0; i < 150; i++) {
+          const t = await s.call<{ result: { value: string } }>('Runtime.evaluate', { expression: 'typeof run', returnByValue: true }, sessionId);
+          if (t.result.value === 'function') break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
         const r = await s.call<{ result: { value: string }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression: 'run()', awaitPromise: true, returnByValue: true }, sessionId, 60_000);
         assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails));
         const v = JSON.parse(r.result.value);
