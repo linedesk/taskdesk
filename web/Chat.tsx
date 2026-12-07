@@ -693,14 +693,22 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   if (!answer) return null;
-  const labels = answer.picked.map((i) => ev.options[i]?.label).filter(Boolean);
-  if (labels.length)
+  const picked = answer.picked.flatMap((i) => (ev.options[i] ? [{ o: ev.options[i], i }] : []));
+  // Like Claude's: each picked option as a row with its letter, label, description and a check.
+  if (picked.length)
     return (
-      <div className="fold-answer">
-        <span className="fold-pick">
-          <I.check /> {labels.join(" · ")}
-        </span>
-        {answer.note && <span className="fold-note">{answer.note}</span>}
+      <div className="fold-picked">
+        {picked.map(({ o, i }) => (
+          <div key={i} className="fold-opt">
+            <span className="fold-letter">{String.fromCharCode(65 + (i % 26))}</span>
+            <span className="opt-text">
+              <span className="opt-label">{o.label}</span>
+              {o.description && <span className="opt-desc">{o.description}</span>}
+            </span>
+            <I.check />
+          </div>
+        ))}
+        {answer.note && <div className="fold-note">{answer.note}</div>}
       </div>
     );
   // A written answer stays a message of its own, right below the card.
@@ -715,6 +723,7 @@ export function AskCard({
   by,
   runs = [],
   answer,
+  answeredAt,
 }: {
   ev: Ev<"ask">;
   task: Task;
@@ -724,6 +733,8 @@ export function AskCard({
   runs?: (Ev<"command"> | undefined)[];
   /** How the person answered it (cardAnswers). */
   answer?: CardAnswer;
+  /** When that answer was sent (the answer message's time). */
+  answeredAt?: number;
 }) {
   const [open, setOpen] = useState(false);
   const ran = runs.filter((r) => r?.exitCode === 0).length;
@@ -741,6 +752,11 @@ export function AskCard({
           </span>
         </button>
         <AnsweredWith ev={ev} answer={answer} />
+        {answeredAt && (
+          <span className="fold-time" data-tip={new Date(answeredAt).toLocaleString()}>
+            {ago(answeredAt)}
+          </span>
+        )}
       </div>
     );
   return (
@@ -1980,7 +1996,7 @@ export function Chat(props: {
     case "ask":
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byVoice.has(ev.id)) return null;
-      return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
+      return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} answeredAt={answers[ev.id] ? events?.find((e) => e.id === answers[ev.id].evId)?.at : undefined} />;
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
