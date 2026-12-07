@@ -199,9 +199,18 @@ function indexOf(taskId: string): Map<string, Mention[]> {
       // A match may start at an earlier "/" of the text ("I/O, see /a/b.png"): every "/" in it may start the path.
       for (let k = 0; k >= 0; k = m[0].indexOf('/', k + 1)) {
         const key = m[0].slice(k);
-        const list = c.refs.get(key) ?? [];
-        list.push({ by: m0.by, at: ev.at });
-        c.refs.set(key, list);
+        // Also under its real path (a home reached through a link, "..") when the file is there: lookups use that.
+        let real: string | undefined;
+        try {
+          real = fs.realpathSync(key);
+        } catch {
+          /* no such file */
+        }
+        for (const ref of real && real !== key ? [key, real] : [key]) {
+          const list = c.refs.get(ref) ?? [];
+          list.push({ by: m0.by, at: ev.at });
+          c.refs.set(ref, list);
+        }
       }
     }
   }
