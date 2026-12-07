@@ -16,7 +16,9 @@ if [ "${TASKDESK_CUA:-1}" != 0 ] && [ "${TASKDESK_CUA_UPDATE:-1}" != 0 ] && [ -x
   CUA_NEXT="$(node "$ROOT/scripts/cua-update.mjs" "$CUA_HAVE" 2>/dev/null || true)"
   if [ -n "$CUA_NEXT" ]; then
     echo "Updating Cua Driver $CUA_HAVE → $CUA_NEXT"
-    if CUA_DRIVER_RS_VERSION="$CUA_NEXT" /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test --no-modify-path </dev/null >"$HOME/.taskdesk/cua-install.log" 2>&1; then
+    # Bounded: a hung download or installer must never stop the update job (launchd starts no run while one goes on).
+    if CUA_INSTALLER="$(curl -fsSL --max-time 60 https://cua.ai/driver/install.sh)" \
+      && CUA_DRIVER_RS_VERSION="$CUA_NEXT" perl -e 'alarm shift; exec @ARGV' 600 /bin/bash -c "$CUA_INSTALLER" -- --no-connect --no-test --no-modify-path </dev/null >"$HOME/.taskdesk/cua-install.log" 2>&1; then
       date > "$CUA_RESTART"; ok "Cua Driver: updated to $CUA_NEXT"
     else warn "Cua Driver: update to $CUA_NEXT failed, see ~/.taskdesk/cua-install.log (trying again tomorrow)"
     fi
