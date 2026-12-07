@@ -16,10 +16,10 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
 import { botChatNote, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
-import { agentAppend, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
-import { isInboxAgent, readInbox } from './inbox.ts';
+import { isInboxAgent, markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
@@ -884,7 +884,13 @@ Your folder ${cwd} is this machine's copy of ${localCwd} on the Mac: a separate 
 /** Card media from another place: copied to this Mac so the app can play them. */
 /** The Inbox agent's note (prompts.ts inboxNote), with its channels and their writing styles. */
 function inboxAppend(task: Task): string {
-  if (task.incognito || !isInboxAgent(task)) return '';
+  if (task.incognito) return '';
+  if (task.channel === 'inbox') {
+    const t = threadOfTask(task.owner ?? null, task.id);
+    if (!t) return '';
+    return inboxThreadNote(ownerName(task), t, readInbox(task.owner ?? null).sources.find((s) => s.id === t.source));
+  }
+  if (!isInboxAgent(task)) return '';
   try {
     return inboxNote(ownerName(task), readInbox(task.owner ?? null).sources);
   } catch {
@@ -2798,6 +2804,14 @@ async function settleTurn(taskId: string, run: Run) {
     }
     return;
   }
+  // One conversation's session in the Inbox (inbox.ts): its result is in the thread (a draft, or what it waits for)
+  // and its reasoning in its chat; no cards, no orchestrator, nothing in Needs you.
+  if (task.channel === 'inbox') {
+    const t = threadOfTask(task.owner ?? null, taskId);
+    if (t?.researching) markResearching(task.owner ?? null, t.id, false);
+    updateTask(taskId, { status: 'input', pending: null });
+    return;
+  }
   // Incognito: no cards and no orchestrator. The reply is the person's to read.
   if (task.incognito) {
     updateTask(taskId, { status: 'input', pending: 'reply' });
@@ -3908,8 +3922,10 @@ export function returnFromLimit(): number {
     }
     // The Mac goes back after the reset it was told (`until`); a move by hand there (no `until`) stays.
     if (isServer() ? !claudeReadyFor(t.owner ?? null) : !(t.limitFrom.until && Date.now() >= t.limitFrom.until)) continue;
-    updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model: t.limitFrom.model, limitFrom: null });
-    activity(t.id, 'provider', `Back on ${back.name} (${t.limitFrom.model}): a Claude account has room again`);
+    // updateTask can change `t` in place: read the model before limitFrom is cleared.
+    const model = t.limitFrom.model;
+    updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model, limitFrom: null });
+    activity(t.id, 'provider', `Back on ${back.name} (${model}): a Claude account has room again`);
     // It waited for a limit on the other provider too: it goes on now.
     if (t.pending === 'limit') {
       updateTask(t.id, { limitResetsAt: null });
