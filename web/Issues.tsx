@@ -174,6 +174,10 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [showOldDone, setShowOldDone] = useState(false);
+  /** Board columns folded to a thin strip (this device), e.g. Done. */
+  const [shutLanes, setShutLanes] = useState<LaneId[]>(() => (store.get("issues:folded") ?? "").split(",").filter((x): x is LaneId => LANES.some((l) => l.id === x)));
+  useEffect(() => store.set("issues:folded", shutLanes.join(",")), [shutLanes]);
+  const toggleFold = (id: LaneId) => setShutLanes((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   const [menu, setMenu] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
@@ -545,14 +549,16 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const laneHint: Record<LaneId, string> = { backlog: "not started", people: "by due date", agents: "working on it", done: showOldDone ? "all" : "last 14 days" };
 
   const board = (
-    <div className="is-board">
+    <div className="is-board" style={{ gridTemplateColumns: LANES.map((l) => (shutLanes.includes(l.id) ? "44px" : "var(--lane-w)")).join(" ") }}>
       {LANES.map((l) => {
         const items = l.id === "done" ? doneShown : lanes[l.id];
         const n = items.length + (l.id === "people" ? cards.length : 0);
+        const shut = shutLanes.includes(l.id);
+        const name = LANES.find((x) => x.id === l.id)?.name ?? l.id;
         return (
           <section
             key={l.id}
-            className={`is-lane ${l.id} ${over?.lane === l.id ? "over" : ""}`}
+            className={`is-lane ${l.id} ${shut ? "folded" : ""} ${over?.lane === l.id ? "over" : ""}`}
             data-lane={l.id}
             onDragOver={(e) => {
               if (!drag) return;
@@ -570,12 +576,23 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               drop(l.id, over?.lane === l.id ? over.before : null);
             }}
           >
+            {shut ? (
+              <button type="button" className="is-lane-strip" onClick={() => toggleFold(l.id)} aria-label={`Show the column ${name}`} data-tip={`Show ${name}`}>
+                <I.chevron />
+                <span className="n">{n}</span>
+                <span className="is-lane-vname">{laneTitle[l.id]}</span>
+              </button>
+            ) : (
             <header className="is-lane-head">
               {laneTitle[l.id]}
               <span className="n">{n}</span>
               <span className="hint">{laneHint[l.id]}</span>
+              <button type="button" className="is-lane-fold" onClick={() => toggleFold(l.id)} aria-label={`Fold the column ${name}`} data-tip="Fold this column">
+                <I.chevron />
+              </button>
             </header>
-            <div className="is-lane-body">
+            )}
+            {!shut && <div className="is-lane-body">
               {items.map(card)}
               {l.id === "people" && cards.map(cardTodo)}
               {l.id === "agents" && <div className={`is-drophint ${drag && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
@@ -590,7 +607,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
                 </button>
               )}
               {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <div className="is-empty">{l.id === "backlog" ? "Nothing waiting. Add one above." : l.id === "people" ? "Nothing for you to do." : "Nothing done lately."}</div>}
-            </div>
+            </div>}
           </section>
         );
       })}
