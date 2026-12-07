@@ -3294,3 +3294,17 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .dialog.embedded > h2, .dialog.embedded > .dialog-title h2 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -0.02em; }
 .dialog.embedded .dialog-lede { font-size: var(--fs-md); color: var(--ink-muted); }
 .acct-note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ink-muted); }
+
+/* Main app in the shadcn style (docs/ui.md). */
+/* Explain (?) beside a card's option: a round outline icon button, not a bare glyph. */
+.opt-explain { color: var(--ink-muted); }
+.opt-explain svg { width: 16px; height: 16px; }
+.dock-opt-wrap > .opt-explain { box-shadow: inset 0 0 0 1px var(--line-soft); background: var(--surface); }
+.dock-opt-wrap > .opt-explain:hover, .dock-opt-wrap > .opt-explain:focus-visible { box-shadow: inset 0 0 0 1px var(--line); background: var(--surface-hover); }
+.opt-explain.asked { color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+/* Empty board lanes and lists: a dashed box, so "nothing here" reads as a place to fill. */
+.is-empty { margin: 4px; border: 1px dashed var(--line-soft); border-radius: var(--radius-md); color: var(--ink-muted); }
+/* Usage per day: slim bars in a softer ink, not one dark block. */
+.udaily-col { align-items: center; }
+.udaily-stack { width: 100%; max-width: 32px; border-radius: 4px 4px 2px 2px; background: color-mix(in srgb, var(--ink) 72%, transparent); }
+.bots-intro .infotip { margin-left: 4px; vertical-align: -2px; }

@@ -8,6 +8,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
+import { InfoTip } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
@@ -283,8 +284,11 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
         <>
           {pa && <div className="bots-list"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
           <p className="bots-intro">
-            A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
-            when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend. Popular ones to start with:
+            A teammate with a standing job. Popular ones to start with:
+            <InfoTip>
+              A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
+              when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend.
+            </InfoTip>
           </p>
           <div className="bots-grid">
             {TEMPLATES.filter((t) => t.popular).map((t) => (
