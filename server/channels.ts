@@ -21,6 +21,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import type { Ctx } from './ctx.ts';
+import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
@@ -35,6 +36,8 @@ export type OutMsg = {
   media: string[];
   /** A card's choices, numbered from 1: a messenger with buttons shows one per choice (a press sends its number). */
   choices?: { label: string }[];
+  /** The card the choices belong to (its event id): a button carries it, so an old button cannot pick on a newer card. */
+  card?: string;
   /** The person's message this one answers (the adapter's own handle), when it came on this messenger. */
   quote?: unknown;
 };
@@ -271,7 +274,7 @@ export function cardAsk(ev: AskEv, buttons = false): string {
     lines.push('');
     opts.forEach((o, i) => lines.push(`${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
-    lines.push('', ev.input ? `_${how} or answer in your own words._` : ev.multi ? `_${buttons ? 'Tap a choice' : 'Answer with one or more numbers (e.g. 1, 3)'}, or write._` : `_${how}, or write._`);
+    lines.push('', ev.input ? `_${how} or answer in your own words._` : ev.multi ? `_${buttons ? 'Tap one, or write several numbers (e.g. 1, 3)' : 'Answer with one or more numbers (e.g. 1, 3), or write'}._` : `_${how}, or write._`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```' + c.command + '```');
   if (ev.commands?.length) lines.push('_Commands run from the Taskdesk app._');
@@ -295,20 +298,39 @@ export function cardDone(ev: DoneEv, buttons = false): string {
 }
 
 /** What an event of the chat task sends (markdown, media, a card's choices), or null. */
-export function outgoingMd(ev: ChatEvent, buttons = false): { text: string; media: string[]; choices?: { label: string }[] } | null {
+export function outgoingMd(ev: ChatEvent, buttons = false): { text: string; media: string[]; choices?: { label: string }[]; card?: string } | null {
   if (ev.hidden) return null;
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
     if (ev.deciding || ev.proposal) return null;
     const opts = ev.options.filter((o) => o.kind !== 'remind');
-    return { text: cardAsk(ev, buttons), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })) } : {}) };
+    return { text: cardAsk(ev, buttons), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
     const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
-    return { text: cardDone(ev, buttons), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })) } : {}) };
+    return { text: cardDone(ev, buttons), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'error') return { text: `⚠️ ${ev.text}`, media: [] };
   return null;
+}
+
+/** Whether the event comes right after the open question card (only the orchestrator's and Taskdesk's own rows between). */
+export function afterOpenAsk(events: ChatEvent[], id: string): boolean {
+  const i = events.findIndex((e) => e.id === id);
+  for (let j = (i < 0 ? events.length : i) - 1; j >= 0; j--) {
+    const e = events[j];
+    if (e.kind === 'orchestrator' || e.kind === 'activity' || e.hidden) continue;
+    return e.kind === 'ask' && openAsk([e])?.id === e.id;
+  }
+  return false;
+}
+
+/** Whether a card of the person's chat (its event id) still takes a pick: the open question or the open done card. */
+export function cardOpen(person: string | null, card: string): boolean {
+  const id = chatTaskId(person);
+  if (!id) return false;
+  const evs = getEvents(id);
+  return openAsk(evs)?.id === card || openDone(evs)?.id === card;
 }
 
 /** The open question card of the task (not answered, closed or still being decided), if any. */
@@ -428,10 +450,15 @@ export type InMsg = {
   native?: unknown;
   /** A button press: its text is the choice's number. */
   pick?: boolean;
+  /** With `pick`: the card the button belonged to; a closed or replaced card's button picks nothing. */
+  card?: string;
 };
 
 /** A person's message into the chat (logged, then into the chat task). */
 export async function inbound(person: string | null, ch: ChannelId, m: InMsg): Promise<void> {
+  // A person taken off a shared server: their messenger may still deliver, their agent must not run.
+  if (person !== null && isMultiplayer() && !getPerson(person)) return;
+  if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, 'That question is closed already.', [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
   let text = m.text.trim();
   if (m.quoted?.trim()) {
@@ -463,7 +490,8 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const st = chatState(person);
   const live = (t: Task | undefined): t is Task => !!t && (person === null || t.owner === person);
   const task = st.taskId ? getTask(st.taskId) : undefined;
-  const cmd = !voice ? COMMANDS[text.trim().toLowerCase().split(/[\s@]/)[0]] : undefined;
+  // The whole message is the command ("/new", Telegram's "/new@my_bot"); "/new idea: …" is a message.
+  const cmd = !voice ? COMMANDS[text.trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
   if (cmd === 'help') return say(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.\n/new: start a fresh chat\n/stop: stop what I am doing');
   if (cmd === 'new') {
     newChat(person);
@@ -507,7 +535,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
 const queues = new Map<string, Promise<void>>();
 
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
-export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; via?: Channel } = {}): Promise<void> {
+export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel } = {}): Promise<void> {
   const key = keyOf(person);
   const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
     const c = o.via ?? replyChannel(person);
@@ -516,7 +544,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
     const re = replyRef(md);
     const q = re.ref ? refMsg(person, re.ref) : undefined;
     const parts = chunks(re.text, c.maxLen).map((p) => c.format(p)).filter((p) => p.trim());
-    await c.send(person, { parts, media, ...(o.choices?.length ? { choices: o.choices } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
+    await c.send(person, { parts, media, ...(o.choices?.length ? { choices: o.choices, ...(o.card ? { card: o.card } : {}) } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
   });
   const safe = job.catch((e) => console.error(`[chat] ${key}: send failed: ${(e as Error).message}`));
   queues.set(key, safe);
@@ -562,8 +590,11 @@ export function startChannels() {
   started = true;
   onChange((msg) => {
     const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean };
-    // Only new events go out: an update of one (a card answered or closed later) is not sent again, also after a restart.
-    if (m.type !== 'event' || !m.taskId || !m.event || m.patch) return;
+    if (m.type !== 'event' || !m.taskId || !m.event) return;
+    // Only new events go out, and a question card when it opens: ask_user makes it "deciding" (the orchestrator may
+    // answer it) and opens it with an update. Other updates (a card answered or closed) never go out again, also
+    // after a restart, when the list of sent events is empty.
+    if (m.patch && !(m.event.kind === 'ask' && openAsk([m.event])?.id === m.event.id)) return;
     const task = getTask(m.taskId);
     if (!isChatTask(task)) return;
     // An event goes out once (a second emit of the same event, e.g. from a resumed turn).
@@ -584,11 +615,14 @@ export function startChannels() {
     }
     // A scheduled run's own text stays in the task: a run reaches the chat only on purpose (POST /api/chat/send).
     if (m.event.kind === 'assistant' && task.freshRun) return;
+    // A short line right after an open question ("Waiting for your pick."): the question is the message.
+    if (m.event.kind === 'assistant' && m.event.text.trim().length < 100 && afterOpenAsk(getEvents(task.id), m.event.id)) return;
     const c = replyChannel(person);
     const out = outgoingMd(m.event, !!c?.buttons);
     if (!out) return;
     remember(m.event.id);
-    void say(person, out.text, out.media, { choices: out.choices });
+    // The same messenger the text was made for (buttons or numbers), even if `via` changes meanwhile.
+    void say(person, out.text, out.media, { choices: out.choices, card: out.card, ...(c ? { via: c } : {}) });
   });
   typing ??= setInterval(() => {
     for (const t of listTasks()) {

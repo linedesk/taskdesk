@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mediaServable } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
+import { getPerson, isMultiplayer } from './people.ts';
 import { claimCode, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
@@ -82,7 +83,8 @@ export function telegramStatus(person: string | null): TelegramStatus {
   return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, names: Object.fromEntries(cfg.allow.map((a) => [a, cfg.names?.[a] ?? ''])), linked: isLinked(person), ...(c?.error ? { error: c.error } : {}) };
 }
 
-const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected';
+/** Up and able to reach the person: connected, someone may write, and the chat to write to is known. */
+const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId;
 
 /** Saves the bot token (checked with getMe) and connects. The person only. */
 export async function setToken(person: string | null, token: unknown): Promise<TelegramStatus> {
@@ -233,10 +235,12 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   if (u.callback_query) {
     const q = u.callback_query;
     await call(token, 'answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
-    if (allowed(person, q.from, '') !== 'yes' || !q.message || q.message.chat.type !== 'private' || !/^\d{1,2}$/.test(q.data ?? '')) return;
+    // "<card id>:<n>" (a button made before the card ids: only "<n>").
+    const pick = /^(?:([\w-]{1,40}):)?(\d{1,2})$/.exec(q.data ?? '');
+    if (allowed(person, q.from, '') !== 'yes' || !q.message || q.message.chat.type !== 'private' || !pick) return;
     // The buttons go once a choice is taken.
     await call(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
-    return inbound(person, 'telegram', { text: q.data!, pick: true });
+    return inbound(person, 'telegram', { text: pick[2], pick: true, ...(pick[1] ? { card: pick[1] } : {}) });
   }
   const m = u.message;
   if (!m || m.chat.type !== 'private') return;
@@ -287,7 +291,7 @@ export const telegramChannel: Channel = {
       const body: Record<string, unknown> = { chat_id: chat, text: part, parse_mode: 'HTML', link_preview_options: { is_disabled: true } };
       const q = msg.quote as { chat: number; id: number } | undefined;
       if (i === 0 && q && String(q.chat) === chat) body.reply_parameters = { message_id: q.id, allow_sending_without_reply: true };
-      if (last && msg.choices?.length) body.reply_markup = { inline_keyboard: msg.choices.map((c, n) => [{ text: `${n + 1}. ${c.label}`.slice(0, 60), callback_data: String(n + 1) }]) };
+      if (last && msg.choices?.length) body.reply_markup = { inline_keyboard: msg.choices.map((c, n) => [{ text: `${n + 1}. ${c.label}`.slice(0, 60), callback_data: msg.card ? `${msg.card}:${n + 1}` : String(n + 1) }]) };
       try {
         await call(sec.token, 'sendMessage', body);
       } catch (e) {
@@ -326,7 +330,11 @@ registerChannel(telegramChannel);
 /** Connects every saved bot (after a restart). */
 export function startTelegram() {
   if (!telegramAvailable()) return;
-  for (const k of files.people()) void connect(personOfKey(k));
+  // On a shared server only the people it still has (a person taken off keeps their files, not their bot).
+  for (const k of files.people()) {
+    const p = personOfKey(k);
+    if (p === null || !isMultiplayer() || getPerson(p)) void connect(p);
+  }
 }
 
 addChannelApi('telegram', {
