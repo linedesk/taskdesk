@@ -2350,24 +2350,25 @@ export function Chat(props: {
           </div>
           <HeadMenu
             items={[
-              ...(props.next ? [{ label: `Next task · ${props.next.left} more need you`, keys: props.next.keys, run: props.next.run }] : []),
-              ...(task.status !== "archived" ? [{ label: "Later…", keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
+              ...(props.next ? [{ icon: I.forward, label: `Next task · ${props.next.left} more need you`, keys: props.next.keys, run: props.next.run }] : []),
+              ...(task.status !== "archived" ? [{ icon: I.clock, label: "Later…", keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
+                icon: task.status === "archived" ? I.unarchive : I.archive,
                 label: task.status === "archived" ? "Unarchive" : archiveLabel(task),
                 keys: "E",
                 run: props.onArchive,
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
-              { label: props.panelOpen ? "Hide details" : "Details: folder, model, files", keys: "⌘\\", run: props.onTogglePanel },
+              { icon: I.panel, label: props.panelOpen ? "Hide details" : "Details: folder, model, files", keys: "⌘\\", run: props.onTogglePanel },
               // An incognito task has no folder on the server: no terminal, no Claude Code TUI (server/incognito.ts).
               ...(!task.incognito
                 ? [
-                    { label: "Terminal in the task folder", keys: "T", run: props.onShell, off: !canDo(task, "terminal") },
-                    { label: "Open in Claude Code", hint: "stops the background run", run: props.onOpenClaude, off: !canDo(task, "open-claude") },
+                    { icon: I.terminal, label: "Terminal in the task folder", keys: "T", run: props.onShell, off: !canDo(task, "terminal") },
+                    { icon: I.code, label: "Open in Claude Code", hint: "stops the background run", run: props.onOpenClaude, off: !canDo(task, "open-claude") },
                   ]
                 : []),
-              ...(props.onServerBrowser ? [{ label: "Server browser", keys: "⇧B", run: props.onServerBrowser }] : []),
-              { label: "Rename", run: () => setRenaming(true), off: !canDo(task, "rename") },
+              ...(props.onServerBrowser ? [{ icon: I.globe, label: "Server browser", keys: "⇧B", run: props.onServerBrowser }] : []),
+              { icon: I.pencil, label: "Rename", run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
         </div>
@@ -2712,7 +2713,7 @@ function StatusBadge({ task }: { task: Task }) {
 }
 
 /** The task header's ⋯ menu: the rare actions (terminal, Claude Code, server browser, tiling, rename), each with its key. */
-function HeadMenu({ items }: { items: { label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
+function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -2732,6 +2733,11 @@ function HeadMenu({ items }: { items: { label: string; keys?: string; hint?: str
         <span className="rowmenu-list" role="menu">
           {items.map((it) => (
             <button key={it.label} type="button" role="menuitem" disabled={it.off} title={it.hint} onClick={() => (setOpen(false), it.run())}>
+              {it.icon && (
+                <span className="head-menu-ico" aria-hidden>
+                  <it.icon />
+                </span>
+              )}
               <span className="head-menu-label">{it.label}</span>
               {it.keys && <kbd>{it.keys}</kbd>}
             </button>
