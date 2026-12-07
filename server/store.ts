@@ -153,7 +153,7 @@ export type Task = {
 };
 
 /** What an activity row says happened (its icon). */
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'page';
 
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 
@@ -248,7 +248,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | { kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' }
   /** Something done to the task without a chat message (activity.ts): a quiet one-line row. `ref`: the other task it
    *  names (a split, a merge, the task whose agent did it); `who`: who did it, when it was not the task's own agent. */
-  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string }
+  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser' }
   | { kind: 'error'; text: string }
   /** A message between two tasks' agents: 'out' in the sender's chat, 'in' in the receiver's. */
   | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
