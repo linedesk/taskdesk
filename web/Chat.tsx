@@ -4,7 +4,8 @@ import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -55,6 +56,8 @@ function explainText(text: string): string {
   const m = /"([^"]+)"/.exec(text);
   return m ? `Explain “${m[1]}”` : "Explain";
 }
+
+const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
 
 /** The question card a command run belongs to. */
 export type CardRef = { askId: string; index: number };
@@ -1364,6 +1367,20 @@ export function Chat(props: {
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
   const items = useMemo(() => toItems(events ?? []), [events]);
+  // The "New" divider (web/newmark.ts): fixed at what was new when the chat opened; the time is saved on leaving.
+  const [seenAtOpen] = useState(() => readSeen(task.id));
+  const markKey = useMemo(() => {
+    const i = newMarkIndex(items, seenAtOpen);
+    return i < 0 ? null : itemKey(items[i]);
+  }, [items, seenAtOpen]);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
+  useEffect(() => {
+    const save = () => saveSeen(task.id, seenNow(eventsRef.current, readSeen(task.id)));
+    const onHide = () => document.visibilityState === "hidden" && save();
+    document.addEventListener("visibilitychange", onHide);
+    return () => (document.removeEventListener("visibilitychange", onHide), save());
+  }, [task.id]);
   // How each past question card was answered. A pure pick (an option, with or without a note) shows on its card, so
   // its message is not shown a second time as a bubble; a written answer stays a message of its own.
   const answers = useMemo(() => cardAnswers(events ?? []), [events]);
@@ -1764,6 +1781,17 @@ export function Chat(props: {
         )}
     </>
   );
+  const withMark = (it: Item): ReactNode =>
+    itemKey(it) === markKey ? (
+      <Fragment key={`new-${itemKey(it)}`}>
+        <div className="new-mark" role="separator" aria-label="New since you last looked">
+          <span>New</span>
+        </div>
+        {renderItem(it)}
+      </Fragment>
+    ) : (
+      renderItem(it)
+    );
   const renderItem = (it: Item): ReactNode => {
   if (it.type === "tools")
     return (
@@ -2113,7 +2141,7 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            above.map(renderItem)
+            above.map(withMark)
           )}
           {below.length === 0 && liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
@@ -2157,7 +2185,7 @@ export function Chat(props: {
               onTodo={props.onTodo}
               onWrite={onWriteOnce}
             />
-          {below.map(renderItem)}
+          {below.map(withMark)}
           {below.length > 0 && liveRows}
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
