@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { CATALOG, connectedAs, connectPrompt, logoOf, newName } from "./connectorCatalog.ts";
+import { CATALOG, byAgent, connectedAs, connectPrompt, logoOf, newName } from "./connectorCatalog.ts";
 
 const e = (id: string) => CATALOG.find((x) => x.id === id)!;
 
@@ -28,4 +28,23 @@ test("every entry has a unique id and an add input", () => {
 
 test("every service has its logo file", () => {
   for (const e of CATALOG) assert.ok(existsSync(new URL(`./public${logoOf(e)}`, import.meta.url)), `${e.id}: web/public${logoOf(e)}`);
+});
+
+test("Cloudflare is its API server with a sign-in, not the docs server", () => {
+  assert.equal(e("cloudflare").add, "https://mcp.cloudflare.com/mcp");
+  assert.equal(e("cloudflare").how, "login");
+});
+
+test("keys, own OAuth apps and accounts go to a task; sign-ins stay on the page", () => {
+  assert.equal(byAgent(e("hubspot")), true);
+  assert.equal(byAgent(e("zoom")), true);
+  assert.equal(byAgent(e("google")), true);
+  assert.equal(byAgent(e("cloudflare")), false);
+  assert.equal(byAgent(e("context7")), false);
+  const p = connectPrompt(e("asana"), { redirect: "https://td.example.com/oauth/cb/alice/asana", failed: "x" });
+  assert.match(p, /--client-id/);
+  assert.match(p, /https:\/\/td\.example\.com\/oauth\/cb\/alice\/asana/);
+  assert.match(p, /ASANA_OAUTH_CLIENT_SECRET --stdin/);
+  assert.match(p, /failed: x/);
+  assert.match(connectPrompt(e("slack")), /--stdin/);
 });

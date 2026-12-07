@@ -55,7 +55,7 @@ import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myI
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
-import { Logins } from "./Logins.tsx";
+import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
@@ -72,7 +72,7 @@ import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
-import { connectPrompt } from "./connectorCatalog.ts";
+import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { IssuesPage } from "./Issues.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
@@ -521,6 +521,19 @@ export function App() {
     const name = q.get("connectorLogin");
     if (!name) return;
     const ok = q.get("ok") === "1";
+    // The small sign-in window of a Connect came home: tell the page that opened it, then close (it stays only when
+    // the browser does not let it close: then it shows the same notice).
+    if (store.get(SIGNIN_POPUP) === name) {
+      store.set(SIGNIN_POPUP, "");
+      try {
+        const ch = new BroadcastChannel(SIGNIN_CHANNEL);
+        ch.postMessage({ name, ok, error: q.get("error") ?? "" });
+        ch.close();
+        window.close();
+      } catch {
+        // no BroadcastChannel: the notice below
+      }
+    }
     setConnectorNotice({ ok, text: ok ? `${name}: signed in. Your sessions use it from their next turn.` : `${name}: ${q.get("error") || "the sign-in did not finish."}` });
     // Started from Logins (⇧L): back there; else ⇧M.
     if (store.get("loginsReturn") === name) {
@@ -3400,20 +3413,24 @@ export function App() {
           }}
         />
   );
+  // A task that connects one service for the person (a key, an own OAuth app, an account, a failed sign-in, or every
+  // Connect on a computer on its own); it opens at once.
+  const connectByAgent = (e: CatalogEntry, failed?: string) => {
+    const redirect = mp && me?.person && server ? `${location.origin}/oauth/cb/${encodeURIComponent(me.person)}/${encodeURIComponent(e.id)}` : undefined;
+    return api
+      .create({ prompt: connectPrompt(e, { redirect, failed }), cwd: "~", model: "" })
+      .then((t) => {
+        setSettings(null);
+        setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
+        setTab("working");
+        setSelected(t.id);
+      })
+      .catch((err) => flash((err as Error).message));
+  };
   const folderConnectors = (
         <Connectors
           server={server && !mp}
-          onConnect={mp ? undefined : (e) =>
-            api
-              .create({ prompt: connectPrompt(e), cwd: "~", model: "" })
-              .then((t) => {
-                setSettings(null);
-                setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
-                setTab("working");
-                setSelected(t.id);
-              })
-              .catch((err) => flash((err as Error).message))
-          }
+          onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
             setConnectors(false);
             setTerm({ id, label, autoClose: true });
@@ -3634,6 +3651,7 @@ export function App() {
         return (
           <Logins
             notice={connectorNotice}
+            onAgent={(e, failed) => connectByAgent(e, failed)}
             onFolders={() => {
               setConnectorNotice(null);
               setSettings("folders");

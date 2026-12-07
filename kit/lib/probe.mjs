@@ -33,6 +33,8 @@ export async function loginMethod(url) {
   } catch {
     return 'unknown'
   }
+  // A server that answers without a sign-in is open, even when it also offers one (Context7, Exa): no login needed.
+  if (await answersOpen(url)) return 'open'
   const path = u.pathname.replace(/\/$/, '')
   const resource =
     (await getJson(`${u.origin}/.well-known/oauth-protected-resource${path}`)) ?? (await getJson(`${u.origin}/.well-known/oauth-protected-resource`))
@@ -41,6 +43,11 @@ export async function loginMethod(url) {
     const m = await serverMetadata(iss)
     if (m) return m.registration_endpoint ? 'login' : 'own-app'
   }
+  return 'unknown'
+}
+
+/** True when the server answers MCP's initialize without any sign-in. */
+async function answersOpen(url) {
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -48,9 +55,11 @@ export async function loginMethod(url) {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } }),
       signal: AbortSignal.timeout(8000),
     })
-    if (res.ok) return 'open'
-  } catch {}
-  return 'unknown'
+    await res.body?.cancel()
+    return res.ok
+  } catch {
+    return false
+  }
 }
 
 export const LOGIN_TEXT = {
