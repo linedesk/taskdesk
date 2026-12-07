@@ -15,7 +15,6 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } from './store.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
-import { can } from './authz.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
@@ -494,7 +493,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, shownTasks().map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
         if (parts[0] === 'api' && parts[1] === 'tasks' && parts[3] === 'events' && parts.length === 4 && method === 'GET') {
           const task = getTask(parts[2]);
-          if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
+          if (!task) return json(res, 404, { error: 'No such task' });
           return json(res, 200, slimEvents(getEvents(task.id)));
         }
         if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
