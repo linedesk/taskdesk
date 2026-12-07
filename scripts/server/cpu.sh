@@ -14,8 +14,8 @@
 # - taskdesk-browser.service (the server browser the app drives): BROWSER_CPU_WEIGHT (500).
 # - Every td-* unit (agents and terminals of several people, through a prefix drop-in): AGENT_CPU_WEIGHT (50).
 #
-# All three are units of system.slice, so the weights compare them with each other (systemd's default is 100). They
-# reach running units at once (systemctl set-property --runtime), new units through the drop-ins.
+# They are units of system.slice, so the weights compare them with each other (systemd's default is 100); with
+# limits.sh the agents' slice taskdesk-agents.slice gets the agents' weight too. They reach running units at once (systemctl set-property --runtime), new units through the drop-ins.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib.sh
@@ -54,12 +54,19 @@ changed && reload=1
 # A prefix drop-in: every unit whose name starts with "td-", the transient ones of taskdesk-as too.
 write_file /etc/systemd/system/td-.service.d/40-cpu.conf < <(weights Service "$AG_W")
 changed && reload=1
+# With limits.sh the td-* units live in taskdesk-agents.slice, a sibling of system.slice: that slice gets the agents'
+# weight as a whole, so the app keeps its priority there too.
+if [ -f /etc/systemd/system/taskdesk-agents.slice ]; then
+  write_file /etc/systemd/system/taskdesk-agents.slice.d/40-cpu.conf < <(weights Slice "$AG_W")
+  changed && reload=1
+fi
 
 if [ "$reload" = 1 ] && systemd_up; then run systemctl daemon-reload; fi
 
 now taskdesk.service "$TD_W"
 now taskdesk-browser.service "$BR_W"
 if systemd_up; then
+  now taskdesk-agents.slice "$AG_W"
   while read -r u; do now "$u" "$AG_W"; done < <(systemctl list-units --plain --no-legend --state=active 'td-*.service' 2>/dev/null | awk '{print $1}')
 fi
 ok "weights: taskdesk.service $TD_W, browser $BR_W, td-* agents $AG_W (default 100)"
