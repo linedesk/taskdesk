@@ -165,6 +165,8 @@ export async function registerPhone(input: Parameters<typeof registerDevice>[0] 
       console.error(`[push] ${problem}`);
     }
   }
+  // The same phone from before, registered with its token itself (the relay was off or did not serve its app): one entry.
+  if (loadDevices().some((d) => d.token === raw)) saveDevices(loadDevices().filter((d) => d.token !== raw));
   const device = registerDevice({ ...input, token: hash }, person, { bundle, project, key, relay });
   return { device, configured: canDeliver(device), ...(problem ? { problem } : {}) };
 }

@@ -147,6 +147,9 @@ test('the vector the iPhone test opens is current', () => {
 
 test('Android: register through the relay; the server keeps the token only as its hash', async () => {
   relayCalls.length = 0;
+  // Registered before without the relay (its token in the clear): that entry goes.
+  await registerPhone({ ...ANDROID, project: 'my-own-fork' }, 'ann');
+  assert.ok(fs.readFileSync(path.join(process.env.TASKDESK_DATA!, 'push-devices.json'), 'utf8').includes(FCM_TOKEN));
   const r = await registerPhone(ANDROID, 'ann');
   assert.equal(r.configured, true);
   assert.ok(r.device.relay?.handle);
