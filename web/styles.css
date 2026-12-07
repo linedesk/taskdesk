@@ -3010,7 +3010,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* To-dos and Workflows beside a task (web/side.ts, web/Side.tsx): the whole page right of the chat; the divider
    sets the two shares (--chat-col, --side-col; the side 30-70 %). */
-.app.with-split { grid-template-columns: 268px minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
+.app.with-split { grid-template-columns: min(var(--side-w, 268px), 40vw) minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
 .side-split { position: relative; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .sl-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .sl-head button { -webkit-app-region: no-drag; }
