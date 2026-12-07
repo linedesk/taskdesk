@@ -142,7 +142,7 @@ private fun SwitchRow(title: String, sub: String, on: Boolean, enabled: Boolean,
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = p.ink)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            HelpText(sub)
         }
         Switch(checked = on, onCheckedChange = onChange, enabled = enabled)
     }

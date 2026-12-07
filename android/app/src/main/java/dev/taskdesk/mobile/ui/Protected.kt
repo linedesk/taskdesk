@@ -423,7 +423,7 @@ private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
         }
         if (!page.listTokens.isNullOrEmpty()) TextButton(onClick = vm::syncLists, enabled = busy == null) { if (busy == "lists") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Read the lists from 1Password") }
         if (page.paired != true && page.key != null && mine == page.key.publicKey) TextButton(onClick = { adding = true }, enabled = busy == null) { Text("Add a vault") }
-        Text("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with your ${dev.taskdesk.mobile.secure.Auth.NAME}${if (page.paired == true) ", or on your computer" else ""}; one approval covers that task and site for ${page.minutes / 60} hours. ${if (page.paired == true) "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." else "Without a computer, add the vaults here with a 1Password service-account token."}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        HelpText("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with your ${dev.taskdesk.mobile.secure.Auth.NAME}${if (page.paired == true) ", or on your computer" else ""}; one approval covers that task and site for ${page.minutes / 60} hours. ${if (page.paired == true) "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." else "Without a computer, add the vaults here with a 1Password service-account token."}")
     }
     if (adding) AddVaultDialog(vm, onDone = { adding = false })
     removing?.let { v ->
@@ -454,7 +454,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(token, { token = it; found = null; error = null }, singleLine = true, label = { Text("Service-account token") }, placeholder = { Text("ops_…") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-                Text("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it.", style = MaterialTheme.typography.bodySmall)
+                HelpText("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it.", color = p.ink)
                 found?.let { name ->
                     Text("Vault: $name", fontWeight = FontWeight.SemiBold)
                     SingleChoiceSegmentedButtonRow {
@@ -464,7 +464,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
                     Text(if (free) "Agents get these logins without asking." else "Each login needs your approval here. The server never sees the token.", style = MaterialTheme.typography.bodySmall)
                     if (free) {
                         OutlinedTextField(readOnly, { readOnly = it }, singleLine = true, label = { Text("Read-only token for the server") }, placeholder = { Text("ops_…") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-                        Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.", style = MaterialTheme.typography.bodySmall)
+                        HelpText("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.", color = p.ink)
                     }
                 }
                 error?.let { Text(it, color = LocalPalette.current.danger, style = MaterialTheme.typography.bodySmall) }
@@ -545,7 +545,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Run on my computer without asking")
-                        Text("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        HelpText("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back.")
                     }
                     Switch(m.auto?.on == true, vm::setMacAuto)
                 }
@@ -566,7 +566,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                         if (c != null) {
                             Panel {
                                 Text("Did your computer show exactly ${c.second}, and did you click Trust there?")
-                                Text("Then your computer can approve website logins too: one approval here seals your on-request vaults to the computer's key.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                HelpText("Then your computer can approve website logins too: one approval here seals your on-request vaults to the computer's key.")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { vm.confirmPairing(true) }, modifier = Modifier.weight(1f)) { Text("Yes, the same code") }
                                     OutlinedButton(onClick = { vm.confirmPairing(false) }) { Text("No", color = p.danger) }

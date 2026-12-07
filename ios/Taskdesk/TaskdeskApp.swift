@@ -98,7 +98,7 @@ struct PairView: View {
                 Section {
                     Button("Try the demo") { store.startDemo() }
                 } footer: {
-                    Text("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
+                    HelpText("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
                 }
             }
             .navigationTitle("Pair with Taskdesk")
