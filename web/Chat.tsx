@@ -40,6 +40,7 @@ import { StepStrip } from "./Steps.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
+import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -338,6 +339,33 @@ export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote;
         <button type="button" className="icon-btn sm quote-x" onClick={onRemove} data-tip="Remove the quote · esc" aria-label="Remove the quote">
           <I.close />
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Above an agent message (cite.ts): the part of the task it is about, and the person message it answers as a quote
+ *  that jumps to it. */
+function AgentCites({ ev, events, onJump }: { ev: ChatEvent & { text: string }; events: ChatEvent[]; onJump: (id: string) => void }) {
+  const { on, quote } = splitCite(ev.text);
+  if (!on && !quote) return null;
+  const at = events.findIndex((e) => e.id === ev.id);
+  const src = quote ? citedEvent(events as (ChatEvent & { text?: string })[], quote, at < 0 ? events.length : at) : undefined;
+  const mine = src && src.kind === "user" && (!src.person || src.person === myId());
+  const shown = quote && (src ? { ...quote, who: mine ? "my message" : `${personName((src as { person?: string }).person ?? "")}'s message` } : quote);
+  return (
+    <div className="agent-cites">
+      {on && (
+        <div className="msg-on">
+          <span className="cite-curve" aria-hidden="true" />
+          {on}
+        </div>
+      )}
+      {shown && (
+        <div className="agent-quote">
+          <span className="cite-curve" aria-hidden="true" />
+          <QuoteBlock quote={shown} onClick={src ? () => onJump(src.id) : undefined} />
+        </div>
       )}
     </div>
   );
@@ -1367,6 +1395,8 @@ export function Chat(props: {
   // How each past question card was answered. A pure pick (an option, with or without a note) shows on its card, so
   // its message is not shown a second time as a bubble; a written answer stays a message of its own.
   const answers = useMemo(() => cardAnswers(events ?? []), [events]);
+  // The agent's messages that quote a person message (cite.ts): "1 reply" under that message.
+  const replies = useMemo(() => repliesTo(events ?? []), [events]);
   // An approval card that got answered closes the window this device opened for it (web/approval.ts).
   useEffect(() => closeAnswered(events ?? []), [events]);
   // The same for done cards: the step picked (with its note) shows on the folded card, not again as a bubble.
@@ -1795,6 +1825,11 @@ export function Chat(props: {
         >
           {ev.mode === "wait" && !ev.explain && <span className="msg-mode">question only</span>}
         </UserMsg>
+        {replies[ev.id] && (
+          <button type="button" className="msg-replies" onClick={() => scrollToEvent(replies[ev.id][0])} data-tip="Show the agent's answer">
+            {replies[ev.id].length === 1 ? "1 reply" : `${replies[ev.id].length} replies`}
+          </button>
+        )}
         <div className={`msg-actions${ev.queued || ev.local ? " show" : ""}`}>
           {ev.local && <span className="msg-queued" data-tip="Shown now; it reaches the server in the background">Sending</span>}
           {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
@@ -1837,7 +1872,8 @@ export function Chat(props: {
     case "assistant":
       return (
         <div key={ev.id} className="msg-agent-wrap" data-ev={ev.id}>
-          <Md text={ev.text} className="msg-agent" />
+          <AgentCites ev={ev} events={events ?? []} onJump={(id) => scrollToEvent(id) || flashNote("That message is no longer in this chat")} />
+          <Md text={splitCite(ev.text).body} className="msg-agent" />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
             <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Workflows; its runs go on · E" : "Archive this task · E"}>
@@ -1845,7 +1881,7 @@ export function Chat(props: {
             </button>
           )}
           <div className="msg-actions agent">
-            <CopyBtn text={ev.text} />
+            <CopyBtn text={splitCite(ev.text).body} />
             {canQuote(ev) && (
               <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip="Reply to this message · A" aria-label="Reply to this message">
                 <I.reply />
