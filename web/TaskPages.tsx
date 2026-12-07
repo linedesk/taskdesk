@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { Task, WorkflowJob } from "./api.ts";
 import { Page } from "./Page.tsx";
-import { I, TaskMark } from "./icons.tsx";
+import { TaskMark } from "./icons.tsx";
 import { whenText } from "./when.ts";
 import { viewOf } from "./view.ts";
 
@@ -75,18 +75,13 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
   );
 }
 
-export function WorkflowsPage({ tasks, onBeside, ...c }: Common & { tasks: Task[]; onBeside?: () => void }) {
+export function WorkflowsPage({ tasks, ...c }: Common & { tasks: Task[] }) {
   const next = (t: Task) => (t.workflow?.jobs.length ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt)) : Infinity);
   // Running now and the ones that need the person first, then by next run.
   const rank = (t: Task) => (t.busy ? 0 : t.status === "input" ? 1 : 2);
   const rows = [...tasks].sort((a, b) => rank(a) - rank(b) || next(a) - next(b));
   return (
-    <Page title="Workflows" lede="Tasks that run again and again. They wait here between runs." onBack={c.onBack} back={false} className="tp-pg"
-      actions={onBeside && (
-        <button type="button" className="btn" onClick={onBeside} data-tip="Show the workflows beside the task instead · ⇧V">
-          <I.panel /> Beside the task
-        </button>
-      )}>
+    <Page title="Workflows" lede="Tasks that run again and again. They wait here between runs." onBack={c.onBack} back={false} className="tp-pg">
       {rows.length === 0 ? (
         <p className="tp-empty">No workflows. Ask a task to do something again and again (“check this channel every 20 minutes”).</p>
       ) : (

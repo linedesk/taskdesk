@@ -1,18 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampShare, openTodoCount, readSide, toggleSide } from './side.ts';
+import { clampShare, openTodoCount, readSide } from './side.ts';
 
-test('the same key hides, another key switches', () => {
-  assert.equal(toggleSide(null, 'todos'), 'todos');
-  assert.equal(toggleSide('todos', 'todos'), null);
-  assert.equal(toggleSide('todos', 'workflows'), 'workflows');
-});
-
-test('saved values read back, anything else is off', () => {
-  assert.equal(readSide('todos'), 'todos');
-  assert.equal(readSide('workflows'), 'workflows');
-  assert.equal(readSide(null), null);
-  assert.equal(readSide('board'), null);
+test('the saved value reads back, anything else is off', () => {
+  assert.equal(readSide('todos'), true);
+  assert.equal(readSide('workflows'), false);
+  assert.equal(readSide(''), false);
+  assert.equal(readSide(null), false);
 });
 
 test('the width stays between 30 and 70 percent; junk is half', () => {

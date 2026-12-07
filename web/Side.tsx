@@ -1,21 +1,18 @@
-// To-dos and Workflows beside a task (web/side.ts): the whole To-dos page or the Workflows page right of the chat,
-// with a head to switch between them (⇧J / ⇧V), open the page on its own and hide it, and a divider to drag.
+// To-dos beside a task (web/side.ts): the whole To-dos page right of the chat, with a head to open the page on its
+// own or hide it (⇧J), and a divider to drag.
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { I } from "./icons.tsx";
-import { clampShare, type SideView } from "./side.ts";
+import { clampShare } from "./side.ts";
 
 export function SidePane({
-  view,
-  counts,
-  onView,
+  count,
   onPage,
   onClose,
   onShare,
   children,
 }: {
-  view: SideView;
-  counts: Record<SideView, number | null>;
-  onView: (v: SideView) => void;
+  /** The open to-dos, once loaded. */
+  count: number | null;
   onPage: () => void;
   onClose: () => void;
   /** The side's new share of the room right of the sidebar, while the divider is dragged. */
@@ -40,24 +37,17 @@ export function SidePane({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-  const key = view === "todos" ? "⇧J" : "⇧V";
   return (
-    <aside ref={ref} className="side-split" aria-label={view === "todos" ? "To-dos beside the task" : "Workflows beside the task"}>
+    <aside ref={ref} className="side-split" aria-label="To-dos beside the task">
       <div className="dock-resize" onPointerDown={drag} onDoubleClick={() => onShare(0.5)} data-tip="Drag to make it wider or narrower · double-click: half and half" />
       <div className="sl-head">
-        <div className="seg sl-seg" role="tablist" aria-label="Beside the task">
-          <button type="button" role="tab" aria-selected={view === "todos"} className={view === "todos" ? "on" : ""} onClick={() => onView("todos")} data-tip="To-dos beside the task · ⇧J">
-            To-dos {counts.todos !== null && <span className="sl-n">{counts.todos}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={view === "workflows"} className={view === "workflows" ? "on" : ""} onClick={() => onView("workflows")} data-tip="Workflows beside the task · ⇧V">
-            Workflows {counts.workflows !== null && <span className="sl-n">{counts.workflows}</span>}
-          </button>
-        </div>
+        <span className="sl-title">To-dos</span>
+        {count !== null && <span className="sl-n">{count}</span>}
         <span className="sp" />
-        <button type="button" className="icon-btn" onClick={onPage} aria-label="Open the whole page" data-tip={view === "todos" ? "Open the whole page · G T" : "Open the whole page · G F"}>
+        <button type="button" className="icon-btn" onClick={onPage} aria-label="Open the whole page" data-tip="Open the whole page · G T">
           <I.expand />
         </button>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Hide" data-tip={`Hide · ${key}`}>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Hide" data-tip="Hide · ⇧J">
           <I.close />
         </button>
       </div>

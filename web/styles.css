@@ -2987,16 +2987,13 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .sl-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .sl-head button { -webkit-app-region: no-drag; }
 .sl-head .sp { flex: 1; }
-.sl-seg { margin: 0; flex: none; }
-.sl-seg button { padding: 0 10px; }
+.sl-title { font-weight: 600; }
 .sl-n { font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .side-split-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .side-split-body > .page { flex: 1; min-height: 0; }
 .issues-pg.beside .is-top { padding-top: 12px; }
-.page-title-row { display: flex; align-items: center; gap: 12px; }
-.page-title-row h1 { flex: 1; min-width: 0; }
 /* Half a laptop screen: the sidebar steps aside, like next to a preview. Very narrow: the side takes the chat's place
-   until it is hidden (⇧J / ⇧V). */
+   until it is hidden (⇧J). */
 @media (max-width: 1180px) {
   .app.with-split { grid-template-columns: 0 minmax(320px, var(--chat-col, 1fr)) minmax(360px, var(--side-col, 1fr)); }
   .app.with-split > .side { visibility: hidden; overflow: hidden; }
