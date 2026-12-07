@@ -9,7 +9,7 @@ import os from 'node:os';
 import { activity } from './activity.ts';
 import { noteToolCall } from './toolcalls.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
-import { previewUrlFor } from './preview.ts';
+import { fileTarget, previewUrlFor } from './preview.ts';
 import { getProvider } from './providers.ts';
 import type http from 'node:http';
 import { Readable } from 'node:stream';
@@ -492,7 +492,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         prompt: z.string().describe('The full instruction for each run. It must stand on its own. Do not put times or changing values in it: the same text every run lets the prompt cache work.'),
         gate: z.string().optional().describe('Shell command that runs as you before each run (60 s at most). Exit 1, or a line TASKDESK_SKIP in its output: no run and nothing is shown. Exit 0: the run starts and gets its output (run_input). Other exits: the run starts with a note. Required when the job runs more than once an hour; make it pass only when there is really something new (e.g. compare with the last id it saw).'),
         fresh: z.boolean().optional().describe('Default true: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this task. false only when a run really needs this chat.'),
-        connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : ''}). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
+        connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : computer ? `, "cua_pc" = computer use on the ${cw}` : ''}). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional Claude model for the runs, e.g. "haiku" or "sonnet" for simple triage.'),
         title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
         about: z.string().optional().describe('One plain sentence for the person: what each run checks or does and when it speaks up, e.g. "Checks Sentry for new errors and opens a fix PR for each new one". Shown on a Bot\'s work list.'),
@@ -697,7 +697,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task, url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\`: a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task, url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
@@ -713,14 +713,15 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const owner = getTask(taskId)?.owner;
         // Kept on the task (also the person's own other tasks), so a closed preview opens again from the details panel.
         const target = getTask(args.taskId ?? taskId);
-        if (args.action === 'open_artifact' && (args.path || args.url?.startsWith('file://'))) {
+        const file = args.action === 'open_artifact' ? fileTarget(args.url, args.path) : undefined;
+        if (file) {
           // A file of the agent's: Taskdesk serves it (preview.ts), at an address of its own origin.
           try {
-            args.url = await filePreviewUrl(taskId, args.path || args.url!);
+            args.url = await filePreviewUrl(taskId, file);
           } catch (e) {
             return text((e as Error).message, true);
           }
-          if (!args.label) args.label = path.basename((args.path || args.url).replace(/\/$/, ''));
+          if (!args.label) args.label = path.basename(file.replace(/\/$/, ''));
         }
         if (args.action === 'open_artifact' && args.url && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
