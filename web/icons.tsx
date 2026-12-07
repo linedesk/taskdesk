@@ -212,6 +212,12 @@ export const I = {
       <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
     </Svg>
   ),
+  sidebar: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M8 8v8" />
+    </Svg>
+  ),
   panel: () => (
     <Svg>
       <rect x="3" y="4" width="18" height="16" rx="2" />

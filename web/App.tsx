@@ -84,6 +84,7 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { builderPrompt } from "./botdir.ts";
+import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
@@ -369,6 +370,10 @@ export function App() {
   const closePage = useCallback((page: Route["page"]) => {
     if (routeRef.current.page === page) back();
   }, [back]);
+  // Back and forward between visited tasks and pages (‹ › top left, ⌘[ ⌘]; web/navstack.ts). Every change of the open
+  // task or page is a place; moving through the list sets both without recording a new place.
+  const [nav, setNav] = useState<NavStack>(emptyNav);
+  const navMoving = useRef(false);
   /** Opening a task (or a board) from a list page (To-dos, Later, Workflows) or from Hire a Bot / Bot settings leaves that page. */
   const leaveListPage = useCallback((replace = false) => {
     if (LIST_PAGES.has(routeRef.current.page) || routeRef.current.page === "hire" || routeRef.current.page === "bot") go({ page: "home" }, replace);
@@ -646,6 +651,9 @@ export function App() {
     window.addEventListener(TODOS_EVENT, load);
     return () => window.removeEventListener(TODOS_EVENT, load);
   }, [side]);
+  // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
+  const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
+  const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
@@ -1762,6 +1770,26 @@ export function App() {
       .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
   };
   const panelOn = panel || setupTaskOpen;
+  useEffect(() => {
+    if (navMoving.current) {
+      navMoving.current = false;
+      return;
+    }
+    setNav((n) => navVisit(n, { task: selected, page: routeHash(route) }));
+  }, [selected, route]);
+  const navGo = useCallback(
+    (dir: -1 | 1) => {
+      const r = navStep(nav, dir, (p) => !p.task || tasks.some((t) => t.id === p.task));
+      if (!r) return;
+      setNav(r.stack);
+      const here = { task: selected, page: routeHash(route) };
+      if (here.task === r.place.task && here.page === r.place.page) return;
+      navMoving.current = true;
+      if (r.place.task !== selected) setSelected(r.place.task);
+      if (r.place.page !== here.page) go(parseRoute(r.place.page));
+    },
+    [nav, tasks, selected, route, go],
+  );
   tourRef.current = tour;
   useEffect(() => {
     setLeftId((id) => (id && id !== selected ? null : id));
@@ -2562,6 +2590,13 @@ export function App() {
             },
           ]
         : []),
+      ...(phone
+        ? []
+        : [
+            { id: "sidebar", label: sideOff ? "Show sidebar" : "Hide sidebar", group: "View", keys: "⌘ B", run: toggleSide },
+            { id: "nav-back", label: "Back", group: "View", keys: "⌘ [", run: () => navGo(-1) },
+            { id: "nav-forward", label: "Forward", group: "View", keys: "⌘ ]", run: () => navGo(1) },
+          ]),
       {
         id: "panel",
         label: panel ? "Hide details" : "Show details",
@@ -3041,6 +3076,9 @@ export function App() {
     ];
     return c.filter((x) => x.when !== false);
   }, [
+    sideOff,
+    toggleSide,
+    navGo,
     togglePreview,
     side,
     showSide,
@@ -3208,6 +3246,17 @@ export function App() {
       if (modKey(e) && e.key === "\\") {
         e.preventDefault();
         togglePanel();
+        return;
+      }
+      // ⌘B hides or shows the sidebar; ⌘[ and ⌘] go back and forward between visited tasks and pages.
+      if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && !phone) {
+        e.preventDefault();
+        toggleSide();
+        return;
+      }
+      if (modKey(e) && !e.shiftKey && !e.altKey && (e.key === "[" || e.key === "]") && !isTyping()) {
+        e.preventDefault();
+        navGo(e.key === "[" ? -1 : 1);
         return;
       }
       if (modKey(e) && e.key.toLowerCase() === "k") {
@@ -3390,6 +3439,9 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
+    toggleSide,
+    navGo,
+    phone,
     togglePreview,
     showSide,
     phone,
@@ -3842,9 +3894,22 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
+      {!phone && (
+        <div className="frame-nav">
+          <button type="button" className="icon-btn" aria-label={sideOff ? "Show sidebar" : "Hide sidebar"} data-tip={`${sideOff ? "Show" : "Hide"} sidebar · ⌘B`} onClick={toggleSide}>
+            <I.sidebar />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Back" data-tip="Back · ⌘[" disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
+            <I.back />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Forward" data-tip="Forward · ⌘]" disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
+            <I.forward />
+          </button>
+        </div>
+      )}
       <aside className="side">
         <div className="side-top">
           {privateSide && (

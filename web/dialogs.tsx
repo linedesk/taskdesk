@@ -99,6 +99,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
     ['⌘K → Model', 'Model of this task'],
     ['⌘\\', 'Details panel'],
+    ['⌘B', 'Hide or show the sidebar'],
+    ['⌘[ ⌘]', 'Back and forward between tasks and pages'],
     ['#Taskdesk', ''],
     ['⌘,', 'Settings'],
     ['⌘F', 'Search all settings (in Settings; / too)'],
