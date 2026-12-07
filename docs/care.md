@@ -76,7 +76,7 @@ Setting **Report problems in Taskdesk** (`careReports`, each person's own; only 
 
 | Value | What happens |
 | --- | --- |
-| `issue` (default) | With a GitHub login: searches open and closed issues and PRs of `linedesk/taskdesk` (`TASKDESK_REPORT_REPO`) for the same problem; comments there with what is new, else opens one issue by the bug template: what happened, steps, versions, the masked error and trail, the suspected cause with file:line, a suggested fix. Without a GitHub login: the private report endpoint (`TASKDESK_REPORT_URL`, `POST /api/care/failures/<id>/send`). At most 3 new issues a night, one per cause. |
+| `issue` (default) | With a GitHub login: searches open and closed issues and PRs of `taskdeskdev/taskdesk` (`TASKDESK_REPORT_REPO`) for the same problem; comments there with what is new, else opens one issue by the bug template: what happened, steps, versions, the masked error and trail, the suspected cause with file:line, a suggested fix. Without a GitHub login: the private report endpoint (`TASKDESK_REPORT_URL`, `POST /api/care/failures/<id>/send`). At most 3 new issues a night, one per cause. |
 | `issue+pr` | The same, and a fix pull request with a test from a fork or a worktree (CONTRIBUTING.md). Never merged by itself. |
 | `off` | Nothing leaves by itself. Report a bug (⇧Q) and the offer cards still work. |
 
