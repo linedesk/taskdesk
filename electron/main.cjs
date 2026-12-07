@@ -1189,13 +1189,17 @@ if (process.env.TASKDESK_SMOKE === '1') {
       console.log('[smoke] no page after 60 s');
       app.exit(1);
     }, 60_000);
+    // TASKDESK_SMOKE_SERVICE=1: wait for the service's own page, not the start page (the Taskdesk network check in CI).
+    const wantService = process.env.TASKDESK_SMOKE_SERVICE === '1';
     const check = setInterval(async () => {
       if (!win || win.webContents.isLoading()) return;
+      const onStart = win.webContents.getURL().startsWith('data:');
+      if (wantService && onStart) return;
       const drawn = await win.webContents.executeJavaScript('document.body ? document.body.innerText.length : 0').catch(() => 0);
       if (!drawn) return;
       clearInterval(check);
       clearTimeout(fail);
-      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars)`);
+      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars, ${onStart ? 'start page' : `service${MESH ? ' over the Taskdesk network' : ''}`})`);
       app.exit(0);
     }, 500);
   });
