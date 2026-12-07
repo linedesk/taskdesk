@@ -64,7 +64,8 @@ test('the unpack step: Windows PowerShell by its full path, a fixed script, path
   assert.match(c.UNPACK, /ZipFile\]::ExtractToDirectory/);
   assert.match(c.UNPACK, /Get-AuthenticodeSignature/);
   assert.match(c.UNPACK, /Cua AI, Inc/);
-  assert.doesNotMatch(c.UNPACK, /Invoke-WebRequest|Invoke-Expression|iex |Import-Module/, 'nothing is fetched or loaded');
+  assert.doesNotMatch(c.UNPACK, /Invoke-WebRequest|Invoke-Expression|iex |https?:/, 'nothing is fetched');
+  assert.deepEqual(c.UNPACK.match(/Import-Module .*/g), ["Import-Module (Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1')"], 'only Windows PowerShell\'s own module');
   assert.equal(c.windowsBin({ LOCALAPPDATA: 'C:\\Users\\ann\\AppData\\Local' }), 'C:\\Users\\ann\\AppData\\Local\\Programs\\Cua\\cua-driver\\bin\\cua-driver.exe');
   assert.equal(c.ownRoot({ LOCALAPPDATA: 'C:\\L' }, path.win32), 'C:\\L\\Taskdesk\\cua-driver');
   assert.equal(c.windowsBin({}), null);

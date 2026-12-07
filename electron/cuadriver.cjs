@@ -123,6 +123,9 @@ function powershellPath(env = process.env) {
  */
 const UNPACK = [
   "$ErrorActionPreference = 'Stop'",
+  // From Windows PowerShell's own folder: a PSModulePath inherited from PowerShell 7 (the app started from pwsh)
+  // otherwise hides Get-AuthenticodeSignature.
+  "Import-Module (Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1')",
   'Add-Type -AssemblyName System.IO.Compression.FileSystem',
   '[System.IO.Compression.ZipFile]::ExtractToDirectory($env:TD_CUA_ZIP, $env:TD_CUA_DEST)',
   "$root = [System.IO.Path]::GetFullPath($env:TD_CUA_DEST).TrimEnd('\\') + '\\'",
