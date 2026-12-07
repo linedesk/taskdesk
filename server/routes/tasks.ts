@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
@@ -258,8 +259,7 @@ async function voicePrompt(taskId: string, typed: string, voiceId: string): Prom
   if (!t) return;
   const prompt = joinVoice(typed, r.text);
   if (!prompt) return;
-  const first = prompt.split('\n')[0] ?? '';
-  updateTask(taskId, { prompt, ...(t.title === VOICE_TITLE ? { title: first.length > 80 ? `${first.slice(0, 77)}…` : first } : {}) });
+  updateTask(taskId, { prompt, ...(t.title === VOICE_TITLE ? { title: promptTitle(prompt) } : {}) });
 }
 
 /** Folder "auto": the folder this task is about, or a new project folder (made as the owner). Falls back to the projects root. */
