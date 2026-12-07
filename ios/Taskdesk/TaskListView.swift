@@ -246,12 +246,22 @@ struct TaskListView: View {
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else {
-            // The detail column has its own bar; no stack of ours inside it. A nested stack split the chat's bar on the
-            // collapsed split view: the back button in one bar, the chat's buttons in another (empty glass after a fold).
+            // The detail column has its own bar; no stack of ours inside it.
             Group {
                 if let id = selected {
                     detail(id)
+                        // One page: our own back button instead of the system's. On the iPhone Duo (iOS 27.1) the
+                        // system's back button, made when the split view first collapses after an unfolded launch,
+                        // stays an empty glass circle at the bottom instead of going to the side strip; bar buttons
+                        // of our own always go there (scripts/duo-poses.sh checks it).
+                        .navigationBarBackButtonHidden(!split)
                         .toolbar {
+                            if !split {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button { selected = nil } label: { Label("Tasks", systemImage: "chevron.backward") }
+                                        .keyboardShortcut("[", modifiers: .command)
+                                }
+                            }
                             if split {
                                 ToolbarItem(placement: .topBarLeading) {
                                     Button {
