@@ -711,6 +711,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // Kept on the task (also the person's own other tasks), so a closed preview opens again from the details panel.
         const target = getTask(args.taskId ?? taskId);
         if (args.action === 'open_artifact' && args.url && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
+        // A page card in the chat (C3, like Claude's): which page the agent opened and where, with Open. Older apps
+        // show it as an activity row with the same text.
+        if ((args.action === 'open_artifact' || args.action === 'open_browser') && args.url && target && (!multi || target.owner === owner)) pageRow(target.id, args.url, args.label ?? '', args.action === 'open_browser' ? 'browser' : 'preview');
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
       },
@@ -725,6 +728,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       return text('Title set.');
     }),
   ];
+}
+
+/** The chat's page row for a page the agent opened; the same page again right after it adds nothing. */
+export function pageRow(taskId: string, url: string, label: string, where: 'preview' | 'browser') {
+  let host = url;
+  try {
+    host = new URL(url).host || url;
+  } catch {}
+  const last = getEvents(taskId).at(-1);
+  if (last?.kind === 'activity' && last.act === 'page' && last.url === url) return;
+  addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'preview'}`, url, label: label.slice(0, 120), where });
 }
 
 /** "2026-12-03" or "2026-12-03 18:30" (local time) as ms; a bare day as its start, or its end with `end`. */

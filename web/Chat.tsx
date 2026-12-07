@@ -22,7 +22,7 @@ import { remindAtOf, whenText } from "./when.ts";
 import { ArtifactCards, artifactsIn, isArtifact } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
 import { isServerMode } from "./mode.ts";
-import { linkChoice, openLinkAs, previewLink } from "./links.ts";
+import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel, providerCan } from "./Models.tsx";
@@ -944,6 +944,7 @@ export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
 
 /** The icon of an activity row (server/activity.ts). */
 const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
+  page: I.globe,
   split: I.split,
   kept: I.keep,
   merge: I.merge,
@@ -974,7 +975,53 @@ function actTime(at: number): string {
 }
 
 /** Something done to the task without a message (a split, a merge, a reminder, …): one quiet line, icon + text + time. */
+/** A page the agent opened (`ui` open_artifact / open_browser): title, address, where it opened, Open again. */
+function PageCard({ ev }: { ev: Ev<"activity"> }) {
+  const [menu, setMenu] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const url = ev.url ?? "";
+  let host = url;
+  try {
+    host = new URL(url).host || url;
+  } catch {}
+  const open = () => {
+    if (ev.where === "browser" && isServerMode()) openLinkAs(url, "server");
+    else if (!previewLink({ label: ev.label ?? "", url })) openLink(url);
+  };
+  return (
+    <div className="pgc-card">
+      <span className="pgc-ico"><I.globe /></span>
+      <span className="pgc-main">
+        <span className="pgc-title">{ev.label || host}</span>
+        <span className="pgc-sub">
+          {host}, opened in the {ev.where === "browser" ? "browser" : "preview"} · {actTime(ev.at)}
+        </span>
+      </span>
+      <button type="button" className="btn sm" onClick={open}>
+        Open
+      </button>
+      <span className="pgc-more">
+        <button type="button" className="icon-btn" aria-label="More" aria-expanded={menu} onClick={() => setMenu((m) => !m)} onBlur={() => setTimeout(() => setMenu(false), 150)}>
+          <I.more />
+        </button>
+        {menu && (
+          <span className="pgc-menu" role="menu">
+            <button type="button" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => void navigator.clipboard.writeText(url).then(() => { setCopied(true); setMenu(false); setTimeout(() => setCopied(false), 1500); })}>
+              <I.copy /> Copy link
+            </button>
+            <button type="button" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => { setMenu(false); window.open(url, "_blank", "noreferrer"); }}>
+              <I.external /> Open in a new tab
+            </button>
+          </span>
+        )}
+        {copied && <span className="pgc-copied">Copied</span>}
+      </span>
+    </div>
+  );
+}
+
 function ActivityRow({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+  if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
   const Icon = ACT_ICON[ev.act] ?? I.clock;
   return (
     <div className="act-row" data-act={ev.act}>
