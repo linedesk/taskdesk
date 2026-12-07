@@ -3,7 +3,8 @@
 // and in the details panel). Pure, tested in plan.test.ts.
 
 export type PlanStatus = 'pending' | 'in_progress' | 'completed';
-export type PlanItem = { id: string; content: string; activeForm?: string; status: PlanStatus };
+/** `at`: when work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order. */
+export type PlanItem = { id: string; content: string; activeForm?: string; status: PlanStatus; at?: number };
 /** What these rules read of a chat event. */
 export type PlanEvent = { kind: string; name?: string; input?: unknown; result?: unknown; hidden?: unknown };
 
@@ -48,23 +49,33 @@ export function applyPlan(plan: PlanItem[] | null, ev: PlanEvent): PlanItem[] | 
   const id = String(input.taskId ?? '');
   if (input.status === 'deleted') return plan.filter((p) => p.id !== id);
   const status = statusOf(input.status);
+  // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+  const next = Math.max(0, ...plan.map((p) => p.at ?? 0)) + 1;
   return plan.map((p) =>
     p.id !== id
       ? p
       : {
           ...p,
           ...(status ? { status } : {}),
+          ...(p.at === undefined && status && status !== 'pending' ? { at: next } : {}),
           ...(typeof input.subject === 'string' && input.subject.trim() ? { content: input.subject.trim() } : {}),
           ...(typeof input.activeForm === 'string' ? { activeForm: input.activeForm } : {}),
         },
   );
 }
 
-/** The current step list of a chat (null: none). */
+/** The steps in the order the agent works on them: the ones it took up, in the order it took them up (so done ones
+ *  first), then the open ones in the order it made them. A step done out of turn thus never sits below open ones. */
+export function workOrder(plan: PlanItem[]): PlanItem[] {
+  const begun = plan.filter((p) => p.at !== undefined).sort((a, b) => a.at! - b.at!);
+  return [...begun, ...plan.filter((p) => p.at === undefined)];
+}
+
+/** The current step list of a chat (null: none), in work order. */
 export function planOf(events: readonly PlanEvent[]): PlanItem[] | null {
   let plan: PlanItem[] | null = null;
   for (const ev of events) plan = applyPlan(plan, ev);
-  return plan?.length ? plan : null;
+  return plan?.length ? workOrder(plan) : null;
 }
 
 /** Steps show only when they help: two or more. */
