@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream';
 import type { Ctx } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, route } from './router.ts';
-import { DATA_DIR, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
+import { DATA_DIR, eventPatches, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
 import { can, personHome } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { voiceAudio, voiceOf, voiceTask } from '../voice.ts';
@@ -147,7 +147,7 @@ export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, u
 /** Events from before files had an owner (uploads/<day>, files of the messengers): such a file is shown to whoever
  *  may read a task that named it before this time. A file without an owner named later shows to nobody but admins of
  *  single-user servers (everyone there). */
-const OWNERLESS_UNTIL = Date.parse('2026-12-08T12:00:00Z');
+const OWNERLESS_UNTIL = Date.parse('2026-12-07T21:00:00Z');
 
 /** Whose a file is (its real path), on a shared server: a person's home media folders and uploads folder, a task's
  *  files copied from another place (uploads/places/<task>: the task's owner). undefined: nobody's (from before owners). */
@@ -163,28 +163,44 @@ export function fileOwner(file: string): string | undefined {
 }
 
 type Mention = { by: string | null; at: number };
-/** Per task: every media path its events name, with who named it (the person who wrote a message, the task's owner for
- *  what its agent made, null for notes of other agents or the system) and when. Built once, then only new events. */
-const mentions = new Map<string, { n: number; at: number; refs: Map<string, Mention[]> }>();
-const MEDIA_PATH = /\/[^"\n\\]*?\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?![\w.])/gi;
-const authorOf = (ev: ChatEvent, owner: string | undefined): string | null => {
-  if (ev.kind !== 'user') return owner ?? null;
-  if (ev.by !== 'person') return null;
-  return ev.person ?? owner ?? null;
-};
-function indexOf(taskId: string, fresh = false): Map<string, Mention[]> {
+/** Per task: every media path its events name, with who named it and when. Built once, then only new events; again
+ *  from the start after an event changed in place. */
+const mentions = new Map<string, { n: number; patches: number; refs: Map<string, Mention[]> }>();
+const MEDIA_PATH = /\/[^"\n\\]*?\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
+
+/** What of an event counts as a mention, and whose: only what its author wrote. A person's message (its writer), the
+ *  agent's text and its cards' text, media and links (the task's owner: their agent). Not tool calls, to-dos, activity
+ *  rows or anything else another person or another task can put into the event. */
+function mentionOf(ev: ChatEvent, owner: string | undefined): { by: string | null; text: string } | null {
+  switch (ev.kind) {
+    case 'user':
+      return ev.by === 'person' ? { by: ev.person ?? owner ?? null, text: ev.text } : null;
+    case 'assistant':
+      return { by: owner ?? null, text: ev.text };
+    case 'ask':
+      return { by: owner ?? null, text: JSON.stringify([ev.question, ev.context ?? '', ev.media ?? [], ev.links.map((l) => l.url)]) };
+    case 'done':
+      return { by: owner ?? null, text: JSON.stringify([ev.summary, ev.media ?? [], ev.links.map((l) => l.url)]) };
+    default:
+      return null;
+  }
+}
+
+function indexOf(taskId: string): Map<string, Mention[]> {
   const evs = rawEvents(taskId);
   const owner = getTask(taskId)?.owner;
+  const patches = eventPatches(taskId);
   let c = mentions.get(taskId);
-  if (!c || fresh || c.n > evs.length) c = { n: 0, at: Date.now(), refs: new Map() };
+  if (!c || c.patches !== patches || c.n > evs.length) c = { n: 0, patches, refs: new Map() };
   for (const ev of evs.slice(c.n)) {
-    const by = authorOf(ev, owner);
-    for (const m of JSON.stringify(ev).matchAll(MEDIA_PATH)) {
+    const m0 = mentionOf(ev, owner);
+    if (!m0) continue;
+    for (const m of JSON.stringify(m0.text).matchAll(MEDIA_PATH)) {
       // A match may start at an earlier "/" of the text ("I/O, see /a/b.png"): every "/" in it may start the path.
       for (let k = 0; k >= 0; k = m[0].indexOf('/', k + 1)) {
         const key = m[0].slice(k);
         const list = c.refs.get(key) ?? [];
-        list.push({ by, at: ev.at });
+        list.push({ by: m0.by, at: ev.at });
         c.refs.set(key, list);
       }
     }
@@ -210,8 +226,5 @@ export function mayView(ctx: Ctx, what: { file: string } | { voice: string }): b
   const owner = fileOwner(what.file);
   if (owner === person) return true;
   const ok = (refs: Map<string, Mention[]>) => (refs.get(what.file) ?? []).some((m) => (owner ? m.by === owner : m.at < OWNERLESS_UNTIL));
-  const readable = listTasks().filter((t) => can(ctx, t, 'read'));
-  if (readable.some((t) => ok(indexOf(t.id)))) return true;
-  // An event changed in place (a card's media copied later) is not in the index yet: look again, at most every 10 s per task.
-  return readable.some((t) => (Date.now() - (mentions.get(t.id)?.at ?? 0) > 10_000 ? ok(indexOf(t.id, true)) : false));
+  return listTasks().some((t) => can(ctx, t, 'read') && ok(indexOf(t.id)));
 }

@@ -561,9 +561,14 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   return ev;
 }
 
+/** How often a task's events were changed in place (patchEvent): indexes over them (routes/media.ts) build again. */
+const patchCount = new Map<string, number>();
+export const eventPatches = (taskId: string): number => patchCount.get(taskId) ?? 0;
+
 export function patchEvent(taskId: string, eventId: string, fields: Record<string, unknown>) {
   const ev = storedEvents(taskId).find((e) => e.id === eventId);
   if (!ev) return;
+  patchCount.set(taskId, eventPatches(taskId) + 1);
   if (ev.kind === 'tool' && typeof fields.file === 'string') {
     const branch = editBranch(taskId, { name: typeof fields.name === 'string' ? fields.name : ev.name, file: fields.file, branch: ev.branch });
     if (branch !== undefined) fields = { ...fields, branch };
