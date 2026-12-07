@@ -109,6 +109,9 @@ class MainActivity : ComponentActivity() {
                 var liveUrl by rememberSaveable { mutableStateOf<String?>(null) }
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
+                val issues by store.issues.collectAsState()
+                val issueView by store.issueView.collectAsState()
+                val startingAgent by store.startingAgent.collectAsState()
                 val bots by store.bots.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
@@ -231,6 +234,9 @@ class MainActivity : ComponentActivity() {
                                         icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
                                     NavigationBarItem(selected = tab == Store.Tab.TODOS, onClick = { store.setTab(Store.Tab.TODOS) },
                                         icon = { Icon(Icons.Filled.CheckCircle, null) }, label = { Text("To-dos") })
+                                    // Only when this Taskdesk has the issue tracker for the phone (GET /api/issues answers).
+                                    if (issues != null) NavigationBarItem(selected = tab == Store.Tab.ISSUES, onClick = { store.setTab(Store.Tab.ISSUES) },
+                                        icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Issues, null) }, label = { Text("Issues") })
                                     if (hasBrowser) NavigationBarItem(selected = tab == Store.Tab.BROWSER, onClick = { store.setTab(Store.Tab.BROWSER) },
                                         icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Globe, null) }, label = { Text("Browser") })
                                     NavigationBarItem(selected = tab == Store.Tab.SETTINGS, onClick = { store.setTab(Store.Tab.SETTINGS) },
@@ -258,6 +264,20 @@ class MainActivity : ComponentActivity() {
                                         agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
                                         handing = handingTodo,
                                     )
+                                    Store.Tab.ISSUES -> issues?.let { list ->
+                                        dev.taskdesk.mobile.ui.IssuesScreen(
+                                            list, tasks, issueView, offline, startingAgent,
+                                            dev.taskdesk.mobile.ui.IssueActions(
+                                                view = store::setIssueView,
+                                                edit = { i, f -> store.editIssue(i, f) },
+                                                done = store::issueDone,
+                                                add = store::addIssue,
+                                                startAgent = { i -> store.startAgent(i) },
+                                                openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                                refresh = store::loadIssues,
+                                            ),
+                                        )
+                                    }
                                     // The live view holds a connection to the server browser only while its tab is open.
                                     Store.Tab.BROWSER -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, null) { store.setTab(Store.Tab.TASKS) }
                                     Store.Tab.SETTINGS -> SettingsScreen(
