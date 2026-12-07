@@ -17,11 +17,11 @@ enum Section4: String, CaseIterable, Identifiable {
 
 /// The tabs (a standard TabView, so the system places its bar: at the bottom of an iPhone, in the side strip of
 /// the iPhone Duo). New task is not a place: it is the compose button in the Tasks page's bar, as in Mail and Notes.
-enum MainTab: Hashable { case tasks, todos, browser, settings }
+enum MainTab: Hashable { case tasks, todos, issues, browser, settings }
 
 struct TaskListView: View {
     @EnvironmentObject var store: Store
-    /// The open tab: Tasks, To-dos, Browser or Settings.
+    /// The open tab: Tasks, To-dos, Issues, Browser or Settings.
     @State private var tab: MainTab = .tasks
     @ObservedObject private var push = Push.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -78,6 +78,12 @@ struct TaskListView: View {
                 .tabItem { Label("To-dos", systemImage: "checklist") }
                 .badge(store.todoEntries.count)
                 .tag(MainTab.todos)
+            // Issues (Issues.swift): only while the server has the issue tracker.
+            if store.issueList != nil {
+                NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
+                    .tabItem { Label("Issues", systemImage: "square.stack.3d.up") }
+                    .tag(MainTab.issues)
+            }
             if store.hasBrowser {
                 // The live view starts only while its tab is open (it holds a connection to the server browser).
                 Group {
@@ -92,6 +98,8 @@ struct TaskListView: View {
                 .tag(MainTab.settings)
         }
         .onChange(of: tab) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
+        // The tracker went away (an older server after a switch): back to Tasks instead of an empty tab.
+        .onChange(of: store.issueList == nil) { _, gone in if gone && tab == .issues { tab = .tasks } }
         .background { keyboardShortcuts }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
@@ -582,6 +590,7 @@ struct TaskListView: View {
 
     #if DEBUG
     /// Simulator walkthroughs: `-demoSection working`, `-demoOpen <taskId>`, `-demoNew 1`, `-demoSettings 1`, `-demoMine 1`,
+    /// `-demoInApp 1 -demoTab issues` (the Issues tab on the in-app demo, `-demoIssue <key>` opens one),
     /// `-demoBrowser <url>` (the server browser's live view on that page), `-demoInAppLink <url>` (a link in the in-app
     /// browser, InAppBrowser.swift) (debug builds only).
     private func demo() {
@@ -590,6 +599,15 @@ struct TaskListView: View {
         if let id = d.string(forKey: "demoOpen") { open(id) }
         if d.bool(forKey: "demoNew") { showNew = true }
         if d.bool(forKey: "demoSettings") { tab = .settings }
+        // `-demoInApp 1`: the in-app demo (Demo.swift) instead of the shots' server; `-demoTab issues`: the Issues tab
+        // once the list is there (it shows only while the server has the tracker).
+        if d.bool(forKey: "demoInApp"), store.pairing?.isDemo != true { store.startDemo() }
+        if d.string(forKey: "demoTab") == "issues" {
+            Task {
+                for _ in 0..<40 where store.issueList == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                tab = .issues
+            }
+        }
         if let u = d.string(forKey: "demoBrowser") { browserURL = u.isEmpty ? nil : u; showBrowser = true }
         if d.object(forKey: "demoMine") != nil { store.who = d.bool(forKey: "demoMine") ? .mine : .all }
         if let s = d.string(forKey: "demoInAppLink"), let u = URL(string: s), !Self.demoLinkShown {
