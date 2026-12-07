@@ -13,7 +13,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
-import { DATA_DIR, getEvents, getTask, listTasks, tasksFor, type ChatEvent } from './store.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } from './store.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
@@ -491,7 +491,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         const method = req.method ?? 'GET';
         const parts = url.pathname.split('/').filter(Boolean);
         if (url.pathname === '/media' && method === 'GET') return void media(req, res, url);
-        if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, tasksFor(ctx.person).map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
+        if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, shownTasks().map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
         if (parts[0] === 'api' && parts[1] === 'tasks' && parts[3] === 'events' && parts.length === 4 && method === 'GET') {
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).

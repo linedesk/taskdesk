@@ -227,7 +227,7 @@ describe('phone tokens (mobile.ts)', () => {
       });
       assert.equal(tooLarge, 413);
       // A chat reads like on the web (authz.ts `can`): a teammate's task yes, someone else's WhatsApp chat never,
-      // and the task list leaves it out too.
+      // and the task list leaves it out for everyone.
       const { createTask } = await import('./store.ts');
       const shared = createTask({ prompt: 'shared work', cwd: data, model: 'm', owner: 'ann' });
       const chat = createTask({ prompt: 'whatsapp', cwd: data, model: 'm', owner: 'ann', channel: 'whatsapp' });
@@ -237,6 +237,9 @@ describe('phone tokens (mobile.ts)', () => {
       assert.ok(ids.includes(shared.id) && !ids.includes(chat.id));
       const annEvents = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } });
       assert.equal(annEvents.status, 200);
+      // The phone apps read the chat from /api/bots (the Personal Assistant), never in the task list, also its owner.
+      const annIds = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } })).json()).map((t: { id: string }) => t.id);
+      assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id));
       assert.deepEqual(seen, [bob, bob, bob, bob, bob]);
     } finally {
       s.close();
