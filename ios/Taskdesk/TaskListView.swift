@@ -68,21 +68,25 @@ struct TaskListView: View {
     private var list: [TaskItem] { section == .input && !workingChip ? store.needsInput + store.working : store.list(section) }
     private var taskOpen: Bool { selected != nil }
 
+    /// The To-dos tab: the board (Issues.swift) while the server has it, else the plain list.
+    private var todosTab: MainTab { store.issueList != nil ? .issues : .todos }
+
     var body: some View {
         TabView(selection: $tab) {
             tasksPage
                 .tabItem { Label("Tasks", systemImage: "tray") }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
-            NavigationStack { todosList }
-                .tabItem { Label("To-dos", systemImage: "checklist") }
-                .badge(store.todoEntries.count)
-                .tag(MainTab.todos)
-            // Issues (Issues.swift): only while the server has the issue tracker.
+            // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
             if store.issueList != nil {
                 NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
-                    .tabItem { Label("Issues", systemImage: "square.stack.3d.up") }
+                    .tabItem { Label("To-dos", systemImage: "checklist") }
                     .tag(MainTab.issues)
+            } else {
+                NavigationStack { todosList }
+                    .tabItem { Label("To-dos", systemImage: "checklist") }
+                    .badge(store.todoEntries.count)
+                    .tag(MainTab.todos)
             }
             if store.hasBrowser {
                 // The live view starts only while its tab is open (it holds a connection to the server browser).
@@ -99,7 +103,7 @@ struct TaskListView: View {
         }
         .onChange(of: tab) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
         // The tracker went away (an older server after a switch): back to Tasks instead of an empty tab.
-        .onChange(of: store.issueList == nil) { _, gone in if gone && tab == .issues { tab = .tasks } }
+        .onChange(of: store.issueList == nil) { _, gone in if gone && tab == .issues { tab = .todos } else if !gone && tab == .todos { tab = .issues } }
         .background { keyboardShortcuts }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
@@ -129,7 +133,7 @@ struct TaskListView: View {
             guard on else { return }
             push.openTodos = false
             showNew = false; showSettings = false
-            tab = .todos
+            tab = todosTab
         }
         // A tapped Mac guard request: Your Mac, where Face ID decides.
         .onChange(of: push.openMac, initial: true) { _, on in
@@ -179,7 +183,7 @@ struct TaskListView: View {
     private var keyboardShortcuts: some View {
         Group {
             Button("Tasks") { tab = .tasks }.keyboardShortcut("1")
-            Button("To-dos") { tab = .todos }.keyboardShortcut("2")
+            Button("To-dos") { tab = todosTab }.keyboardShortcut("2")
             if store.hasBrowser { Button("Browser") { tab = .browser }.keyboardShortcut("3") }
             Button("Settings") { tab = .settings }.keyboardShortcut(store.hasBrowser ? "4" : "3")
             Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
@@ -595,7 +599,7 @@ struct TaskListView: View {
     /// browser, InAppBrowser.swift) (debug builds only).
     private func demo() {
         let d = UserDefaults.standard
-        if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = .todos } else { section = chipOf(v) } }
+        if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
         if d.bool(forKey: "demoNew") { showNew = true }
         if d.bool(forKey: "demoSettings") { tab = .settings }

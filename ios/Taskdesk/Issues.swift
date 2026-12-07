@@ -7,7 +7,7 @@ import SwiftUI
 /// it. Same words and rules as web/issues.ts.
 enum IssueRules {
     static let statuses = ["backlog", "todo", "progress", "review", "done", "canceled"]
-    static let names = ["backlog": "Backlog", "todo": "Todo", "progress": "In progress", "review": "In review", "done": "Done", "canceled": "Canceled"]
+    static let names = ["backlog": "Inbox", "todo": "To do", "progress": "Doing", "review": "To check", "done": "Done", "canceled": "Won't do"]
     static let priorities = ["No priority", "Urgent", "High", "Medium", "Low"]
     /// The list's sections: active work first (web/issues.ts LIST_ORDER); Done and Canceled fold below.
     static let open = ["progress", "review", "todo", "backlog"]
@@ -30,11 +30,11 @@ enum IssueRules {
         return words.allSatisfy { hay.contains($0) }
     }
 
-    /// The board's lanes (web/issues.ts LANES); the people's lane is "You" on the phone.
+    /// The board's lanes (web/issues.ts LANES): Inbox, I do it, Agent does it, Done.
     enum Lane: String, CaseIterable, Identifiable {
         case backlog, people, agents, done
         var id: String { rawValue }
-        var name: String { switch self { case .backlog: "Backlog"; case .people: "You"; case .agents: "Agents"; case .done: "Done" } }
+        var name: String { switch self { case .backlog: "Inbox"; case .people: "I do it"; case .agents: "Agent does it"; case .done: "Done" } }
     }
 
     /// The board's lane of an issue (web/issues.ts laneOf): Done (also canceled), Agents (an agent does it), Backlog
@@ -262,9 +262,9 @@ struct IssuesView: View {
         .scrollContentBackground(.hidden)
         .background(Palette.bg)
         .listRowSpacing(8)
-        .searchable(text: $query, prompt: "Search issues")
+        .searchable(text: $query, prompt: "Search to-dos")
         .refreshable { await store.refresh() }
-        .navigationTitle("Issues")
+        .navigationTitle("To-dos")
         .onChange(of: lane) { _, _ in showOlder = false }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -305,15 +305,15 @@ struct IssuesView: View {
         let items = IssueRules.inLane(l, all)
         let recent = l == .done && !showOlder ? items.filter { IssueRules.recentDone($0) } : items
         let hint = switch l {
-        case .backlog: "Not started"
+        case .backlog: "Not sorted yet"
         case .people: "By due date"
-        case .agents: "Live"
+        case .agents: "Working on it"
         case .done: showOlder ? "All" : "Last 14 days"
         }
         Section {
             ForEach(recent) { row($0) }
             if recent.isEmpty {
-                Text(query.isEmpty ? emptyText(l, hasOlder: items.count > recent.count) : "No issue matches.")
+                Text(query.isEmpty ? emptyText(l, hasOlder: items.count > recent.count) : "No to-do matches.")
                     .font(.subheadline).foregroundStyle(Palette.inkMuted)
                     .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 24)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -339,9 +339,9 @@ struct IssuesView: View {
 
     private func emptyText(_ l: IssueRules.Lane, hasOlder: Bool) -> String {
         switch l {
-        case .backlog: return "Nothing waiting. Add one with +."
+        case .backlog: return "Nothing here yet. Add a to-do with +."
         case .people: return "Nothing for you to do."
-        case .agents: return "No agent works on an issue. Swipe an issue to the left to start one."
+        case .agents: return "No agent works on a to-do. Swipe a to-do to the left to hand it to one."
         case .done: return hasOlder ? "Nothing done in the last 14 days." : "Nothing done lately."
         }
     }
@@ -368,11 +368,11 @@ struct IssuesView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(showDone ? "Hide done issues" : "Show done issues")
+                .accessibilityLabel(showDone ? "Hide done to-dos" : "Show done to-dos")
             }
         }
         if all.filter({ !IssueRules.closed($0) }).isEmpty {
-            Text(query.isEmpty ? "No open issues." : "No issue matches.")
+            Text(query.isEmpty ? "Nothing to do." : "No to-do matches.")
                 .font(.subheadline).foregroundStyle(Palette.inkMuted)
                 .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 24)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -454,7 +454,6 @@ struct IssueRow: View {
                 .accessibilityLabel(IssueRules.priorities[min(max(issue.priority, 0), 4)])
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(issue.key).font(.caption.monospaced()).foregroundStyle(Palette.inkFaint)
                     Text(issue.text).font(.body).foregroundStyle(closed ? Palette.inkFaint : Palette.ink).strikethrough(issue.status == "canceled").multilineTextAlignment(.leading)
                 }
                 let agent = issue.assignee == "agent" ? issue.agentTask.flatMap { store.task($0) } : nil
@@ -538,7 +537,7 @@ struct IssueEditor: View {
                         Text("Nobody yet").tag(String?.none)
                         if let me = store.issueList?.me { Text("You").tag(Optional(me)) }
                         ForEach((store.issueList?.people ?? []).filter { $0.id != store.issueList?.me }, id: \.id) { p in Text(p.name).tag(Optional(p.id)) }
-                        if issue?.assignee == "agent" { Text("Agent").tag(Optional("agent")) }
+                        if issue?.assignee == "agent" { Text("An agent").tag(Optional("agent")) }
                     }
                     Picker("Group", selection: $group) {
                         Text("None").tag(String?.none)
@@ -546,7 +545,7 @@ struct IssueEditor: View {
                     }
                 }
                 if let all = store.issueList?.labels, !all.isEmpty {
-                    Section("Labels") {
+                    Section("Tags") {
                         ForEach(all, id: \.name) { l in
                             Button {
                                 if labels.contains(l.name) { labels.remove(l.name) } else { labels.insert(l.name) }
@@ -564,7 +563,7 @@ struct IssueEditor: View {
                 if let i = issue {
                     Section {
                         if let t = i.agentTask.flatMap({ store.task($0) }), t.status != "archived" {
-                            Button("Open the agent's task") { dismiss(); openTask(t.id) }
+                            Button("Open the agent's chat") { dismiss(); openTask(t.id) }
                         } else if !IssueRules.closed(i) {
                             Button {
                                 Task {
@@ -576,14 +575,14 @@ struct IssueEditor: View {
                             .disabled(busy)
                         }
                         if let from = i.taskId.flatMap({ store.task($0) }), from.id != i.agentTask {
-                            Button("Open the task it came from") { dismiss(); openTask(from.id) }
+                            Button("Open the chat it came from") { dismiss(); openTask(from.id) }
                         }
                     } footer: {
-                        if i.agentTask == nil && !IssueRules.closed(i) { Text("An agent works on it in a new task: the issue moves to In progress and is done when the agent is.") }
+                        if i.agentTask == nil && !IssueRules.closed(i) { Text("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.") }
                     }
                 }
             }
-            .navigationTitle(issue?.key ?? "New issue")
+            .navigationTitle(issue == nil ? "New to-do" : "To-do")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
