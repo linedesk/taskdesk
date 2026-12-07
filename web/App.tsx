@@ -2870,6 +2870,18 @@ export function App() {
           }),
       },
       {
+        id: "get-apps",
+        label: "Get the Taskdesk apps",
+        group: "Taskdesk",
+        keys: undefined,
+        when: appsClosed && appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp).length > 0,
+        hint: "Shows the apps box again: the desktop app and the phone app",
+        run: () => {
+          setAppsClosed(false);
+          void api.saveSettings({ appsBoxClosed: false }).catch(() => {});
+        },
+      },
+      {
         id: "install-mac-app",
         label: "Install the desktop app",
         group: "Taskdesk",
