@@ -41,7 +41,8 @@ import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
-import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { Dividers, resetWidths } from "./Dividers.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
@@ -2492,6 +2493,25 @@ export function App() {
         run: () => togglePreview(),
       },
       {
+        id: "preview-full",
+        label: "Preview: full screen",
+        group: "This task",
+        keys: "⇧ V",
+        hint: "Esc goes back next to the chat",
+        when: showPreview,
+        run: () => window.dispatchEvent(new Event(PREVIEW_FULL)),
+      },
+      {
+        id: "reset-widths",
+        label: "Reset column widths",
+        group: "Taskdesk",
+        hint: "Sidebar, details panel and preview back to their default width",
+        run: () => {
+          resetWidths();
+          flash("Column widths reset.");
+        },
+      },
+      {
         id: "terminal",
         label: "Terminal",
         group: "This task",
@@ -3845,6 +3865,7 @@ export function App() {
       className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
+      <Dividers />
       <aside className="side">
         <div className="side-top">
           {privateSide && (
