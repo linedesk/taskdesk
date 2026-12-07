@@ -32,7 +32,7 @@ import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
-import { loginForMac, macAccountReport } from './accounts.ts';
+import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -435,6 +435,12 @@ export function macGuardShown(person: string | null, macId?: string | null): (La
   return last ? { ...last, live: false } : null;
 }
 /** Saves the ready Mac's guard when it changed (hello, a guard answer). */
+/** The guard ids (`mac`) of the person's paired Macs, as they last said them: a request for any other Mac can never
+ *  be answered (the Mac was removed). Only for closing such requests, never to allow anything. */
+export function pairedGuardMacs(person: string | null): Set<string> {
+  const key = keyOf(person);
+  return new Set(Object.entries(load().lastGuard ?? {}).filter(([k]) => k === key || k.startsWith(`${key}:`)).map(([, g]) => g.mac));
+}
 function rememberGuard(key: string, conn: Conn) {
   const g = conn.ready ? conn.info.guard : undefined;
   if (!g) return;
@@ -639,6 +645,16 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
           if (l) given.add(l.account);
           send({ t: 'answer', id, ...(l ?? {}) });
         });
+      return;
+    }
+    if (m.t === 'claude-accounts' && typeof m.id === 'string' && conn.ready) {
+      let accounts: ReturnType<typeof accountsForMac> = [];
+      try {
+        accounts = accountsForMac(conn.person);
+      } catch {
+        // an unreadable registry: the private window shows none
+      }
+      send({ t: 'answer', id: m.id, accounts });
       return;
     }
     if (m.t === 'claude-account' && conn.ready) {

@@ -60,6 +60,7 @@ import * as mobilePair from './routes/mobile.ts';
 import * as siteLogins from './routes/sitelogins.ts';
 import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
+import * as inboxRoutes from './routes/inbox.ts';
 import * as issuesRoutes from './routes/issues.ts';
 import * as whatsappRoutes from './routes/whatsapp.ts';
 import * as channelRoutes from './routes/channels.ts';
@@ -76,6 +77,7 @@ import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
 import { startTodoReminders } from './todos.ts';
 import { watchTasks } from './issues.ts';
+import { watchTaskApprovals } from './taskapprovals.ts';
 import { startStreams } from './streams.ts';
 import { ensureRetro } from './retro.ts';
 import { requestRelogin } from './relogin.ts';
@@ -102,7 +104,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes]) m.register(router);
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -415,6 +417,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  inboxRoutes.startInboxTimer();
   // Model prices for Settings › Usage, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
   startPlanPrices(DATA_DIR);
@@ -443,6 +446,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) setTimeout(() => void nameJobs().catch(() => {}), 30_000).unref();
   // Issues follow their tasks (issues.ts): title, Done on Archive, the Bots' companies as groups.
   watchTasks();
+  watchTaskApprovals();
   // To-do reminders (todos.ts): a push to the person's phones and a note in the open apps.
   if (!DEMO)
     startTodoReminders((n) => {
@@ -463,8 +467,10 @@ server.listen(PORT, '127.0.0.1', () => {
   });
 });
 
-// Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets each working agent finish its current
-// tool call first, then ends its session; recover() resumes it after the start. The web UI keeps answering meanwhile
+// Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets go of each session that runs behind
+// the relay (deploy/taskdesk-relay.mjs): Claude Code goes on in its unit and recover() attaches to it again after the
+// start (`detach`/`reattach` in runner.ts). Other sessions (incognito, Codex, Antigravity, other places) finish their
+// current tool call first and end; recover() resumes them. The web UI keeps answering meanwhile
 // (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 30) caps the wait; deploy/taskdesk.service
 // gives the service TimeoutStopSec on top of it. A second signal ends at once. The Mac keeps its old behavior.
 if (isServer()) {
@@ -475,7 +481,7 @@ if (isServer()) {
     const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
     void drain(Math.max(0, secs) * 1000)
-      .then((r) => console.log(`Stopped: ${r.parked} session(s) at a safe point, ${r.forced} in a tool call; they go on after the start.`))
+      .then((r) => console.log(`Stopped: ${r.detached} session(s) keep running in their unit and are attached again after the start; ${r.parked} at a safe point, ${r.forced} in a tool call go on after the start.`))
       .catch((e) => console.error(`drain: ${(e as Error).message}`))
       // Then the server browser closes properly (fresh sign-ins are written to the profile), at most 8 s.
       .then(() => Promise.race([stopBrowsers().catch(() => {}), new Promise((r) => setTimeout(r, 8_000))]))
