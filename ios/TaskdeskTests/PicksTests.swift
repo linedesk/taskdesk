@@ -5,21 +5,21 @@ import XCTest
 /// web/picker.test.ts runs against splitPicks (web/picker.ts).
 final class PicksTests: XCTestCase {
     struct Cases: Decodable { var cases: [Case] }
-    struct Case: Decodable { var name: String; var text: String; var body: String; var picks: [Picks.Shown] }
+    struct Case: Decodable { var name: String; var text: String; var body: String; var picks: [PickedBlock.Shown] }
 
     func testSharedCases() throws {
         let url = try XCTUnwrap(Bundle(for: PicksTests.self).url(forResource: "picker.cases", withExtension: "json"))
         let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).cases
         XCTAssertGreaterThanOrEqual(cases.count, 5)
         for c in cases {
-            let got = Picks.split(c.text)
+            let got = PickedBlock.split(c.text)
             XCTAssertEqual(got.body, c.body, c.name)
             XCTAssertEqual(got.picks, c.picks, c.name)
         }
     }
 
     func testHeadMatchesTheWeb() {
-        XCTAssertEqual(Picks.head, "Elements picked in the preview (each one's screenshot is the image named):")
+        XCTAssertEqual(PickedBlock.head, "Elements picked in the preview (each one's screenshot is the image named):")
     }
 }
 

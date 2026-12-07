@@ -252,17 +252,19 @@ struct PreviewPage: View {
         c.websiteDataStore = .nonPersistent() // nothing of a page stays on the phone
         view = WKWebView(frame: .zero, configuration: c)
         view.allowsBackForwardNavigationGestures = true
+        #if DEBUG
         view.isInspectable = true
+        #endif
         super.init()
         view.navigationDelegate = self
         view.uiDelegate = self
         watches = [
-            view.observe(\.title) { [weak self] v, _ in Task { @MainActor in self?.title = v.title ?? "" } },
-            view.observe(\.url) { [weak self] v, _ in Task { @MainActor in self?.url = v.url } },
-            view.observe(\.canGoBack) { [weak self] v, _ in Task { @MainActor in self?.canGoBack = v.canGoBack } },
-            view.observe(\.canGoForward) { [weak self] v, _ in Task { @MainActor in self?.canGoForward = v.canGoForward } },
-            view.observe(\.isLoading) { [weak self] v, _ in Task { @MainActor in self?.loading = v.isLoading } },
-            view.observe(\.estimatedProgress) { [weak self] v, _ in Task { @MainActor in self?.progress = v.estimatedProgress } },
+            view.observe(\.title) { [weak self] v, _ in MainActor.assumeIsolated { self?.title = v.title ?? "" } },
+            view.observe(\.url) { [weak self] v, _ in MainActor.assumeIsolated { self?.url = v.url } },
+            view.observe(\.canGoBack) { [weak self] v, _ in MainActor.assumeIsolated { self?.canGoBack = v.canGoBack } },
+            view.observe(\.canGoForward) { [weak self] v, _ in MainActor.assumeIsolated { self?.canGoForward = v.canGoForward } },
+            view.observe(\.isLoading) { [weak self] v, _ in MainActor.assumeIsolated { self?.loading = v.isLoading } },
+            view.observe(\.estimatedProgress) { [weak self] v, _ in MainActor.assumeIsolated { self?.progress = v.estimatedProgress } },
         ]
     }
 
@@ -290,9 +292,9 @@ struct PreviewPage: View {
         return plain(now) != plain(start)
     }
 
-    nonisolated func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { Task { @MainActor in self.fail(e) } }
-    nonisolated func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { Task { @MainActor in self.fail(e) } }
-    nonisolated func webView(_ w: WKWebView, didCommit n: WKNavigation!) { Task { @MainActor in self.failed = nil } }
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(e) }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { fail(e) }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { failed = nil }
 
     private func fail(_ e: Error) {
         let ns = e as NSError
@@ -303,8 +305,8 @@ struct PreviewPage: View {
     }
 
     /// target=_blank and window.open: in this same view (a sandboxed page may open popups).
-    nonisolated func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
-        if a.targetFrame == nil, let u = a.request.url { MainActor.assumeIsolated { _ = w.load(URLRequest(url: u)) } }
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
+        if a.targetFrame == nil, let u = a.request.url { w.load(URLRequest(url: u)) }
         return nil
     }
 }
@@ -319,7 +321,7 @@ private struct PreviewWebView: UIViewRepresentable {
 
 /// The block the desktop app's element picker adds to a message (web/picker.ts pickBlock): hidden from the bubble,
 /// shown as a short list instead. The same rule as web/picker.ts splitPicks; both run web/picker.cases.json.
-enum Picks {
+enum PickedBlock {
     static let head = "Elements picked in the preview (each one's screenshot is the image named):"
     private static let attached = "Attached files (open them with the Read tool):"
 
@@ -367,7 +369,7 @@ enum Picks {
 /// Under the person's text: one row per picked element (its image number, what it is, where it is written), like the
 /// web's `PickedList` (web/Chat.tsx).
 struct PickedList: View {
-    let picks: [Picks.Shown]
+    let picks: [PickedBlock.Shown]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

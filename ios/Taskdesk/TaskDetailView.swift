@@ -1412,7 +1412,7 @@ struct EventView: View {
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let whole = Attachments.split(event.text ?? "")
                     // Elements picked in the preview (Previews.swift): a short list under the text, never the block the agent reads.
-                    let picked = Picks.split(whole.body)
+                    let picked = PickedBlock.split(whole.body)
                     let msg = (body: picked.body, files: whole.files, refs: whole.refs)
                     let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body))
                     if let v = event.voice {
