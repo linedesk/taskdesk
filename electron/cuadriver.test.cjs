@@ -126,7 +126,7 @@ function world({ tamper = false, unsigned = false, releases } = {}) {
     fs.writeFileSync(exe, 'exe');
     // After the rename into place it lives at <root>/0.73.0/...
     versions.set(path.join(c.ownRoot(env), '0.73.0', 'cua-driver-rs-0.73.0-windows-x86_64', 'cua-driver.exe'), '0.73.0');
-    return { code: 0, out: `${exe}\r\n` };
+    return { code: 0, out: `${path.relative(opts.env.TD_CUA_DEST, exe)}\r\n` };
   };
   const exists = (p) => fs.existsSync(p) || p === other;
   const logs = [];

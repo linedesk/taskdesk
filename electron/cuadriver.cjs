@@ -139,7 +139,8 @@ const UNPACK = [
   '  if ($s.Status -ne \'Valid\') { throw "invalid Authenticode signature on $($f.Name): $($s.StatusMessage)" }',
   '  if ($s.SignerCertificate.Subject -notmatch \'CN="?Cua AI, Inc\\."?\') { throw "unexpected signer on $($f.Name): $($s.SignerCertificate.Subject)" }',
   '}',
-  'Write-Output $main[0].FullName',
+  // Relative to the folder: Windows may name the same folder in its short (8.3) and long form.
+  'Write-Output $main[0].FullName.Substring($root.Length)',
 ].join('\n');
 
 /** The unpack step's command line: Windows PowerShell by its full path, the fixed script, the paths in the env. */
@@ -282,9 +283,8 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       const cmd = unpackCommand(file, stage, env);
       const r = await run(cmd.bin, cmd.args, { env: cmd.env, timeout: INSTALL_TIMEOUT_MS });
       if (r.code !== 0) throw new Error(`unpack exit ${r.code ?? 'none'}${r.error ? ` (${r.error})` : ''}: ${String(r.out).trim().split(/\r?\n/).slice(-3).join(' | ')}`);
-      const staged = String(r.out).trim().split(/\r?\n/).pop() ?? '';
-      const rel = path.relative(stage, staged);
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`unpack named ${staged || 'nothing'}`);
+      const rel = (String(r.out).trim().split(/\r?\n/).pop() ?? '').trim();
+      if (!rel || path.isAbsolute(rel) || path.normalize(rel).split(/[\\/]/).includes('..') || path.basename(rel).toLowerCase() !== 'cua-driver.exe') throw new Error(`unpack named ${rel || 'nothing'}`);
       fs.rmSync(dest, { recursive: true, force: true });
       fs.renameSync(stage, dest);
       exe = path.join(dest, rel);
