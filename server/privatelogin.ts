@@ -31,9 +31,9 @@ export async function privateServerLogin(): Promise<{ env: Record<string, string
   return { env: { CLAUDE_CODE_OAUTH_TOKEN: token }, account, email };
 }
 
-/** A turn on a server account hit a usage limit or a problem with the account: the server skips it from now on. */
-export function reportServerAccount(account: string, what: { limit: { resetsAt: number | null } } | { problem: { reason: string; auth: boolean } }): void {
+/** A turn on a server account hit a usage limit or a problem with the account: this person's private sessions skip it for a while (the server checks nothing of it and marks it for nobody else). */
+export function reportServerAccount(account: string, what: { limit: { resetsAt: number | null } } | { problem: true }): void {
   const id = account.slice(PREFIX.length);
   if ('limit' in what) tellServer({ t: 'claude-account', kind: 'limit', account: id, resetsAt: what.limit.resetsAt });
-  else tellServer({ t: 'claude-account', kind: 'problem', account: id, reason: what.problem.reason, auth: what.problem.auth });
+  else tellServer({ t: 'claude-account', kind: 'problem', account: id });
 }

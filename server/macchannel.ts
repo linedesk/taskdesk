@@ -543,6 +543,8 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
   const key = keyOf(person);
   const jk = jobKey(key, node.id);
   const conn: Conn = { ws, person, node, host: node.name, version: '', agent: null, ready: false, procs: new Map(), since: Date.now(), info: { caps: [], home: null } };
+  /** Claude accounts this connection was given for private sessions (claude-login): only reports about these count. */
+  const given = new Set<string>();
   const send = (m: unknown) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
   // Heartbeat: a Mac that went to sleep or lost its network leaves this socket open with nobody behind it (no close
   // ever comes). The Mac pings every 30 s (macagent.ts) and sends stats every minute; nothing from it for SILENT_MS
@@ -627,19 +629,23 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       return;
     }
     // Private sessions on this Mac (privatelogin.ts) run on the person's Claude accounts of this server: one login per
-    // turn, picked like for their tasks here; a limit or a problem comes back, so the next pick skips that account.
+    // turn, picked like for their tasks here. A limit or a problem comes back and keeps that account out of this
+    // person's private picks; only accounts given to this connection count (`given`), and nothing else changes.
     if (m.t === 'claude-login' && typeof m.id === 'string' && conn.ready) {
       const id = m.id;
       void loginForMac(conn.person)
         .catch(() => null)
-        .then((l) => send({ t: 'answer', id, ...(l ?? {}) }));
+        .then((l) => {
+          if (l) given.add(l.account);
+          send({ t: 'answer', id, ...(l ?? {}) });
+        });
       return;
     }
     if (m.t === 'claude-account' && conn.ready) {
-      const r = m as { account?: unknown; resetsAt?: unknown; reason?: unknown; auth?: unknown; kind?: unknown };
-      if (typeof r.account !== 'string' || r.account.length > 200) return;
-      if (r.kind === 'limit') macAccountReport(conn.person, r.account, { limit: { resetsAt: typeof r.resetsAt === 'number' && r.resetsAt > Date.now() ? r.resetsAt : null } });
-      else if (r.kind === 'problem' && typeof r.reason === 'string') macAccountReport(conn.person, r.account, { problem: { reason: r.reason.slice(0, 300), auth: r.auth === true } });
+      const r = m as { account?: unknown; resetsAt?: unknown; kind?: unknown };
+      if (typeof r.account !== 'string' || !given.has(r.account)) return;
+      if (r.kind === 'limit') macAccountReport(conn.person, r.account, { limit: { resetsAt: typeof r.resetsAt === 'number' ? r.resetsAt : null } });
+      else if (r.kind === 'problem') macAccountReport(conn.person, r.account, { problem: true });
       return;
     }
     if (m.t === 'guard-local' && conn.ready) {

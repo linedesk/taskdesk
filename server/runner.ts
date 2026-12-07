@@ -1257,6 +1257,8 @@ async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Recor
       }
       return { env: s.env, account: s.account };
     }
+    // Back on the Mac's own login: the task no longer names a server account.
+    if (isServerAccount(task.account)) updateTask(task.id, { account: null });
   }
   const r = await loginFor(owner?.id ?? null, task);
   if (!r && owner) throw new Error(`${owner.name} ${NO_ACCOUNT}`);
@@ -2326,7 +2328,7 @@ async function settleTurn(taskId: string, run: Run) {
     const problem = limited ? null : loginFailed ? { reason: 'Claude rejected the token of this account.', auth: true } : outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
     if (limited || problem) {
       const from = serverAccountName(run.account);
-      reportServerAccount(run.account, limited ? { limit: { resetsAt: limited.resetsAt } } : { problem: problem! });
+      reportServerAccount(run.account, limited ? { limit: { resetsAt: limited.resetsAt } } : { problem: true });
       const next = await privateServerLogin();
       if (next && next.account !== run.account) {
         activity(taskId, 'account', `Account switched from ${from} to ${next.email}: ${limited ? 'usage limit' : problem!.reason}`);

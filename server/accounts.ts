@@ -21,6 +21,7 @@ import {
   activeOf,
   autoSwitchOn,
   isLimited,
+  UNKNOWN_RESET_MS,
   loadState as loadServerState,
   markLimited,
   markRejected,
@@ -1195,31 +1196,53 @@ export const setReloginStarter = (fn: typeof reloginStarter) => void (reloginSta
 
 // ---- Private sessions on the Mac (privatelogin.ts): the person's Claude accounts of this server ----
 
-/**
- * The login a private session on the person's paired Mac gets for one turn: picked like for their tasks here, so it
- * is an account they may use, and limits and problems the Mac reports (macAccountReport) count for both sides. The
- * token goes only to that Mac's channel (macchannel.ts), like the token of a server session that runs on the Mac.
- */
-export async function loginForMac(person: string | null): Promise<{ account: string; email: string; token: string } | null> {
-  if (!isServer()) return null;
-  const r = await loginFor(person);
-  const token = r?.secrets.CLAUDE_CODE_OAUTH_TOKEN;
-  if (!r || !r.accountId || !token) return null;
-  const email = mp() ? registry().accounts.find((a) => a.id === r.accountId) : srvAccounts().find((a) => a.id === r.accountId);
-  return { account: r.accountId, email: email ? accountName(email) : r.accountId, token };
+/** Accounts a person's private sessions skip until then (ms), from their Mac's reports. Only their own picks: a report from a Mac never marks an account for anyone else. */
+const macSkips = new Map<string, Map<string, number>>();
+/** The longest a report from the Mac keeps an account out (a reset time further away is cut to this). */
+const MAC_SKIP_MAX_MS = 7 * 24 * 3_600_000;
+/** An account problem the Mac saw (the server did not check it): skipped this long, then tried again. */
+const MAC_PROBLEM_MS = 30 * 60_000;
+const skipKey = (person: string | null) => person ?? '';
+function macSkipped(person: string | null, account: string, now = Date.now()): boolean {
+  const until = macSkips.get(skipKey(person))?.get(account) ?? 0;
+  return until > now;
 }
 
-/** A private session on the Mac hit a limit or a problem with an account loginForMac gave out. Only that person's accounts count. */
-export function macAccountReport(person: string | null, account: string, what: { limit?: { resetsAt: number | null }; problem?: { reason: string; auth: boolean } }): void {
-  if (!isServer() || !account) return;
+/**
+ * The login a private session on the person's paired Mac gets for one turn: picked like for their tasks here (only an
+ * account they may use, not limited or rejected here), minus the accounts their Mac reported. The token goes only to
+ * that Mac's channel (macchannel.ts), like the token of a server session that runs on the Mac.
+ */
+export async function loginForMac(person: string | null, now = Date.now()): Promise<{ account: string; email: string; token: string } | null> {
+  if (!isServer()) return null;
   if (mp()) {
-    const a = registry().accounts.find((x) => x.id === account);
-    if (!a || !person || !mayUse(a, person)) return;
-    if (what.limit) mpLimitHit(account, what.limit.resetsAt, true);
-    else if (what.problem) accountProblemHit(account, what.problem, person);
-    return;
+    if (!person || !getPerson(person)) return null;
+    const r = registry();
+    const a = pickForPerson(r, person, accountOrderOf(person), null, (id) => {
+      const x = r.accounts.find((y) => y.id === id);
+      return !!x && !!tokenOf(x) && !macSkipped(person, id, now);
+    });
+    const token = a ? tokenOf(a) : null;
+    return a && token ? { account: a.id, email: accountName(a), token } : null;
   }
-  if (!srvAccounts().some((a) => a.id === account)) return;
-  if (what.limit) serverLimitHit(account, what.limit.resetsAt, true);
-  else if (what.problem?.auth) serverTokenRejected(account, person);
+  const { accounts, state } = srv();
+  const a = accounts.find((x) => x.token && !state.rejected[x.id] && !isLimited(state, x.id, now) && !macSkipped(person, x.id, now));
+  return a ? { account: a.id, email: accountName(a), token: a.token } : null;
+}
+
+/**
+ * A private session on the Mac hit a usage limit or a problem with an account loginForMac gave to that Mac. It counts
+ * only for this person's private sessions (macSkips): the Mac's word is not checked here, so it never marks the
+ * account limited or rejected for anyone else. A limit keeps it out until its reset (at most MAC_SKIP_MAX_MS), a problem for MAC_PROBLEM_MS.
+ */
+export function macAccountReport(person: string | null, account: string, what: { limit?: { resetsAt: number | null } } | { problem: true }, now = Date.now()): void {
+  if (!isServer() || !account) return;
+  const until =
+    'problem' in what
+      ? now + MAC_PROBLEM_MS
+      : Math.min(now + MAC_SKIP_MAX_MS, what.limit?.resetsAt && what.limit.resetsAt > now ? what.limit.resetsAt : now + UNKNOWN_RESET_MS);
+  const map = macSkips.get(skipKey(person)) ?? new Map<string, number>();
+  for (const [id, t] of map) if (t <= now) map.delete(id);
+  map.set(account, until);
+  macSkips.set(skipKey(person), map);
 }

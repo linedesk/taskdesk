@@ -518,7 +518,7 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   mc.unpair('ann');
 });
 
-test('a private session on the Mac gets a login of the server; a limit it reports moves the next one to the other account', async () => {
+test('a private session on the Mac gets a login of the server; what its Mac reports moves only its own next picks', async () => {
   from = '100.64.0.201';
   login = 'ann@example.com';
   agent.startMacAgent();
@@ -533,9 +533,14 @@ test('a private session on the Mac gets a login of the server; a limit it report
   // The report has no answer: the next question goes out after it on the same socket, so the server has it by then.
   const next = await agent.askServer({ t: 'claude-login' });
   assert.equal(next?.account, 'two');
-  // A report about an account that is not there changes nothing; a bad message is dropped.
+  // A report about an account this Mac was not given changes nothing.
   agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'nope' });
-  agent.tellServer({ t: 'claude-account', kind: 'problem', account: 'two' });
   assert.equal((await agent.askServer({ t: 'claude-login' }))?.account, 'two');
+  // A problem with the last one: no account left for this person's private sessions.
+  agent.tellServer({ t: 'claude-account', kind: 'problem', account: 'two' });
+  assert.deepEqual(Object.keys((await agent.askServer({ t: 'claude-login' })) ?? {}).sort(), ['id', 't']);
+  // The Mac's word counts only there: the person's tasks on the server still get the first account.
+  const accounts = await import('./accounts.ts');
+  assert.equal((await accounts.loginFor('ann'))?.accountId, 'one');
   agent.stopMacAgent();
 });
