@@ -454,7 +454,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(token, { token = it; found = null; error = null }, singleLine = true, label = { Text("Service-account token") }, placeholder = { Text("ops_…") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-                HelpText("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it.", color = p.ink)
+                HelpText("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it.", color = LocalPalette.current.ink)
                 found?.let { name ->
                     Text("Vault: $name", fontWeight = FontWeight.SemiBold)
                     SingleChoiceSegmentedButtonRow {
@@ -464,7 +464,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
                     Text(if (free) "Agents get these logins without asking." else "Each login needs your approval here. The server never sees the token.", style = MaterialTheme.typography.bodySmall)
                     if (free) {
                         OutlinedTextField(readOnly, { readOnly = it }, singleLine = true, label = { Text("Read-only token for the server") }, placeholder = { Text("ops_…") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-                        HelpText("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.", color = p.ink)
+                        HelpText("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.", color = LocalPalette.current.ink)
                     }
                 }
                 error?.let { Text(it, color = LocalPalette.current.danger, style = MaterialTheme.typography.bodySmall) }
