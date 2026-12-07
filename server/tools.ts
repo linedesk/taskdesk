@@ -274,6 +274,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .boolean()
           .optional()
           .describe(`true when ${n} may tick several options and send them together (e.g. which of these fixes to do); you then get their replies as one list, so write each reply so it stands on its own. Leave it out for an either/or choice.`),
+        more: z
+          .array(
+            z.object({
+              question: z.string().describe('The question, short, standing on its own.'),
+              options: z.array(z.object({ label: z.string().describe('1-5 words'), reply: z.string().optional(), description: z.string().optional() })).min(1).max(8),
+              multi: z.boolean().optional().describe('true: several may be ticked.'),
+            }),
+          )
+          .max(4)
+          .optional()
+          .describe(`More questions on the same card, when you need several decisions at once: ${n} sees one question per page (\`question\` with \`options\` is page 1), can pick, write their own ("Other") or skip each, and sends all at once. You get one message with each question and its answer. Only with \`options\` on page 1.`),
         input: z
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
@@ -336,6 +347,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           ...(approval ? { approval } : {}),
           options: [...approvalOption, ...loginOption, ...((args.options ?? []) as Option[])],
           ...(args.multi ? { multi: true } : {}),
+          ...(args.more?.length && args.options?.length ? { more: args.more.map((q) => ({ question: q.question, options: q.options as Option[], ...(q.multi ? { multi: true } : {}) })) } : {}),
           ...(args.input ? { input: { ...(args.input.placeholder ? { placeholder: args.input.placeholder } : {}) } } : {}),
           links: (args.links ?? []) as Link[],
           commands: ((args.commands ?? []) as (Command & { where?: string })[]).map(({ where, ...c }) => (where === 'mac' ? { ...c, where: 'mac' as const } : c)),
@@ -348,8 +360,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // with a Mac command: only the person approves what runs on their Mac.
         let answer: string | null = null;
         try {
-          // Nor for an approval card: only the person's passkey answers it.
-          answer = ev.commands.some((c) => c.where === 'mac') || approval ? null : await orchestrate(taskId, 'ask');
+          // Nor for an approval card (only the person's passkey answers it) or a card of several questions (for the person).
+          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more ? null : await orchestrate(taskId, 'ask');
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }

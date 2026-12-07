@@ -2258,6 +2258,10 @@ export function Chat(props: {
                 props.onPick?.(reply, askId, note);
               }}
               onProposal={(reply, askId) => void props.onReply(reply, "continue", askId)}
+              onAnswer={(reply, askId) => {
+                stick.current = true;
+                void props.onReply(reply, "continue", askId);
+              }}
               onCommand={props.onCommand}
               onExplain={props.onExplain}
               onRemind={props.onRemind}
