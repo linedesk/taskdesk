@@ -15,7 +15,8 @@ import { mediaServable } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { claimCode, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
-type Config = { allow: string[]; chatId: string | null; bot: string | null; botId: string | null; offset: number };
+/** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
+type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number };
 type Secret = { token: string };
 const files = store<Config, Secret>('telegram', () => ({ allow: [], chatId: null, bot: null, botId: null, offset: 0 }));
 
@@ -70,7 +71,7 @@ export function toTelegram(md: string): string {
 
 // ---------- state ----------
 
-export type TelegramStatus = { available: boolean; state: State; bot: string | null; allow: string[]; linked: boolean; error?: string; code?: string; link?: string; until?: number };
+export type TelegramStatus = { available: boolean; state: State; bot: string | null; allow: string[]; names: Record<string, string>; linked: boolean; error?: string; code?: string; link?: string; until?: number };
 
 /** Set up and someone may write: the bot has a token and at least one allowed sender. */
 const isLinked = (person: string | null) => !!files.secret(person) && files.read(person).allow.length > 0;
@@ -78,7 +79,7 @@ const isLinked = (person: string | null) => !!files.secret(person) && files.read
 export function telegramStatus(person: string | null): TelegramStatus {
   const cfg = files.read(person);
   const c = conns.get(keyOf(person));
-  return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, linked: isLinked(person), ...(c?.error ? { error: c.error } : {}) };
+  return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, names: Object.fromEntries(cfg.allow.map((a) => [a, cfg.names?.[a] ?? ''])), linked: isLinked(person), ...(c?.error ? { error: c.error } : {}) };
 }
 
 const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected';
@@ -116,7 +117,7 @@ export function setTelegramAllow(person: string | null, ids: unknown): TelegramS
 export function telegramUnlink(person: string | null): TelegramStatus {
   stop(person);
   files.setSecret(person, null);
-  files.write(person, { bot: null, botId: null, offset: 0 });
+  files.write(person, { bot: null, botId: null, offset: 0, allow: [], names: {}, chatId: null });
   conns.delete(keyOf(person));
   return telegramStatus(person);
 }
@@ -138,7 +139,7 @@ async function waitUp(person: string | null) {
 
 // ---------- the poll ----------
 
-type TgUser = { id: number; is_bot?: boolean; first_name?: string; username?: string };
+type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
 type TgFile = { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
 type TgMsg = {
   message_id: number;
@@ -213,9 +214,15 @@ async function download(token: string, f: TgFile): Promise<Buffer> {
 function allowed(person: string | null, from: TgUser | undefined, text: string): 'yes' | 'joined' | 'no' {
   if (!from || from.is_bot) return 'no';
   const cfg = files.read(person);
-  if (cfg.allow.includes(String(from.id))) return 'yes';
+  const id = String(from.id);
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ') + (from.username ? ` (@${from.username})` : '');
+  const named = (cfg.names?.[id] ?? '') === name ? {} : { names: { ...cfg.names, [id]: name } };
+  if (cfg.allow.includes(id)) {
+    if ('names' in named) files.write(person, named);
+    return 'yes';
+  }
   if (claimCode('telegram', person, text)) {
-    files.write(person, { allow: [...cfg.allow, String(from.id)] });
+    files.write(person, { allow: [...cfg.allow, id], ...named });
     return 'joined';
   }
   return 'no';
