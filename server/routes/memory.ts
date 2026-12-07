@@ -8,6 +8,7 @@ import { getSettings } from '../settings.ts';
 import { memoryChanged, memoryMode, memoryOp, type MemoryWho } from '../memory.ts';
 import { dayMessages } from '../memoryday.ts';
 import { getEvents, listTasks } from '../store.ts';
+import { privateMode } from '../private.ts';
 import type { SaveInput } from '../../kit/lib/memstore.mjs';
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
@@ -18,7 +19,8 @@ export function register(router: Router) {
     if (parts[1] !== 'memory') return false;
     const me = actingPerson(ctx);
     if (isMultiplayer() && !me) return json(res, 403, { error: 'Only the person (or their own agents) can use their memory.' });
-    const who: MemoryWho = { person: isMultiplayer() ? me!.id : null, priv: false };
+    // The private side (a computer's own Taskdesk while a server is set up) shows and changes its own folder, never the store.
+    const who: MemoryWho = { person: isMultiplayer() ? me!.id : null, priv: !isMultiplayer() && privateMode() };
     const fail = (e: unknown) => json(res, 400, { error: (e as Error).message });
     try {
       // GET /api/memory: the notes (no bodies), what the curator would look at, the trash, the mode.

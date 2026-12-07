@@ -62,6 +62,7 @@ The person's Taskdesk memory is one store every engine shares (docs/memory.md): 
 3. Clean up (apply yourself; every change goes to the trash first, so the person can undo it in Settings › Memory):
    - duplicates from `lint` and notes that say the same in other words: merge into the better one (`memory_save` with its name, the union of the facts), `memory_forget` the other;
    - contradictions: keep the newer fact (the `updated` date, or the day's messages), forget or fix the older;
+   - notes in `lint.secrets` (a key, token or password written out): take the secret out (`memory_save` without it, a pointer to where it lives instead) or forget the note; never copy the secret anywhere;
    - stale notes: a path in `lint.gonePaths` that is really gone, a tool, host or flag that no longer exists (check it: `ls`, `grep` the repo, `which`), a "superseded" note, a progress log or a finished one-off: forget it or fix it;
    - over the limits: split a long note into facts, shorten a long description;
    - a rule that holds for every project of the person belongs in their global rules, not memory: propose the move on the card (step 6) and keep the note until the OK.

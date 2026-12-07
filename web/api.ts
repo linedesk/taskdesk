@@ -760,7 +760,7 @@ export type MemoryType = 'user' | 'feedback' | 'project' | 'reference';
 export type MemoryNoteMeta = { name: string; file: string; description: string; type: string | null; updated: string | null; source: string | null; project: string | null; mtimeMs: number; bytes: number };
 export type MemoryNote = MemoryNoteMeta & { body: string; text: string };
 export type MemoryHit = { name: string; description: string; type: string | null; updated: string | null; score: number; excerpt: string };
-export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[] };
+export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
 export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean };
 /** How Automatic picks (server/modelroute.ts). */

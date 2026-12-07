@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listMemory, readMemory, removeMemory, writeMemory } from './memory-io.mjs'
 import { CONFIG_DIR, HOME, readJson, writeJson } from './util.mjs'
-import { adoptClaude, importClaude, Store, storeDir } from './memstore.mjs'
+import { importClaude, Store, storeDir } from './memstore.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const CONFIG_FILE = () => path.join(CONFIG_DIR, 'memory-sync.json')
@@ -27,7 +27,7 @@ export const LEGACY_SERVER_MEMORY_DIR = '~/.claude/memory'
 const remoteDirOf = cfg => (!cfg.remote || cfg.remote === LEGACY_SERVER_MEMORY_DIR ? SERVER_MEMORY_DIR : cfg.remote)
 const BACKUPS = '~/.claude/backups/memory-sync'
 /** Within this, two mtimes count as the same (copies can read back a little early). */
-const TOLERANCE_MS = 2000
+const TOLERANCE_MS = 2000 // below memstore's RESTORE_MARGIN_MS, so a restored note wins over its tombstone
 
 const sq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 
@@ -257,12 +257,12 @@ export function memorySync({ quiet = false, dryRun = false, host, user, local } 
   }
   const dir = macMemoryDir(cfg)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-  // Claude Code on this Mac writes into the store too (adoptClaude); what it wrote elsewhere comes in first.
+  // What Claude Code on this computer wrote into its own folders comes in first. Pointing Claude Code at the store is
+  // the service's job (memory.ts, by the person's mode), never the sync's.
   if (!cfg.local && !dryRun) {
     try {
       const r = importClaude({ home: HOME, store: new Store(dir) })
       if (r.imported.length || r.updated.length) say(`imported from Claude Code: ${[...r.imported, ...r.updated].join(', ')}`)
-      adoptClaude({ home: HOME })
     } catch (e) {
       say(`import from Claude Code failed: ${e.message}`)
     }

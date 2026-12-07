@@ -21,6 +21,8 @@ export const STORE_SETTING = '~/.taskdesk/memory'
 export const LIMITS = { notes: 300, description: 200, body: 4000, index: 4000 }
 /** Folders Claude Code keeps memory in by itself, besides autoMemoryDirectory (imported, never written). */
 const LEGACY = '~/.claude/memory'
+/** A restored note is at least this much newer than its tombstone (above memsync's TOLERANCE_MS). */
+export const RESTORE_MARGIN_MS = 5000
 
 const NOTE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/
 const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex')
@@ -144,6 +146,10 @@ const readJson = (p, fallback) => {
   }
 }
 function writeAtomic(p, text, mtimeMs = null) {
+  // A link (a settings file kept in a dotfiles repo) stays a link: the new text goes to the file it points at.
+  try {
+    if (fs.lstatSync(p).isSymbolicLink()) p = fs.realpathSync(p)
+  } catch {}
   fs.mkdirSync(path.dirname(p), { recursive: true })
   const tmp = path.join(path.dirname(p), `.${path.basename(p)}.${process.pid}.${Date.now()}.tmp`)
   fs.writeFileSync(tmp, text, { mode: 0o600 })
@@ -152,8 +158,9 @@ function writeAtomic(p, text, mtimeMs = null) {
 }
 
 export class Store {
-  constructor(dir) {
+  constructor(dir, home = os.homedir()) {
     this.dir = dir
+    this.home = home
   }
 
   file(name) {
@@ -318,7 +325,11 @@ export class Store {
     if (!hit) throw new Error(`${name} is not in the trash`)
     if (fs.existsSync(this.file(f))) throw new Error(`A note named ${name} exists again`)
     fs.renameSync(path.join(trash, hit), this.file(f))
+    // Newer than every tombstone (here and on the other side of the sync, which is never newer than ours, plus the
+    // sync's clock tolerance), so the next sync keeps it and passes it on.
     const stones = this.tombstones()
+    const at = new Date(Math.max(Date.now(), (stones[f] ?? 0) + RESTORE_MARGIN_MS))
+    fs.utimesSync(this.file(f), at, at)
     delete stones[f]
     writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
     this.reindex()
@@ -343,7 +354,7 @@ export class Store {
     if (!q.length) return []
     const hits = []
     for (const n of this.notes()) {
-      if (!fits(n, project)) continue
+      if (!fits(n, project, this.home)) continue
       const head = words(`${n.name} ${n.description}`)
       const all = words(`${n.name} ${n.description} ${n.body}`)
       let score = 0
@@ -359,7 +370,7 @@ export class Store {
    * the newest. The cut says how many more there are.
    */
   brief({ project = null, budget = LIMITS.index } = {}) {
-    const notes = this.notes().filter((n) => fits(n, project))
+    const notes = this.notes().filter((n) => fits(n, project, this.home))
     const lines = this.indexLines()
     const rank = (n) => (n.project && project ? 0 : n.type === 'feedback' ? 1 : n.type === 'user' ? 2 : 3)
     const sorted = [...notes].sort((a, b) => rank(a) - rank(b) || String(b.updated ?? '').localeCompare(String(a.updated ?? '')) || b.mtimeMs - a.mtimeMs)
@@ -409,12 +420,19 @@ export class Store {
       indexWithoutNote: [...lines.keys()].filter((f) => !notes.some((n) => n.file === f)),
       oldest: [...notes].sort((a, b) => a.mtimeMs - b.mtimeMs).slice(0, 10).map((n) => ({ name: n.name, updated: n.updated ?? today(n.mtimeMs) })),
       gonePaths,
+      secrets: notes.filter((n) => secretIn(`${n.description}\n${n.body}`)).map((n) => n.name),
     }
   }
 }
 
 /** A note fits a folder when it has no project, or the folder is that project or inside it. */
-const fits = (n, project) => !n.project || (!!project && (project === n.project || project.startsWith(`${n.project.replace(/\/$/, '')}/`)))
+const fits = (n, project, home = os.homedir()) => {
+  if (!n.project) return true
+  if (!project) return false
+  const want = expand(project, home)
+  const p = expand(n.project, home).replace(/\/$/, '')
+  return want === p || want.startsWith(`${p}/`)
+}
 
 const excerpt = (body, q) => {
   const flat = body.replace(/\s+/g, ' ')
@@ -464,12 +482,16 @@ export function claudeFolders(home = os.homedir(), store = storeDir(home)) {
  * changed stays forgotten. The index line Claude Code wrote comes along. State: .imported.json (path → sha1).
  * Returns { imported, updated, skipped, from }.
  */
-export function importClaude({ home = os.homedir(), store = new Store(storeDir(home)), folders = claudeFolders(home, store.dir), now = Date.now() } = {}) {
+export function importClaude({ home = os.homedir(), store = new Store(storeDir(home), home), folders = claudeFolders(home, store.dir), now = Date.now() } = {}) {
   fs.mkdirSync(store.dir, { recursive: true, mode: 0o700 })
   const stateFile = path.join(store.dir, '.imported.json')
   const state = readJson(stateFile, {})
   const stones = store.tombstones()
-  const res = { imported: [], updated: [], skipped: 0, from: folders }
+  // Which source file each imported note came from (dest file → source path), so two projects' notes of one name do not
+  // replace each other.
+  const owners = state['\u0000owners'] ?? {}
+  const taken = new Set(Object.values(owners))
+  const res = { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: folders }
   const lines = store.indexLines()
   let index = store.indexText()
   for (const dir of folders) {
@@ -498,11 +520,21 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       }
       state[src] = sha
       const mtime = Math.floor(st.mtimeMs)
-      if (stones[f] && stones[f] >= mtime) {
+      // A secret never comes in: the store goes to every model, Claude Code's own folder only to Anthropic.
+      if (secretIn(text)) {
+        res.secrets.push(`${src}`)
+        continue
+      }
+      const projectDir = dir.includes(`${path.sep}.claude${path.sep}projects${path.sep}`) ? path.basename(path.dirname(dir)) : null
+      // The same name from another folder than the one it came from first: its own name, with the project.
+      let fname = f
+      if (owners[fname] && owners[fname] !== src) fname = `${f.slice(0, -3)}--${slugOf(projectDir ?? path.basename(dir)) || 'other'}.md`
+      if (fname !== f) res.renamed.push(`${f.slice(0, -3)} → ${fname.slice(0, -3)}`)
+      if (stones[fname] && stones[fname] >= mtime) {
         res.skipped++
         continue
       }
-      const dest = path.join(store.dir, f)
+      const dest = path.join(store.dir, fname)
       const have = fs.existsSync(dest) ? { text: fs.readFileSync(dest, 'utf8'), mtime: Math.floor(fs.statSync(dest).mtimeMs) } : null
       if (have && (sha1(have.text) === sha || have.mtime >= mtime)) {
         res.skipped++
@@ -511,27 +543,60 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       if (have) {
         const trash = path.join(store.dir, '.trash')
         fs.mkdirSync(trash, { recursive: true })
-        fs.copyFileSync(dest, path.join(trash, `${now}-${f}`))
+        fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
-      // Claude Code's notes lack the source; a note from a project's folder says which project it came from.
+      // Claude Code's notes lack the source; a note from a project's folder says which project it came from and only
+      // matters there (its folder, when the encoded name still leads to one).
       const { meta, body } = parseNote(text)
-      const fromProject = dir.includes(`${path.sep}.claude${path.sep}projects${path.sep}`) ? path.basename(path.dirname(dir)) : null
-      const out = renderNote({ name: meta.name ?? f.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime), source: meta.source ?? `claude-code${fromProject ? `:${fromProject}` : ''}`, project: meta.project }, body)
+      const project = meta.project ?? (projectDir ? projectPath(projectDir, home) : null)
+      const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime), source: meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`, project }, body)
       writeAtomic(dest, out, mtime)
-      if (stones[f]) delete stones[f]
-      ;(have ? res.updated : res.imported).push(f.slice(0, -3))
-      if (!lines.has(f)) {
-        const line = theirLines.get(f) ?? indexLine({ name: f.slice(0, -3), file: f, description: meta.description || firstLine(body) })
+      owners[fname] = src
+      taken.add(src)
+      if (stones[fname]) delete stones[fname]
+      ;(have ? res.updated : res.imported).push(fname.slice(0, -3))
+      if (!lines.has(fname)) {
+        const theirs = fname === f ? theirLines.get(f) : null
+        const line = theirs ?? indexLine({ name: fname.slice(0, -3), file: fname, description: meta.description || firstLine(body) })
         index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
-        lines.set(f, line)
+        lines.set(fname, line)
       }
     }
   }
   if (index !== store.indexText()) writeAtomic(path.join(store.dir, INDEX), index)
+  state['\u0000owners'] = owners
   writeAtomic(stateFile, JSON.stringify(state, null, 2))
   writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
   store.reindex()
   return res
+}
+/**
+ * The folder of a Claude Code project from its folder name in ~/.claude/projects (the path with every "/" and "." made
+ * "-"): walks the disk from / and takes the parts that exist. null when no folder fits (then the note stays for all).
+ */
+export function projectPath(encoded, home = os.homedir()) {
+  if (!/^-/.test(encoded)) return null
+  const parts = encoded.slice(1).split('-')
+  const walk = (dir, i) => {
+    if (i === parts.length) return dir
+    for (let j = parts.length; j > i; j--) {
+      const seg = parts.slice(i, j)
+      // A part with "-" or "." inside (a hidden folder "-.x" shows as "--x"): try both joins.
+      for (const name of new Set([seg.join('-'), seg.join('.'), seg[0] === '' ? `.${seg.slice(1).join('-')}` : null].filter(Boolean))) {
+        const next = path.join(dir, name)
+        try {
+          if (fs.statSync(next).isDirectory()) {
+            const r = walk(next, j)
+            if (r) return r
+          }
+        } catch {}
+      }
+    }
+    return null
+  }
+  const found = walk('/', 0)
+  if (!found) return null
+  return found === home || found.startsWith(`${home}/`) ? found.replace(home, '~') : found
 }
 const firstLine = (body) => oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*-]+\s*/, '').slice(0, 150)
 
@@ -556,11 +621,31 @@ export function adoptClaude({ home = os.homedir(), store = STORE_SETTING } = {})
   return { changed: true, from }
 }
 
+/** The store as Claude Code's setting names it: TASKDESK_MEMORY_DIR when set, else ~/.taskdesk/memory. */
+export const storeSetting = (env = process.env) => env.TASKDESK_MEMORY_DIR || STORE_SETTING
+
+/**
+ * Undoes adoptClaude (the person picked "each model its own" or "off"): autoMemoryDirectory goes back to what it was
+ * before (the backup's value), or away. Only when it still points at the store. Returns { changed, to }.
+ */
+export function unadoptClaude({ home = os.homedir(), store = STORE_SETTING } = {}) {
+  const file = path.join(home, '.claude', 'settings.json')
+  const s = readJson(file, null)
+  if (!s || typeof s.autoMemoryDirectory !== 'string') return { changed: false, to: null }
+  if (path.resolve(expand(s.autoMemoryDirectory, home)) !== path.resolve(expand(store, home))) return { changed: false, to: s.autoMemoryDirectory }
+  const before = readJson(`${file}.before-taskdesk-memory`, {})
+  const next = { ...s }
+  if (typeof before.autoMemoryDirectory === 'string') next.autoMemoryDirectory = before.autoMemoryDirectory
+  else delete next.autoMemoryDirectory
+  writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`)
+  return { changed: true, to: next.autoMemoryDirectory ?? null }
+}
+
 // ---------- the command line (`taskdesk memory <op> --json`, input as JSON on stdin) ----------
 
 /** One operation for the server (server/memory.ts). Every answer is JSON-safe. */
 export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) {
-  const store = new Store(dir ? expand(dir, home) : storeDir(home))
+  const store = new Store(dir ? expand(dir, home) : storeDir(home), home)
   switch (op) {
     case 'list':
       return { dir: store.dir, notes: store.notes().map(({ body, ...n }) => n), lint: store.lint({ home }), trash: store.trash().slice(0, 50) }
@@ -582,9 +667,13 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
       return store.lint({ home })
     case 'import': {
       const res = importClaude({ home, store })
-      if (input.adopt) res.adopt = adoptClaude({ home })
+      if (input.adopt) res.adopt = adoptClaude({ home, store: storeSetting() })
       return res
     }
+    case 'adopt':
+      return adoptClaude({ home, store: storeSetting() })
+    case 'unadopt':
+      return unadoptClaude({ home, store: storeSetting() })
     default:
       throw new Error(`unknown memory operation: ${op}`)
   }

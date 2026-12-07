@@ -40,7 +40,7 @@ export async function memoryOp(who: MemoryWho, op: 'search', input: { query: str
 export async function memoryOp(who: MemoryWho, op: 'brief', input: { project?: string | null; budget?: number }): Promise<Brief>;
 export async function memoryOp(who: MemoryWho, op: 'save', input: SaveInput): Promise<{ name: string; created: boolean; updated: boolean }>;
 export async function memoryOp(who: MemoryWho, op: 'forget' | 'restore', input: { name: string }): Promise<{ name: string }>;
-export async function memoryOp(who: MemoryWho, op: 'lint' | 'reindex' | 'import', input?: Record<string, unknown>): Promise<unknown>;
+export async function memoryOp(who: MemoryWho, op: 'lint' | 'reindex' | 'import' | 'adopt' | 'unadopt', input?: Record<string, unknown>): Promise<unknown>;
 export async function memoryOp(who: MemoryWho, op: string, input: Record<string, unknown> = {}): Promise<unknown> {
   if (isMultiplayer()) {
     const p = who.person ? getPerson(who.person) : undefined;
@@ -80,18 +80,31 @@ export const memoryChanged = (who: MemoryWho) => {
   for (const k of briefs.keys()) if (k.startsWith(`${who.person ?? ''}|${who.priv}|`)) briefs.delete(k);
 };
 
-/** Imports Claude Code's memory folders into the store of every person in taskdesk mode (and points Claude Code at it). */
+/**
+ * Imports Claude Code's memory folders into the store of every person in taskdesk mode and points Claude Code at it; in
+ * the other modes Claude Code gets its own folder back (unadopt). Never on the private side (its own folder, no store).
+ */
 export async function importAll(): Promise<void> {
+  if (!isMultiplayer() && privateMode()) return;
   const people: (string | null)[] = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
-  for (const person of people) {
-    if (memoryMode(person) !== 'taskdesk') continue;
-    try {
-      const r = (await memoryOp({ person, priv: false }, 'import', { adopt: true })) as { imported: string[]; updated: string[] };
-      if (r.imported.length || r.updated.length) console.log(`memory ${person ?? 'me'}: imported ${r.imported.length}, updated ${r.updated.length} from Claude Code`);
-      memoryChanged({ person, priv: false });
-    } catch (e) {
-      console.error(`memory import ${person ?? 'me'}: ${(e as Error).message}`);
+  for (const person of people) await applyMode(person);
+}
+
+/** One person's mode on disk: taskdesk imports and adopts, native and off only give Claude Code its folder back. */
+export async function applyMode(person: string | null): Promise<void> {
+  if (!isMultiplayer() && privateMode()) return;
+  const who: MemoryWho = { person, priv: false };
+  try {
+    if (memoryMode(person) !== 'taskdesk') {
+      await memoryOp(who, 'unadopt');
+      return;
     }
+    const r = (await memoryOp(who, 'import', { adopt: true })) as { imported: string[]; updated: string[]; secrets?: string[] };
+    if (r.imported.length || r.updated.length) console.log(`memory ${person ?? 'me'}: imported ${r.imported.length}, updated ${r.updated.length} from Claude Code`);
+    if (r.secrets?.length) console.log(`memory ${person ?? 'me'}: ${r.secrets.length} note(s) with a secret left out of the import`);
+    memoryChanged(who);
+  } catch (e) {
+    console.error(`memory ${person ?? 'me'}: ${(e as Error).message}`);
   }
 }
 

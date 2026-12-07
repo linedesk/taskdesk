@@ -11,14 +11,14 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 delete process.env.TASKDESK_MEMORY_DIR
-const { Store, parseNote, renderNote, secretIn, slugOf, importClaude, adoptClaude, claudeFolders, storeDir, runOp, LIMITS } = await import('../lib/memstore.mjs')
+const { Store, parseNote, renderNote, secretIn, slugOf, importClaude, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS } = await import('../lib/memstore.mjs')
 const { syncSides, localSide } = await import('../lib/memsync.mjs')
 
 let n = 0
 const fresh = () => {
   const home = path.join(root, `h${++n}`)
   fs.mkdirSync(home, { recursive: true })
-  return { home, store: new Store(path.join(home, '.taskdesk', 'memory')) }
+  return { home, store: new Store(path.join(home, '.taskdesk', 'memory'), home) }
 }
 const fb = { type: 'feedback', description: 'Merge Taskdesk PRs without asking after green CI', body: 'Merge and deploy after CI is green.', why: 'Tim said so on 2026-12-01.' }
 
@@ -196,4 +196,78 @@ test('sync: a note forgotten on one side goes to the other side\'s trash and out
   assert.doesNotMatch(mac.indexText(), /prefers-english/)
   assert.doesNotMatch(server.indexText(), /prefers-english/)
   assert.deepEqual(syncSides(...sides(), { stateFile: state, target: 't' }), [])
+})
+
+test('import: the same name from two projects keeps both, a project note is scoped to its folder, secrets stay out', () => {
+  const { home, store } = fresh()
+  const appA = path.join(home, 'Source', 'app.a')
+  const appB = path.join(home, 'Source', 'b-app')
+  fs.mkdirSync(appA, { recursive: true })
+  fs.mkdirSync(appB, { recursive: true })
+  const enc = (p) => p.replace(/[/.]/g, '-')
+  assert.equal(projectPath(enc(appA), home), '~/Source/app.a')
+  assert.equal(projectPath(enc(appB), home), '~/Source/b-app')
+  assert.equal(projectPath('-no-such-place-here', home), null)
+  const a = path.join(home, '.claude', 'projects', enc(appA), 'memory')
+  const b = path.join(home, '.claude', 'projects', enc(appB), 'memory')
+  fs.mkdirSync(a, { recursive: true })
+  fs.mkdirSync(b, { recursive: true })
+  fs.writeFileSync(path.join(a, 'role.md'), '---\nname: role\ndescription: Role in app A\ntype: project\n---\nA lead\n')
+  fs.writeFileSync(path.join(b, 'role.md'), '---\nname: role\ndescription: Role in app B\ntype: project\n---\nB reviewer\n')
+  fs.writeFileSync(path.join(b, 'key.md'), '---\nname: key\ndescription: the key\n---\nsk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n')
+  const r = importClaude({ home, store })
+  assert.deepEqual(r.imported.sort(), ['role', `role--${slugOf(enc(appB))}`].sort())
+  assert.equal(r.secrets.length, 1)
+  assert.equal(store.get('key'), null)
+  assert.equal(store.get('role').project, '~/Source/app.a')
+  assert.deepEqual(store.search('role', { project: appA }).map((h) => h.name), ['role'])
+  assert.deepEqual(store.brief({ project: path.join(home, 'Elsewhere') }).total, 0, 'project notes stay out of other folders')
+  // B changes later: it updates its own copy, never A's.
+  fs.writeFileSync(path.join(b, 'role.md'), '---\nname: role\ndescription: Role in app B\ntype: project\n---\nB lead now\n')
+  const t = Date.now() + 60_000
+  fs.utimesSync(path.join(b, 'role.md'), new Date(t), new Date(t))
+  importClaude({ home, store })
+  assert.match(store.get('role').body, /A lead/)
+  assert.match(store.get(`role--${slugOf(enc(appB))}`).body, /B lead now/)
+})
+
+test('lint names notes with a secret (Claude Code can write them natively)', () => {
+  const { store } = fresh()
+  fs.mkdirSync(store.dir, { recursive: true })
+  fs.writeFileSync(path.join(store.dir, 'tok.md'), '---\nname: tok\ndescription: a token\ntype: reference\n---\nghp_abcdefghijklmnopqrstuvwxyz0123456789\n')
+  assert.deepEqual(store.lint().secrets, ['tok'])
+})
+
+test('adopt keeps a linked settings.json a link; unadopt gives Claude Code its folder back', () => {
+  const { home } = fresh()
+  const dot = path.join(home, 'dotfiles')
+  fs.mkdirSync(dot, { recursive: true })
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  fs.writeFileSync(path.join(dot, 'settings.json'), JSON.stringify({ model: 'opus', autoMemoryDirectory: '~/.claude/memory' }))
+  const file = path.join(home, '.claude', 'settings.json')
+  fs.symlinkSync(path.join(dot, 'settings.json'), file)
+  assert.equal(adoptClaude({ home }).changed, true)
+  assert.ok(fs.lstatSync(file).isSymbolicLink())
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dot, 'settings.json'), 'utf8')).autoMemoryDirectory, '~/.taskdesk/memory')
+  assert.deepEqual(unadoptClaude({ home }), { changed: true, to: '~/.claude/memory' })
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', autoMemoryDirectory: '~/.claude/memory' })
+  assert.equal(unadoptClaude({ home }).changed, false, 'not ours any more: left alone')
+})
+
+test('sync: a note restored after a forget stays, on both sides', () => {
+  const base = path.join(root, 'sync2')
+  const mac = new Store(path.join(base, 'mac'))
+  const server = new Store(path.join(base, 'server'))
+  const state = path.join(base, 'state.json')
+  mac.save(fb)
+  const sides = () => [localSide(mac.dir, path.join(base, 'mb')), localSide(server.dir, path.join(base, 'sb'))]
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  const name = mac.notes()[0].name
+  mac.forget(name)
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  assert.equal(server.get(name), null)
+  server.restore(name)
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  assert.ok(server.get(name), 'still there after the next sync')
+  assert.ok(mac.get(name), 'and back on the other side')
 })

@@ -11,7 +11,7 @@ export type Lint = {
   notes: number; bytes: number; indexBytes: number; indexOver: boolean;
   duplicates: { a: string; b: string; score: number }[];
   noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[];
-  oldest: { name: string; updated: string }[]; gonePaths: { name: string; path: string }[];
+  oldest: { name: string; updated: string }[]; gonePaths: { name: string; path: string }[]; secrets: string[];
 };
 export type Hit = { name: string; description: string; type: string | null; updated: string | null; project: string | null; score: number; excerpt: string };
 export type Brief = { text: string; shown: number; more: number; total: number };
@@ -24,8 +24,9 @@ export function secretIn(text: string): string | null;
 export function similarity(a: string, b: string): number;
 export function indexLine(n: { name: string; file?: string; description: string; title?: string }): string;
 export class Store {
-  constructor(dir: string);
+  constructor(dir: string, home?: string);
   dir: string;
+  home: string;
   notes(): Note[];
   get(name: string): (Note & { text: string }) | null;
   indexText(): string;
@@ -40,7 +41,10 @@ export class Store {
   lint(opts?: { home?: string }): Lint;
 }
 export function claudeFolders(home?: string, store?: string): string[];
-export function importClaude(opts?: { home?: string; store?: Store; folders?: string[]; now?: number }): { imported: string[]; updated: string[]; skipped: number; from: string[]; adopt?: unknown };
+export function importClaude(opts?: { home?: string; store?: Store; folders?: string[]; now?: number }): { imported: string[]; updated: string[]; skipped: number; secrets: string[]; renamed: string[]; from: string[]; adopt?: unknown };
 export function adoptClaude(opts?: { home?: string; store?: string }): { changed: boolean; from: string | null; why?: string };
 export function runOp(op: string, input?: Record<string, unknown>, opts?: { home?: string; dir?: string | null }): unknown;
 export const LIKELY_DUPLICATE: number;
+export function unadoptClaude(opts?: { home?: string; store?: string }): { changed: boolean; to: string | null };
+export function storeSetting(env?: NodeJS.ProcessEnv): string;
+export function projectPath(encoded: string, home?: string): string | null;

@@ -7,6 +7,7 @@ import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
 import { actingPerson } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
+import { applyMode } from '../memory.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
 
 export function register(router: Router) {
@@ -76,7 +77,10 @@ export function register(router: Router) {
         // Which memory the agents use (memory.ts) is each person's own too; their agents may change it.
         if (typeof body.memory === 'string' && Object.keys(body).length === 1) {
           if (!['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });
-          return json(res, 200, saveSettings({ memory: memoryModeOf(body.memory) }));
+          const saved = saveSettings({ memory: memoryModeOf(body.memory) });
+          // Claude Code outside Taskdesk follows at once (adopt or its own folder back).
+          void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
+          return json(res, 200, saved);
         }
         // "Show Bots" is each person's own too (off hides Bots for them; their Bots keep waking up).
         if (typeof body.bots === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bots: body.bots }));

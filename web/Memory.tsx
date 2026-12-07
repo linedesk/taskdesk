@@ -102,6 +102,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
     l.duplicates.length && `${l.duplicates.length} pair${l.duplicates.length === 1 ? "" : "s"} that look like duplicates`,
     l.tooLong.length && `${l.tooLong.length} too long`,
     l.gonePaths.length && `${l.gonePaths.length} with a path that is gone`,
+    l.secrets?.length && `${l.secrets.length} with a secret`,
     l.indexOver && "the index is over 4 KB",
   ].filter(Boolean) as string[];
   return (

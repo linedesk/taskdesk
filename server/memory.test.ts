@@ -94,10 +94,14 @@ test('the retro runs the memory step every night, and existing retro jobs get th
   assert.match(prompts.retroRunPrompt(null), /Memory step \(5\) every night/);
   const made = retro.ensureRetro();
   const t = store.getTask(made[0])!;
-  const old = 'Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md exactly (old text).';
-  store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: old }] } });
+  // The text Taskdesk wrote before the Memory step is brought up to date …
+  store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: retro.retroRunPromptV1(null) }] } });
   assert.equal(retro.promptFix(store.getTask(t.id), null), true);
   assert.equal(store.getTask(t.id)!.workflow!.jobs![0].prompt, prompts.retroRunPrompt(null));
+  // … one that starts the same but was changed stays as it is.
+  const edited = 'Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md exactly (my own steps).';
+  store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: edited }] } });
+  assert.equal(retro.promptFix(store.getTask(t.id), null), false, 'an edited prompt stays');
   const mine = 'My own retro: follow kit/retro/NIGHTLY.md';
   store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: mine }] } });
   assert.equal(retro.promptFix(store.getTask(t.id), null), false, 'a prompt the person wrote stays');
