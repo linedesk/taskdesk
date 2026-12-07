@@ -12,11 +12,12 @@ import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
-import { botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
+import { botChatNote, botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
 import { agentAppend, freshRunNote, orchestratorSystem, privateNote, whatsappNote } from './prompts.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { jobLast } from './worklist.ts';
 import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
@@ -856,8 +857,10 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
 /** `opts.explain`: an "Explain this option" click (asks.ts explainText), the note only the agent reads: a question of
  *  the person that answers no card and leaves the task's state (and a running turn's mode) alone. */
 /** `opts.voice`: a voice message (voice.ts) along with `text` (the typed part, may be empty). The chat shows it at once;
- *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: { id: string; seconds: number } } = {}) {
+ *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
+ *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
+ *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: { id: string; seconds: number }; hold?: Promise<unknown> } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -865,7 +868,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart).
   if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;
   if (task.incognito) opts = { ...opts, explain: undefined };
-  const gate = voiceGate(taskId, opts.voice?.id);
+  const gate = voiceGate(taskId, opts.voice?.id, opts.hold);
   if (gate.before || gate.result) {
     // Shown now, read by the agent after the transcript (and the voice messages before it).
     const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
@@ -1101,7 +1104,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const fromPerson = by === 'person' && !redelivered;
   // Automatic model (modelroute.ts): the start pick before the first turn; "use opus" from the person moves up.
   if (task.route && getProvider(task.provider).kind === 'claude') {
-    if (task.route.pick === 'pending') await routeStart(task.id);
+    if (task.route.pick === 'pending') await routeStart(task.id, text);
     else if (fromPerson) {
       const why = upgradeReason(task.route, { personText: text });
       if (why) routeUp(task.id, why);
@@ -1442,7 +1445,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       settingSources: incog ? [] : ['user', 'project', 'local'],
       // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
-      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') },
+      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') },
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
@@ -1634,7 +1637,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + CODEX_NOTE;
   if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
@@ -1852,7 +1855,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
     const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + AGY_NOTE;
+    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + AGY_NOTE;
     const meta = { antigravity: { systemPrompt: { append } } };
     let resumed = false;
     if (task.sessionId && (task.sessionProvider ?? '') === provider.id) {
@@ -2472,6 +2475,7 @@ async function settleTurn(taskId: string, run: Run) {
   const nowJobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
   if (nowJobs && (scheduled || !task.workflow?.jobs.length)) {
     if (scheduled && jobId && isQuietEnd(outcome.lastText)) bumpTally(taskId, jobId, 'quiet');
+    if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
     const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
     updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior) });
     return;
@@ -2641,8 +2645,11 @@ const ROUTE_TIMEOUT_MS = 25_000;
 
 /** The start pick, by the person's mode (modelroute.ts): Quality: Opus, no call. Economy: one small-model call, doubt is
  *  Sonnet. Balanced: two calls at once, Sonnet only when both pick it. Fail safe: Opus. */
-async function routeStart(taskId: string) {
-  const t = getTask(taskId);
+/** `first`: the text of the turn that starts the task: the pick reads it when the task has no text of its own yet
+ *  (a task started by a voice message gets its text from the transcript). */
+async function routeStart(taskId: string, first = '') {
+  const t0 = getTask(taskId);
+  const t = t0 && !t0.prompt.trim() && first.trim() ? { ...t0, prompt: first } : t0;
   if (!t || t.route?.pick !== 'pending') return;
   const mode = routeModeOf(getSettings().routeMode);
   const calls = routeCalls(mode);
@@ -3500,6 +3507,15 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
     commands: [],
   });
   return true;
+}
+
+/** How a scheduled run of `jobId` ended (worklist.ts jobLast), for the Bot's work list. A run that ended on a card
+ *  counts as a report. */
+function noteLast(taskId: string, jobId: string, lastText: string) {
+  const wf = getTask(taskId)?.workflow;
+  if (!wf?.jobs.some((j) => j.id === jobId)) return;
+  const last = jobLast(lastText || (openAsks(taskId).length ? 'Asked you on a card.' : ''));
+  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, last } : j)) } });
 }
 
 /** A Bot's and its workers' Claude use this week (dollars, list-price equivalent): shown, never capped. */

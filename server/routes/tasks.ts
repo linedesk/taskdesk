@@ -36,6 +36,7 @@ import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { applyWork, sortWork } from '../worklist.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
@@ -122,7 +123,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 }
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
-  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
       return 'command';
@@ -170,6 +171,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
       return 'schedule';
+    case 'work': // a Bot's work list: whoever may write in its thread (owner, team, its own agent)
+      return 'reply';
     case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
       return 'reply';
     default:
@@ -181,8 +184,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
  * A person's message to a task. Multiplayer: the event records who wrote it (`by: 'person'`, `person`), so the chat
  * can say "answered by …"; a message from an agent or the system counts as the task owner's, as before.
  */
-export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: { id: string; seconds: number }) {
-  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}) });
+export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: { id: string; seconds: number }, hold?: Promise<unknown>) {
+  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}) });
 }
 
 const found0 = (taskId: string, askId: string) => getEvents(taskId).find((e): e is AskEv => e.id === askId && e.kind === 'ask');
@@ -603,7 +606,7 @@ export function register(router: Router) {
         }
         if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
         else addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this task runs…' });
-        void (async () => {
+        const chosen = (async () => {
           let dir = cwd;
           await told;
           if (autoFolder) {
@@ -620,8 +623,10 @@ export function register(router: Router) {
             updateTask(task.id, { place: c.place.id === 'mac' ? undefined : c.place.id });
             addEvent(task.id, { kind: 'status', text: `Taskdesk chose ${c.place.name}: ${c.reason}.` });
           }
-          void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
         })();
+        // The first message shows now and is the first thing the agent reads, after the choice: a message sent
+        // meanwhile (typed, a voice message, files) shows below it and waits for it (runner.ts send, `hold`).
+        void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined, chosen);
         void told.then(() => summarize(task.id));
         return json(res, 200, task);
       }
@@ -643,6 +648,8 @@ export function register(router: Router) {
       if (method === 'GET' && action === 'linear') return json(res, 200, await linearIssues(issueKeys(getEvents(task.id))));
       // A Bot's settings with its folder (`dir`), for its agent (`api` GET /api/tasks/self/bot); null when it is no Bot.
       if (method === 'GET' && action === 'bot') return json(res, 200, { bot: task.bot ?? null });
+      // A Bot's work list (worklist.ts): its one-off items in the order they show, and its routines.
+      if (method === 'GET' && action === 'work') return json(res, 200, { work: sortWork(task.work ?? []), routines: (task.workflow?.jobs ?? []).map((j) => ({ id: j.id, title: j.title ?? null, about: j.about ?? null, cron: j.cron, nextRunAt: j.paused ? null : j.nextRunAt, lastRunAt: j.lastRunAt ?? null, last: j.last ?? null, paused: !!j.paused })) });
       if (method === 'POST') {
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
@@ -901,10 +908,12 @@ export function register(router: Router) {
           if (!STATUSES.includes(String(body.status))) return json(res, 400, { error: 'Unknown status' });
           const pending = PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
+          // The state before the undo, read before updateTask changes the task.
+          const was = { status: task.status, remindAt: task.remindAt };
           updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
-          if (task.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
-          else if (body.status === 'archived' && task.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
-          else if (task.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
+          if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
+          else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
+          else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
           if (body.resume === true && !isRunning(task.id)) {
             void send(task.id, `${userName()} archived this task by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
           }
@@ -989,6 +998,15 @@ export function register(router: Router) {
           }
           return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
         }
+        if (action === 'work') {
+          // Add, change or remove one item of a Bot's work list (worklist.ts applyWork); the Bot keeps it through the
+          // api tool, its owner and team change it in the panel.
+          if (!task.bot) return json(res, 400, { error: 'Only a Bot has a work list.' });
+          const r = applyWork(task.work ?? [], body);
+          if ('error' in r) return json(res, 400, { error: r.error });
+          updateTask(task.id, { work: r.list });
+          return json(res, 200, { ok: true, item: r.item, ...(r.removed ? { removed: true } : {}) });
+        }
         if (action === 'pause-job') {
           // The person pauses one job by hand (a Bot's routine): it does not run until resumed (resume-job).
           const jobs = task.workflow?.jobs ?? [];
@@ -1040,6 +1058,8 @@ export function register(router: Router) {
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           const patch: Partial<typeof job> = {};
           if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 48) : undefined;
+          // One plain sentence on what the job checks or does (a Bot's work list shows it).
+          if (body.about !== undefined) patch.about = typeof body.about === 'string' && body.about.trim() ? body.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
           if (body.gate !== undefined) {
             const gate = typeof body.gate === 'string' ? body.gate.trim() : '';
             if (gate.length > 2000 || /[\0\n]/.test(gate)) return json(res, 400, { error: 'The gate is one shell command line.' });

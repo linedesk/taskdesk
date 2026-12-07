@@ -15,6 +15,7 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
+import { DROP_QUOTE, QUOTE_MSG } from "./quote.ts";
 import { OPEN_FIND } from "./find.ts";
 import {
   AccountSwitch,
@@ -73,6 +74,7 @@ import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
+import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, HireBot, TEMPLATES, type BotTemplate, type BuildExtra, type Hire } from "./Bots.tsx";
 import { builderPrompt, hirePrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -579,7 +581,13 @@ export function App() {
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, [connected]);
-  const [panel, setPanel] = useState(() => store.get("panel") === "1");
+  // The details panel: open by default on a wide screen (room for it next to the chat), else closed; the person's
+  // own toggle is kept per device (`panelPick`; the older `panel` key was written on every start, so it is not a pick).
+  const [panel, setPanel] = useState(() => {
+    const pick = store.get("panelPick");
+    return pick ? pick === "1" : window.matchMedia("(min-width: 1440px)").matches;
+  });
+  const panelFirst = useRef(true);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
@@ -1221,7 +1229,15 @@ export function App() {
   );
   const taskActions = useMemo(() => ({ stop: stopTask, rename: renameTask }), [stopTask, renameTask]);
 
-  useEffect(() => store.set("panel", panel ? "1" : "0"), [panel]);
+  useEffect(() => {
+    if (panelFirst.current) panelFirst.current = false;
+    else store.set("panelPick", panel ? "1" : "0");
+  }, [panel]);
+  // A Bot's work list (WorkList.tsx): open the panel, then its tab (after the panel has drawn).
+  const openWork = (tab: WorkTab, add = false) => {
+    setPanel(true);
+    setTimeout(() => window.dispatchEvent(new CustomEvent<WorkEvent>(WORK_EVENT, { detail: { tab, add } })), 30);
+  };
 
   const loadAccount = useCallback(() => {
     api
@@ -2247,6 +2263,15 @@ export function App() {
         run: () => window.dispatchEvent(new Event("taskdesk:ask")),
       },
       {
+        id: "quote",
+        label: "Reply to a message",
+        group: "This task",
+        keys: "A",
+        hint: "Quotes the agent's last message; ⌥↑ ⌥↓ pick another",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(QUOTE_MSG)),
+      },
+      {
         id: "voice",
         label: "Record a voice message",
         group: "This task",
@@ -2883,6 +2908,21 @@ export function App() {
         run: () => task && setBotEdit(task.id),
       },
       {
+        id: "work-add",
+        label: "Bot work: add work",
+        group: "This task",
+        keys: "⇧ E",
+        when: !!task?.bot && !task.channel,
+        run: () => openWork("backlog", true),
+      },
+      ...(["doing", "backlog", "jobs", "done"] as const).map((tab) => ({
+        id: `work-${tab}`,
+        label: `Bot work: ${{ doing: "Now", backlog: "Backlog", jobs: "Schedule", done: "Done" }[tab]}`,
+        group: "This task",
+        when: !!task?.bot && !task.channel,
+        run: () => openWork(tab),
+      })),
+      {
         id: "make-bot",
         label: "Make this task a Bot",
         group: "This task",
@@ -3114,6 +3154,8 @@ export function App() {
         else if (taskModel) setTaskModel(false);
         else if (document.activeElement === searchRef.current && query)
           setQuery("");
+        else if (composing && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
+          return; // the reply box's quote went; the box stays open (quote.ts)
         else if (composing && !document.activeElement?.closest(".term"))
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
@@ -3199,6 +3241,7 @@ export function App() {
       else if (e.key === "S") act(() => openSetupTask());
       else if (e.key === "N" && botsShown) act(() => setHire({}));
       else if (e.key === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
+      else if (e.key === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
       else if (e.key === "W" && !server) act(toggleAwake);
       else if (e.key === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
       else if (e.key === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
@@ -3221,6 +3264,7 @@ export function App() {
       else if ((k === "r" || e.key === "Enter") && task) act(openComposer);
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
+      else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
       else if (e.key === "ArrowRight" && toastRef.current?.next) act(toastNext);
       else if (k === "h" && task && task.status !== "archived")
@@ -4166,7 +4210,11 @@ export function App() {
             onSwitchAccount={() => setAccounts(true)}
             top={(() => {
               const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
-              return b ? <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings("whatsapp") : setBotEdit(task.id))} /> : undefined;
+              return b ? (
+                <>
+                  <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings("whatsapp") : setBotEdit(task.id))} />
+                </>
+              ) : undefined;
             })()}
             parent={(() => {
               const by = task.createdBy;
@@ -4194,6 +4242,16 @@ export function App() {
         ) : (
           <div className="center-empty">
             <div className="drag-strip" />
+            {/* Phone: the chat view can be left without a task (archived, deleted, or Back from New task); without this
+                bar the page has no way back to the list. */}
+            {phone && (
+              <header className="phone-new-head phone-empty-head">
+                <button type="button" className="phone-back" onClick={() => setPhoneChat(false)} aria-label="Back to the tasks">
+                  <I.back />
+                  <span>Tasks</span>
+                </button>
+              </header>
+            )}
             <h2>{EMPTY[tab][0]}</h2>
             <p className="muted">{EMPTY[tab][1]}</p>
             {(tab === "input" || tab === "working") && (
