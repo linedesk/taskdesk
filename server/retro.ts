@@ -49,7 +49,10 @@ export function ensureRetro(): string[] {
     if (entry?.taskId) {
       // The person ended its workflow: they turned it off. (Archive only puts the card away; the retro goes on.)
       if (!hasRetroJob(getTask(entry.taskId))) state[id] = { taskId: entry.taskId, off: true };
-      else homeFix(getTask(entry.taskId), person);
+      else {
+        homeFix(getTask(entry.taskId), person);
+        promptFix(getTask(entry.taskId), owner ?? null);
+      }
       continue;
     }
     // A retro the person scheduled by hand before this existed: take it over.
@@ -81,6 +84,21 @@ export function ensureRetro(): string[] {
 export function retroHome(task: Pick<Task, 'cwd'>, person: { linuxUser: string } | undefined): string | null {
   if (!person || insideHome(person, task.cwd)) return null;
   return personHome(person);
+}
+
+/** A retro job Taskdesk made keeps the current run prompt (a new step reaches existing retros); one a person wrote stays. */
+export function promptFix(task: Task | undefined, owner: string | null): boolean {
+  const jobs = task?.workflow?.jobs;
+  if (!task || !jobs) return false;
+  const want = retroRunPrompt(owner);
+  let changed = false;
+  const next = jobs.map((j) => {
+    if (!isRetroJob(j.prompt) || !j.prompt.startsWith('Nightly retro run.') || j.prompt === want) return j;
+    changed = true;
+    return { ...j, prompt: want };
+  });
+  if (changed) updateTask(task.id, { workflow: { ...task.workflow!, jobs: next } });
+  return changed;
 }
 
 function homeFix(task: Task | undefined, person: { linuxUser: string } | undefined) {
