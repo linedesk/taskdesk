@@ -78,14 +78,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.new.outputs.go == 'true'
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.new.outputs.go == 'true'
-        with:
-          go-version-file: mesh/go.mod
-          cache-dependency-path: mesh/go.sum
       - name: Taskdesk network (gomobile .aar)
         if: steps.new.outputs.go == 'true'
-        # mesh/mobile for the app (MeshNode.kt): gomobile pinned in mesh/go.mod, the NDK pinned in the script.
+        # mesh/mobile for the app (MeshNode.kt): the Go of mesh/go.mod (SHA-256 checked) and its gomobile, the NDK pinned in the script.
         run: ../scripts/mesh-android.sh
       - name: Upload key
         if: steps.new.outputs.go == 'true'

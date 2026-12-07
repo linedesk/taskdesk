@@ -9,6 +9,7 @@ on:
       - 'android/**'
       - 'mesh/**'
       - 'scripts/mesh-android.sh'
+      - 'scripts/mesh-go.sh'
       - 'server/push.ts'
       - 'server/fcm.ts'
       - 'server/mobile.ts'
@@ -24,6 +25,7 @@ on:
       - 'android/**'
       - 'mesh/**'
       - 'scripts/mesh-android.sh'
+      - 'scripts/mesh-go.sh'
       - 'web/view.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
@@ -55,12 +57,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: 1Password SDK (website logins)
         run: ../scripts/onepassword-sdk-android.sh
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: mesh/go.mod
-          cache-dependency-path: mesh/go.sum
       - name: Taskdesk network (gomobile .aar)
-        # mesh/mobile for the app (MeshNode.kt): gomobile pinned in mesh/go.mod, the NDK pinned in the script.
+        # mesh/mobile for the app (MeshNode.kt): the Go of mesh/go.mod (SHA-256 checked) and its gomobile, the NDK pinned in the script.
         run: ../scripts/mesh-android.sh
       - name: Build and unit tests
         # The runner image has the Android SDK (ANDROID_HOME); AGP fetches the platform it needs.
