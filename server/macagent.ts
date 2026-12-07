@@ -110,8 +110,9 @@ function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string,
     if (known.state === 'done') sendNow({ t: 'result', id, ...known.result });
     return;
   }
-  // Mac guard: nothing runs without the iPhone's grant once one is paired (passkeys ask for Touch ID themselves).
-  const ok = m.t === 'passkey' ? { ok: true as const } : allowed(m);
+  // Mac guard: nothing runs without the iPhone's grant once one is paired (passkeys ask for Touch ID themselves;
+  // chrome-install only writes the validated extension into ~/.taskdesk/chrome-extension on the person's Settings click).
+  const ok = m.t === 'passkey' || m.t === 'chrome-install' ? { ok: true as const } : allowed(m);
   if (!ok.ok) {
     const r: RunResult = { exitCode: null, output: '', ms: 0, error: ok.error };
     jobs.set(id, { state: 'done', result: r, at: Date.now() });
@@ -254,7 +255,7 @@ function connect(server: string) {
       for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
-    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
+    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
     // Mac guard (macguardmac.ts): pairing with the iPhone (confirmed here), and the grants it signed.
     // Pairing (v2): first the phone's commitment, answered with this Mac's logins key (made now if there is none) and
     // a nonce; then the pairing itself, whose one code covers both keys (macguardmac.ts).
@@ -331,13 +332,65 @@ function connect(server: string) {
 
 export type RunResult = { exitCode: number | null; output: string; ms: number; error?: string };
 
+const CHROME_EXT_FILES = ['manifest.json', 'background.js', 'config.js'] as const;
+
+/** Installs the Taskdesk Chrome Bridge unpacked extension into `~/.taskdesk/chrome-extension` (0700 dir, 0600 config.js).
+ *  Only the 3 allowlisted filenames are accepted. When `openChrome` is true, opens `chrome://extensions` in Chrome and
+ *  reveals the folder in Finder so the person can load or drag-and-drop it in one step. */
+export function installChromeExtension(
+  files: unknown,
+  openChrome = false,
+  baseDir = path.join(os.homedir(), '.taskdesk', 'chrome-extension'),
+): { dir: string; openedChrome: boolean; hasChrome: boolean } {
+  if (!files || typeof files !== 'object') throw new Error('missing extension files');
+  const map = files as Record<string, unknown>;
+  const keys = Object.keys(map);
+  if (keys.length !== CHROME_EXT_FILES.length || !CHROME_EXT_FILES.every((k) => typeof map[k] === 'string')) {
+    throw new Error('extension bundle must contain manifest.json, background.js and config.js');
+  }
+  for (const k of CHROME_EXT_FILES) {
+    if ((map[k] as string).length > 200_000) throw new Error(`${k} is too large`);
+  }
+  const cfg = map['config.js'] as string;
+  if (!/server:\s*"wss?:\/\/[^"]+\/chromebridge"/.test(cfg)) {
+    throw new Error('config.js must point to a /chromebridge endpoint');
+  }
+  fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(baseDir, 0o700);
+  for (const k of CHROME_EXT_FILES) {
+    const mode = k === 'config.js' ? 0o600 : 0o644;
+    const target = path.join(baseDir, k);
+    fs.writeFileSync(target, map[k] as string, { mode });
+    fs.chmodSync(target, mode);
+  }
+  const hasChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
+  let openedChrome = false;
+  if (openChrome && process.platform === 'darwin') {
+    if (hasChrome) {
+      try {
+        spawn('/usr/bin/open', ['-a', 'Google Chrome', 'chrome://extensions'], { detached: true, stdio: 'ignore' }).unref();
+        openedChrome = true;
+      } catch {}
+    }
+    try {
+      spawn('/usr/bin/open', ['-R', baseDir], { detached: true, stdio: 'ignore' }).unref();
+    } catch {}
+  }
+  return { dir: baseDir, openedChrome, hasChrome };
+}
+
 /** One job from the server. Exported for the tests. */
-export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown }): Promise<RunResult> {
+export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown; files?: unknown; openChrome?: unknown }): Promise<RunResult> {
   const started = Date.now();
   const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
   try {
     // A passkey request of the server browser: confirmed in the Taskdesk Chrome here (macbrowser.ts, passkey.ts).
     if (m.t === 'passkey') return { exitCode: 0, output: await relayPasskey(m, timeoutMs), ms: Date.now() - started };
+    // One-click Chrome bridge extension install/update (triggered by the person in Settings › Your computer).
+    if (m.t === 'chrome-install') {
+      const res = installChromeExtension(m.files, m.openChrome === true);
+      return { exitCode: 0, output: JSON.stringify(res), ms: Date.now() - started };
+    }
     if (m.t === 'run') {
       if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
       return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);

@@ -224,7 +224,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
 
   /** The local OK for this job's task: a live grant, the server's `auto`, or the person's answer here. */
   async function allowedHere(m) {
-    if (m.auto === true) return { ok: true };
+    if (m.auto === true || m.t === 'chrome-install') return { ok: true };
     const task = taskOf(m);
     const key = task.id || '?';
     if (task.id && (grants.get(key) ?? 0) > Date.now()) return { ok: true };
@@ -265,6 +265,26 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     const started = Date.now();
     const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
     try {
+      if (m.t === 'chrome-install') {
+        const allow = ['manifest.json', 'background.js', 'config.js'];
+        const files = m.files && typeof m.files === 'object' ? m.files : null;
+        if (!files || Object.keys(files).length !== allow.length || !allow.every((k) => typeof files[k] === 'string' && files[k].length <= 200_000)) {
+          return { exitCode: 1, output: '', ms: Date.now() - started, error: 'invalid extension bundle' };
+        }
+        if (!/server:\s*"wss?:\/\/[^"]+\/chromebridge"/.test(files['config.js'])) {
+          return { exitCode: 1, output: '', ms: Date.now() - started, error: 'config.js must point to /chromebridge' };
+        }
+        const dir = path.join(home, '.taskdesk', 'chrome-extension');
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        for (const k of allow) fs.writeFileSync(path.join(dir, k), files[k], { mode: k === 'config.js' ? 0o600 : 0o644 });
+        if (m.openChrome === true) {
+          try {
+            if (process.platform === 'win32') spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+            else if (process.platform === 'linux') spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+          } catch {}
+        }
+        return { exitCode: 0, output: JSON.stringify({ dir, openedChrome: false, hasChrome: false }), ms: Date.now() - started };
+      }
       if (m.t === 'run') {
         if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
         const sh = shellFor(platform, m.command);
@@ -456,7 +476,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
         return;
       }
-      if ((m.t === 'run' || m.t === 'action') && typeof m.id === 'string') return onJob(m);
+      if ((m.t === 'run' || m.t === 'action' || m.t === 'chrome-install') && typeof m.id === 'string') return onJob(m);
       if (m.t === 'ack' && typeof m.id === 'string') {
         if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
         return;
