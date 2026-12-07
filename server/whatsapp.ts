@@ -12,8 +12,8 @@
 // message reaches WhatsApp too).
 //
 // Data per person: <data>/whatsapp/<person>/config.json (allowlist, the chat task) and auth/ (the linked-device keys,
-// 0700). The person or their own agent changes the allowlist and invites (the allowlist is the door to everything
-// their agents can do). Routes: routes/whatsapp.ts.
+// 0700). Only the person changes the allowlist, never an agent (it is the door to everything their agents can do);
+// the person or their own agent makes invites. Routes: routes/whatsapp.ts.
 //
 // The chat itself (the chat task, cards as numbered choices, commands, the outgoing messages) is shared with the other
 // messengers: channels.ts. This file only links the number, receives and sends.
@@ -154,8 +154,9 @@ function writeConfig(person: string | null, patch: Partial<WaConfig>) {
   return next;
 }
 
-/** The person (or their agent) sets who may write to their agent. */
+/** The person sets who may write to their agent (the route refuses agents). */
 export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
+  if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person changes who may write to their agent.');
   const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
   if (list.some((x) => !x)) throw new Error('Write each number with its country code, e.g. +1 555 0100.');
   return writeConfig(ctx.person, { allow: [...new Set(list as string[])] });
