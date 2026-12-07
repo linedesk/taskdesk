@@ -3,7 +3,7 @@
 
 import type { ChatEvent, Command, RemindFrom, Task } from "./api.ts";
 import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { archiveLabel } from "./view.ts";
 import {
   ExplainBtn,
@@ -67,7 +67,8 @@ export function OpenCards(p: DockProps) {
       </section>
     );
   }
-  const body = dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
+  const split = dock.proposal?.proposal?.kind === "split" && dock.proposal.proposal.title ? dock.proposal : null;
+  const body = split ? <DockSplit key={split.id} p={p} ask={split} /> : dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
   if (!body) return null;
   return (
     <section className="dock" aria-label={dock.done ? "Done" : "Taskdesk suggests"}>
@@ -256,6 +257,56 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
             <kbd>↵</kbd> Write your answer
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** A suggested task (propose_split), like Claude's: "Suggested task", the title and the start of the brief; Start
+ *  task (1) splits it off, Do it here (2) keeps it in this task; Options shows the whole brief and why, or copies it. */
+function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const [menu, setMenu] = useState(false);
+  const [whole, setWhole] = useState(false);
+  const { title = "", brief = "" } = ask.proposal ?? {};
+  const why = (ask.context ?? "").split("\n\nThe new task's brief:")[0].trim();
+  const start = ask.options.find((o) => o.reply === "split") ?? ask.options[0];
+  const here = ask.options.find((o) => o.reply === "together") ?? ask.options[1];
+  const send = (o?: { label: string; reply?: string }) => o && p.onProposal(o.reply || o.label, ask.id);
+  useDockKey(true, (n) => (n === 1 ? send(start) : n === 2 ? send(here) : undefined));
+  return (
+    <div className="dock-card split-card">
+      <div className="split-head">Suggested task</div>
+      <div className="split-body">
+        <div className="split-title">{title}</div>
+        <div className={`split-brief${whole ? " whole" : ""}`}>
+          <Md text={brief} />
+        </div>
+        {whole && why && <div className="split-why">{why}</div>}
+      </div>
+      <div className="split-foot">
+        <span className="rowmenu">
+          <button type="button" className="btn ghost" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+            Options
+          </button>
+          {menu && (
+            <span className="rowmenu-list" role="menu">
+              <button type="button" role="menuitem" onClick={() => (setMenu(false), setWhole((w) => !w))}>
+                {whole ? "Show less" : "Show the whole brief and why"}
+              </button>
+              <button type="button" role="menuitem" onClick={() => (setMenu(false), void navigator.clipboard.writeText(`${title}\n\n${brief}`))}>
+                Copy the brief
+              </button>
+            </span>
+          )}
+        </span>
+        <span className="split-btns">
+          <button type="button" className="btn" onClick={() => send(here)} data-tip="Keep it in this task: the agent does it here · 2">
+            Do it here <kbd>2</kbd>
+          </button>
+          <button type="button" className="btn primary" onClick={() => send(start)} data-tip="Start it as a task of its own, in the same folder · 1">
+            Start task <kbd>1</kbd>
+          </button>
+        </span>
       </div>
     </div>
   );
