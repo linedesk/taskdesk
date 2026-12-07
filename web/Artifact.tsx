@@ -256,6 +256,8 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         const file = await shotOf(wv, got, ++picked.current);
         window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file } }));
         if (!got.more) break;
+        // The reply box opens for the first pick and takes the keys: give them back to the page (↑ ↓, Enter, Esc).
+        setTimeout(() => run.current === mine && wv.focus(), 120);
       }
     } catch {
       // The page went away (navigated, closed): nothing was picked.

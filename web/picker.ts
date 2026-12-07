@@ -47,6 +47,8 @@ export type Component = {
   file?: string;
   line?: number;
   column?: number;
+  /** The place is in the served, compiled module (this address) and no source map led back to the source. */
+  compiled?: string;
 };
 
 /** Options for the page script. `stop`: only end a running pick (the person pressed the button again). */
@@ -267,11 +269,13 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         const n = nameOf(f.type);
         if (n && /^[A-Z]/.test(n) && !chain.includes(n)) chain.push(n);
       }
-      let src = host._debugSource;
-      // React 19 has no _debugSource: the stack of where the element was made (its first frame outside React).
+      const src = host._debugSource;
+      // React 19 has no _debugSource: the stack of where the element was made (its first frame outside React). Its
+      // place is in the served (compiled) module; describe() maps it back through the module's source map.
       let file: string | undefined;
       let line: number | undefined;
       let column: number | undefined;
+      let at: string | undefined;
       if (src?.fileName) {
         file = src.fileName;
         line = src.lineNumber;
@@ -281,14 +285,14 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         for (const l of stack.split('\n').slice(1)) {
           const m = /\(?((?:https?|file|webpack[\w-]*):\/\/[^\s)]+?):(\d+):(\d+)\)?\s*$/.exec(l);
           if (!m || /node_modules|react-dom|react\.development|jsx-runtime|jsx-dev-runtime|\/\.vite\/deps\//.test(m[1])) continue;
+          at = m[1];
           file = m[1].replace(/^(https?:\/\/[^/]+|file:\/\/|webpack[\w-]*:\/\/\/?)/, '').replace(/\?[^/]*$/, '');
           line = Number(m[2]);
           column = Number(m[3]);
           break;
         }
-        src = undefined;
       }
-      if (chain.length || file) return { framework: 'react', chain: chain.length ? chain : ['?'], file, line, column };
+      if (chain.length || file) return { framework: 'react', chain: chain.length ? chain : ['?'], file, line, column, ...(at ? { compiled: at } : {}) };
     }
     // Vue 3, then Vue 2.
     type VueC = { type?: { __name?: string; name?: string; __file?: string }; parent?: VueC | null };
@@ -315,7 +319,85 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     return undefined;
   }
 
-  const describe = (el: Element, more: boolean): Picked => {
+  /** A place in a served module, back in its source: through the module's source map (inline, as Vite and most dev
+   *  servers serve it, or a .map next to it). Null when there is none or it does not say. */
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const original = async (url: string, line: number, column: number): Promise<{ file: string; line: number; column: number } | null> => {
+    try {
+      if (!/^https?:/.test(url)) return null;
+      const get = (u: string) => {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 2000);
+        return fetch(u, { signal: ctl.signal, credentials: 'same-origin' }).finally(() => clearTimeout(t));
+      };
+      const code = await (await get(url)).text();
+      if (code.length > 8_000_000) return null;
+      const ref = /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(code.slice(-2_000_000));
+      if (!ref) return null;
+      let map: { sources?: string[]; sourceRoot?: string; mappings?: string };
+      if (ref[1].startsWith('data:')) {
+        const b64 = ref[1].slice(ref[1].indexOf(',') + 1);
+        const raw = ref[1].includes(';base64,') ? atob(b64) : decodeURIComponent(b64);
+        map = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (ch) => ch.charCodeAt(0))));
+      } else map = await (await get(new URL(ref[1], url).href)).json();
+      const lines = (map.mappings ?? '').split(';');
+      if (line < 1 || line > lines.length) return null;
+      let src = 0;
+      let sLine = 0;
+      let sCol = 0;
+      let best: [number, number, number] | null = null;
+      for (let i = 0; i < line; i++) {
+        let gCol = 0;
+        for (const seg of lines[i].split(',')) {
+          if (!seg) continue;
+          const v: number[] = [];
+          let n = 0;
+          let shift = 0;
+          for (const ch of seg) {
+            const d = B64.indexOf(ch);
+            if (d < 0) return null;
+            n += (d & 31) << shift;
+            if (d & 32) shift += 5;
+            else {
+              v.push(n & 1 ? -(n >> 1) : n >> 1);
+              n = 0;
+              shift = 0;
+            }
+          }
+          gCol += v[0];
+          if (v.length >= 4) {
+            src += v[1];
+            sLine += v[2];
+            sCol += v[3];
+          }
+          // The last segment of the asked line that starts at or before the asked column.
+          if (i === line - 1 && v.length >= 4 && gCol <= column - 1) best = [src, sLine, sCol];
+        }
+      }
+      if (!best) return null;
+      const name = map.sources?.[best[0]];
+      if (!name) return null;
+      // Vite names the file by its path in the project (/src/x.tsx) or on disk; others relative to the map.
+      let file = (map.sourceRoot ? `${map.sourceRoot.replace(/\/$/, '')}/` : '') + name;
+      if (/^https?:/.test(file)) file = new URL(file).pathname;
+      else if (!file.startsWith('/') && !/^[a-z]+:/i.test(file)) file = new URL(file, url).pathname;
+      return { file: file.replace(/^\/@fs\//, '/').replace(/^webpack:\/\/[^/]*\//, ''), line: best[1] + 1, column: best[2] + 1 };
+    } catch {
+      return null;
+    }
+  };
+
+  const describe = async (el: Element, more: boolean): Promise<Picked> => {
+    const component = componentOf(el);
+    if (component?.compiled && component.line && component.column) {
+      const back = await original(component.compiled, component.line, component.column);
+      if (back) {
+        component.file = back.file;
+        component.line = back.line;
+        component.column = back.column;
+        delete component.compiled;
+      }
+    }
     const r = rectOf(el);
     const vx = Math.max(0, r.x);
     const vy = Math.max(0, r.y);
@@ -341,7 +423,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       viewport: { width: innerWidth, height: innerHeight },
       dpr: devicePixelRatio || 1,
       styles: stylesOf(el),
-      component: componentOf(el),
+      component,
       frame: o?.frame,
       more,
     };
@@ -352,6 +434,8 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
   return new Promise<Picked | null>((resolve) => {
     let lastX = -1;
     let lastY = -1;
+    // A click is being described (the source map may take a moment): later clicks and keys wait for it.
+    let closing = false;
     const at = (x: number, y: number) => {
       lastX = x;
       lastY = y;
@@ -368,7 +452,10 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       swallow(e);
       if (e.button !== 0) return;
       at(e.clientX, e.clientY);
-      if (current) finish(describe(current, e.shiftKey));
+      if (current && !closing) {
+        closing = true;
+        void describe(current, e.shiftKey).then(finish);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -376,7 +463,9 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         finish(null);
       } else if (e.key === 'Enter' && current) {
         swallow(e);
-        finish(describe(current, e.shiftKey));
+        if (closing) return;
+        closing = true;
+        void describe(current, e.shiftKey).then(finish);
       } else if (e.key === 'ArrowUp' && current?.parentElement && current.parentElement.tagName !== 'HTML') {
         swallow(e);
         down.push(current);
@@ -446,7 +535,8 @@ export function pickLines(p: Picked, n: number): string[] {
   if (c) {
     const names = c.chain.filter((x) => x !== '?');
     const src = sourceOf(c);
-    lines.push(`  ${c.framework}: ${names.length ? names.map((x) => `<${x}>`).join(' in ') : 'component'}${src ? ` · written at ${src}` : ''}`);
+    const where = src ? (c.compiled ? ` · at ${src} of the served, compiled module (its source map did not say; the source line differs)` : ` · written at ${src}`) : '';
+    lines.push(`  ${c.framework}: ${names.length ? names.map((x) => `<${x}>`).join(' in ') : 'component'}${where}`);
   }
   lines.push(`  path: ${p.path}`);
   lines.push(`  box: ${p.rect.width}×${p.rect.height} px at ${p.rect.x},${p.rect.y} in a ${p.viewport.width}×${p.viewport.height} viewport${p.dpr !== 1 ? ` @${p.dpr}x` : ''}${p.visible ? '' : ' (out of view)'}`);
@@ -491,8 +581,8 @@ export function splitPicks(text: string): { body: string; picks: PickedShown[] }
     if (kv[1] === 'selector') last.selector = kv[2];
     else if (kv[1] === 'page') last.url = kv[2].split(' · ').pop() ?? '';
     else if (/^(react|vue|svelte|angular)$/.test(kv[1])) {
-      const m = / · written at (.+)$/.exec(kv[2]);
-      last.source = m ? m[1] : kv[2];
+      const m = / · (?:written )?at (\S+)/.exec(kv[2]);
+      last.source = m ? m[1] : '';
     }
   }
   return { body: (text.slice(0, at).replace(/\n+$/, '') + after).trim(), picks };

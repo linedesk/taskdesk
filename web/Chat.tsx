@@ -1,7 +1,7 @@
 // The conversation of one task, laid out like Claude Code desktop.
 import { withFace } from "./botface.ts";
 import { deferSend, RefChips, useAttachments } from "./Attach.tsx";
-import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
+import { deleteRef, dropRef, insertRef, parseFileLine, refParts, withoutRefs } from "./imagerefs.ts";
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1435,7 +1435,8 @@ export function Chat(props: {
   const actions = useContext(TaskActions);
   const [draft, setDraft] = useState(() => {
     try {
-      return localStorage.getItem(`draft:${task.id}`) ?? "";
+      // Images do not outlive the reply box: their labels go with them (imagerefs.ts withoutRefs).
+      return withoutRefs(localStorage.getItem(`draft:${task.id}`) ?? "");
     } catch {
       return "";
     }
@@ -1703,6 +1704,8 @@ export function Chat(props: {
       if (d?.taskId !== task.id) return;
       if (d.file) addFiles([d.file], { pick: d.pick });
       else addPick(d.pick);
+      // The last pick (no ⇧): the keys come back to Taskdesk, into the reply box, to say what to change.
+      if (!d.pick.more) requestAnimationFrame(() => requestAnimationFrame(() => composerRef.current?.focus()));
     };
     window.addEventListener(PICKED_EVENT, on);
     return () => window.removeEventListener(PICKED_EVENT, on);

@@ -87,3 +87,10 @@ test('moveRef with several labels, line breaks and a label at the very end', () 
   // Moving keeps the numbers: the label of a moved image does not change.
   assert.match(moveRef(t, 0, t.length)!.text, /\[image #2\] \[image #1\]/);
 });
+
+test('a draft kept over a reload loses its image labels', async () => {
+  const { withoutRefs } = await import('./imagerefs.ts');
+  assert.equal(withoutRefs('[image #1] make it blue'), 'make it blue');
+  assert.equal(withoutRefs('like [image #2] and [image #1] '), 'like and');
+  assert.equal(withoutRefs('no images'), 'no images');
+});

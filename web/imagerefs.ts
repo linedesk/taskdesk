@@ -23,6 +23,10 @@ export function dropRef(text: string, n: number): string {
     .replace(REF, (all, k: string) => (Number(k) > n ? imageRef(Number(k) - 1) : all));
 }
 
+/** The text without any image label: a draft kept over a reload, whose images did not survive it (they live only in
+ *  the open reply box), must not name an image the next one added would take the number of. */
+export const withoutRefs = (text: string) => text.replace(/\[image #\d+\] ?/g, '').replace(/[ \t]+$/gm, '');
+
 /** One line of the file list: the path, and for an image its label. */
 export const fileLine = (path: string, n?: number) => `- ${path}${n ? ` (image #${n})` : ''}`;
 

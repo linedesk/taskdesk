@@ -785,6 +785,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .preview-note.pick-note { display: flex; align-items: center; gap: 10px; justify-content: space-between; color: var(--ink); background: rgb(47 111 235 / .09); }
 .pick-note kbd { font: 600 10px/1 var(--font-mono); padding: 2px 4px; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
 .attach-tile.picked { box-shadow: 0 0 0 2px rgb(47 111 235 / .55); }
+.attach-tile.picked .attach-tile-open img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
 .attach-tile-pick { position: absolute; z-index: 81; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
 .attach-tile-pick svg { width: 12px; height: 12px; }
 .attach.picked .attach-icon { color: #2f6feb; }
