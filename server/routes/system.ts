@@ -1,4 +1,5 @@
 // This machine: the setup check, folders, disk/memory/CPU and "Let an agent fix it", keep awake, the build, terminals, dictation.
+import { cleanEnv } from '../env.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -196,7 +197,8 @@ function walkthroughReady(): boolean {
 export function gitInfo(cwd: string): { branch: string | null; changed: number; ahead: number } {
   const git = (...args: string[]) => {
     try {
-      return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      // Without the service's keys in git's environment, and no fsmonitor hook of the repository's config.
+      return execFileSync('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], env: cleanEnv() }).trim();
     } catch {
       return null;
     }

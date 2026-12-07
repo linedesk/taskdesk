@@ -11,6 +11,7 @@ import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
+import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
@@ -124,6 +125,8 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 }
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
+  // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
+  if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
@@ -644,7 +647,9 @@ export function register(router: Router) {
       const task = getTask(parts[2]);
       if (!task) return json(res, 404, { error: 'No such task' });
       const action = parts[3];
-      const body = method === 'POST' ? await readBody(req) : {};
+      // A file save may be big: its larger body limit only after the owner check (others get the default limit and a 403).
+      const bigBody = action === 'file' && method === 'POST' && can(ctx, task, 'terminal');
+      const body = method === 'POST' ? await readBody(req, bigBody ? 3 * 1024 * 1024 : undefined) : {};
       const act = actionOf(method, action, body);
       // An admin has the owner's rights on every Bot's settings and routines (Bot settings, its jobs); docs/bots.md.
       const adminBot = act === 'schedule' && !!task.bot && !task.channel && isAdmin(ctx);
@@ -654,6 +659,23 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
       if (method === 'GET' && action === 'info') return json(res, 200, await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd));
+      // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
+      if (action === 'files' || action === 'changes' || action === 'file') {
+        if (task.incognito) return json(res, 400, { error: 'Not for an incognito task: it has no folder on this server.' });
+        if (task.place && task.place !== 'mac') return json(res, 409, { error: 'This task runs on another computer: its files are there.' });
+        const owner = task.owner && isMultiplayer() ? getPerson(task.owner) : undefined;
+        // Several people: always as the owner, never with the service's own rights (a task without an owner has none).
+        if (isMultiplayer() && !owner) return json(res, 403, { error: 'This task has no owner on this server.' });
+        try {
+          if (method === 'GET' && action === 'files') return json(res, 200, await readPath(owner, task.cwd, url.searchParams.get('path') ?? ''));
+          if (method === 'GET' && action === 'changes') return json(res, 200, await changesOf(owner, task.cwd));
+          if (method === 'POST' && action === 'file') return json(res, 200, await writePath(owner, task.cwd, body.path, body.text, body.since));
+        } catch (e) {
+          if (e instanceof FileError) return json(res, e.code, { error: e.message });
+          throw e;
+        }
+        return json(res, 405, { error: 'Not allowed.' });
+      }
       if (method === 'GET' && action === 'linear') return json(res, 200, await linearIssues(issueKeys(getEvents(task.id))));
       // A Bot's settings with its folder (`dir`), for its agent (`api` GET /api/tasks/self/bot); null when it is no Bot.
       if (method === 'GET' && action === 'bot') return json(res, 200, { bot: task.bot ?? null });
