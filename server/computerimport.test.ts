@@ -36,7 +36,8 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'ki
 const bin = path.join(home, '.local', 'bin');
 fs.mkdirSync(bin, { recursive: true });
 fs.symlinkSync(KIT, path.join(bin, 'taskdesk'));
-process.env.PATH = `${bin}:/usr/bin:/bin`;
+// node itself too: on CI it is not in /usr/bin, and the kit starts with `env node`.
+process.env.PATH = `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`;
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
