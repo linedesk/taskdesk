@@ -954,22 +954,35 @@ struct RunTime: View {
 /// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn like the desktop's Lucide icons with
 /// SF Symbols): a circle ? when it is the person's turn, a key for a passkey, a check when done, an alert
 /// circle for an error, a gauge for a limit, and three waving dots while it works. No filled disc.
+/// The working wave's shared clock: 0...1 for dot `dot` at time `t`, a smooth up and down every 1.6 s.
+enum RowWave {
+    static func level(at t: Double, dot: Int) -> Double {
+        let period = 1.6
+        var p = (t - Double(dot) * 0.2).truncatingRemainder(dividingBy: period) / period
+        if p < 0 { p += 1 }
+        let tri = p < 0.5 ? p * 2 : (1 - p) * 2
+        return tri * tri * (3 - 2 * tri)
+    }
+}
+
 struct RowMark: View {
     let mark: RowStatus.Mark
-    @State private var phase = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if mark == .working {
-                HStack(spacing: 3) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle().fill(Palette.live).frame(width: 5, height: 5)
-                            .offset(y: phase ? -3 : 0).opacity(phase ? 1 : 0.3)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true).delay(Double(i) * 0.2), value: phase)
+                // The wave runs on the wall clock, not on each row's own start, so every working row waves in step
+                // (web `RowMark`: 1.6 s, a dot every 0.2 s).
+                TimelineView(.animation(paused: reduceMotion)) { ctx in
+                    HStack(spacing: 3) {
+                        ForEach(0..<3, id: \.self) { i in
+                            let w = RowWave.level(at: ctx.date.timeIntervalSinceReferenceDate, dot: i)
+                            Circle().fill(Palette.live).frame(width: 5, height: 5)
+                                .offset(y: -3 * w).opacity(0.3 + 0.7 * w)
+                        }
                     }
                 }
-                .onAppear { if !reduceMotion { phase = true } }
             } else {
                 let (icon, color) = style
                 Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(color)
