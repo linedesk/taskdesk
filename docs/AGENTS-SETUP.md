@@ -92,7 +92,10 @@ Claude Code is recommended. Codex, Antigravity, OpenRouter and local models are 
 select **Next**, and then select its sign-in button.
 
 Taskdesk opens the provider’s sign-in page and checks the connection when sign-in finishes. Use **Copy link** if the
-tab does not open. For Claude Code, use the code field only if automatic sign-in does not complete. They can connect
+tab does not open. For Claude Code and Antigravity, use **Use a sign-in code instead** only if automatic sign-in does
+not complete: paste the code the provider’s page shows. OpenRouter and local models run through Claude Code, so the
+tour offers **Install Claude Code** for them too when it is missing. For a local model, start Ollama or LM Studio and
+load a model first. They can connect
 a model later, skip GitHub, and skip keyboard practice. If they choose GitHub, Taskdesk opens the device sign-in
 page and shows the one-time code to enter there.
 
