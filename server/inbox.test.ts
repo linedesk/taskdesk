@@ -237,3 +237,28 @@ test('sync in code: which channels a run reads, and how its results land (thread
   const m = inbox.readInbox(null).sources.find((s) => s.id === mail.id)!.sync!;
   assert.deepEqual([m.cursor, m.ok, m.error], ['901', false, 'signed out: sign in to the connector again']);
 });
+
+test('sync in code: a catch-up starts no sessions, a run starts at most MAX_SESSIONS, a failed write keeps the cursor', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'burst@example.com', connector: 'google-burst' })).body.source;
+  const mail = (ext: string) => ({ ext, people: ['Ann'], messages: [{ id: `${ext}a`, from: 'Ann', fromMe: false, at: 10, text: 'Hi' }] });
+  assert.deepEqual(sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', catchup: true, threads: [mail('c1'), mail('c2')] }]), [], 'first run: history');
+  assert.equal(inbox.readInbox(null).threads.find((t) => t.ext === 'c1')!.state, 'needs');
+  const many = Array.from({ length: sync.MAX_SESSIONS + 3 }, (_, i) => mail(`n${i}`));
+  assert.equal(sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: many }]).length, sync.MAX_SESSIONS);
+  // A thread that cannot be written (no messages, no ext) keeps the old cursor, so it is read again.
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '3', threads: [{ ext: '', messages: [] } as never] }]);
+  assert.equal(inbox.readInbox(null).sources.find((s) => s.id === src.id)!.sync!.cursor, '2');
+});
+
+test('a thread at its message cap still sees a new message (by id, not by count)', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Long DM', connector: 'slack-long' })).body.source;
+  const msgs = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}`, from: 'Ann', fromMe: false, at: i + 1, text: 'x' }));
+  inbox.upsertThread(null, { source: src.id, ext: 'D9', messages: msgs });
+  const up = inbox.upsertThread(null, { source: src.id, ext: 'D9', messages: [{ id: 'm300', from: 'Ann', fromMe: false, at: 1000, text: 'new' }] });
+  assert.equal(up.messages.length, 300);
+  assert.equal(up.incoming, true);
+});
+
+test('agents cannot start a sync', async () => {
+  assert.equal((await api('POST', '/api/inbox/sync', {}, agentCtx)).status, 403);
+});

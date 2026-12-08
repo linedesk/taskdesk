@@ -141,6 +141,7 @@ export function register(router: Router) {
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
+        if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
         await syncPerson(person, research);
         return json(res, 200, { sources: readInbox(person).sources.map((s) => ({ id: s.id, sync: s.sync })) });
       }
@@ -148,7 +149,8 @@ export function register(router: Router) {
         if (parts.length === 3 && method === 'POST') {
           const { source, created } = addSource(person, await readBody(req));
           const studying = created && (await study(person, source));
-          if (created) void syncPerson(person, research); // its first messages come in at once
+          // Its first messages come in at once when the person added it (an agent's channel waits for the next run).
+          if (created && by !== 'agent') void syncPerson(person, research);
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
         }
         const id = parts[3];

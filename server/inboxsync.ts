@@ -6,10 +6,15 @@
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
 import { readable, runSync, type Readable, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
-import { readInbox, setSourceSync, upsertThread } from './inbox.ts';
+import { readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
+import { getTask } from './store.ts';
+import { send } from './runner.ts';
 import { kitJson } from './kit.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { InboxSource } from '../web/inbox-rules.ts';
+
+/** New sessions one run starts at most; the rest wait in Needs you, where "Draft it for me" starts one. */
+export const MAX_SESSIONS = 5;
 
 export const syncOn = (env: NodeJS.ProcessEnv = process.env) => env.TASKDESK_INBOX_SYNC !== 'off';
 export const syncEvery = (env: NodeJS.ProcessEnv = process.env) => Math.max(30_000, Number(env.TASKDESK_INBOX_SYNC_MS) || 120_000);
@@ -46,6 +51,7 @@ export async function readableConnectors(person: string | null): Promise<Readabl
  */
 export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): string[] {
   const research: string[] = [];
+  let capped = 0;
   const sources = readInbox(person).sources;
   for (const r of results) {
     const src = sources.find((s) => s.id === r.id);
@@ -54,6 +60,7 @@ export function applyResults(person: string | null, results: SyncResult[], now =
       setSourceSync(person, r.id, { ...src.sync, at: now, ok: false, error: r.error ?? 'failed', unsupported: r.unsupported || undefined, connector: src.connector });
       continue;
     }
+    let failed = false;
     for (const t of r.threads ?? []) {
       const before = readInbox(person).threads.find((x) => x.source === src.id && x.ext === t.ext);
       try {
@@ -67,13 +74,20 @@ export function applyResults(person: string | null, results: SyncResult[], now =
           // Automatic mail: FYI when new, and it never opens a thread the person closed.
           ...(t.auto ? { state: before ? before.state : 'fyi' } : {}),
         });
-        if (up.incoming && !t.auto) research.push(up.id);
+        // A catch-up (first run, an outage) is history: it waits in Needs you without a session ("Draft it for me").
+        if (up.incoming && !t.auto && !r.catchup) {
+          if (research.length < MAX_SESSIONS) research.push(up.id);
+          else capped++;
+        }
       } catch (e) {
+        failed = true;
         console.error(`[inbox-sync] ${src.id} ${t.ext}: ${(e as Error).message}`);
       }
     }
-    setSourceSync(person, r.id, { cursor: r.cursor ?? src.sync?.cursor, at: now, ok: true, connector: src.connector });
+    // A thread that could not be written is read again next time: the cursor stays.
+    setSourceSync(person, r.id, { cursor: failed ? src.sync?.cursor : (r.cursor ?? src.sync?.cursor), at: now, ok: true, connector: src.connector });
   }
+  if (capped) console.log(`[inbox-sync] ${person ?? 'this computer'}: ${capped} more new conversations wait without a session (at most ${MAX_SESSIONS} per run)`);
   return research;
 }
 
@@ -99,9 +113,16 @@ export async function syncPerson(person: string | null, research: (person: strin
 /** Every person's channels, every 2 minutes (first run 20 s after the start). */
 export function startInboxSync(research: (person: string | null, threadId: string) => Promise<unknown>) {
   if (!syncOn()) return;
+  const people = () => (isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
+  // An Inbox agent of before would fill the Inbox a second time: tell it once to stop.
+  for (const p of people()) {
+    const old = retireAgent(p);
+    const t = old ? getTask(old) : undefined;
+    if (t && t.status !== 'archived')
+      void send(t.id, 'Taskdesk now reads Gmail and Slack into the Inbox itself (docs/inbox.md, "Sync"). Stop writing threads to /api/inbox/threads: end the schedule jobs that only did that (unschedule) and keep only other work. Reply in one line what you changed.', 'continue', 'system').catch(() => {});
+  }
   const all = () => {
-    const people = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
-    for (const p of people) void syncPerson(p, research);
+    for (const p of people()) void syncPerson(p, research);
   };
   setTimeout(all, 20_000).unref();
   setInterval(all, syncEvery()).unref();

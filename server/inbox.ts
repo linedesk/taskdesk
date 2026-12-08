@@ -68,6 +68,18 @@ const num = (v: unknown): number | undefined => {
   return undefined;
 };
 
+/** The Inbox agent of before (an agent that filled the Inbox, until Taskdesk read the channels itself): its task id,
+ *  cleared here, once. */
+export function retireAgent(person: string | null): string | null {
+  const data = readInbox(person);
+  const id = data.agent ?? null;
+  if (id) {
+    data.agent = undefined;
+    save(person, data);
+  }
+  return id;
+}
+
 // ---- Drafts ----
 
 /** Drafts on their own (on by default) and the model they run on. */
@@ -241,7 +253,7 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   if (body.url !== undefined) t.url = str(body.url, 1000);
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (Array.isArray(body.people)) t.people = body.people.filter((p): p is string => typeof p === 'string').map((p) => p.slice(0, 200)).slice(0, 30);
-  const before = t.messages.length;
+  const known = new Set(t.messages.map((m) => m.id));
   if (Array.isArray(body.messages)) {
     const byId = new Map(t.messages.map((m) => [m.id, m]));
     body.messages.forEach((raw, i) => {
@@ -250,7 +262,8 @@ export function upsertThread(person: string | null, body: Record<string, unknown
     });
     t.messages = [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_MESSAGES);
   }
-  const newOthers = t.messages.length > before && t.messages.slice(before).some((m) => !m.fromMe);
+  // New by id, not by count: a thread at MAX_MESSAGES keeps its length when a message comes in.
+  const newOthers = t.messages.some((m) => !known.has(m.id) && !m.fromMe);
   if (newOthers) t.unread = true;
   if (body.state !== undefined) t.state = cleanState(body.state);
   else if (newOthers && (t.state === 'done' || t.state === 'handled')) t.state = 'needs'; // a new message opens it again

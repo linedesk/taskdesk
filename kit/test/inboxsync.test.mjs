@@ -96,7 +96,12 @@ function fakeApis() {
     if (u.hostname === 'gmail.googleapis.com') {
       assert.equal(init.headers.Authorization, 'Bearer ya29.fresh')
       if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '500' })
-      if (u.pathname.endsWith('/history')) return u.searchParams.get('startHistoryId') === 'old' ? new Response('{}', { status: 404 }) : ok({ historyId: '510', history: [{ messagesAdded: [{ message: { id: 'm1', threadId: 't1' } }] }] })
+      if (u.pathname.endsWith('/history')) {
+        const from = u.searchParams.get('startHistoryId')
+        if (from === 'old') return new Response('{}', { status: 404 })
+        // 'burst': more history than one run reads (a page token every time).
+        return ok({ historyId: '510', history: [{ messagesAdded: [{ message: { id: 'm1', threadId: 't1' } }] }], ...(from === 'burst' ? { nextPageToken: 'p' } : {}) })
+      }
       if (u.pathname.endsWith('/threads')) return ok({ threads: [{ id: 't1' }] })
       if (u.pathname.endsWith('/threads/t1')) return ok(th1)
     }
@@ -131,22 +136,31 @@ test('runSync: Gmail and Slack end to end, cursors, an old cursor, an unsupporte
   const [g, sl, o] = results
   assert.equal(g.ok, true)
   assert.equal(g.cursor, '500', 'first run: the profile history id')
+  assert.equal(g.catchup, true, 'first run: history, no sessions')
   assert.deepEqual(g.threads.map(t => t.ext), ['t1'])
   assert.ok(asked.some(a => a.includes('/threads?') && decodeURIComponent(a).includes('newer_than:3d')))
   assert.equal(sl.ok, true)
   assert.equal(sl.cursor, '1796690000.1')
+  assert.equal(sl.catchup, true)
   assert.deepEqual(sl.threads.map(t => [t.ext, t.subject, t.people]), [['D1', 'Jane Weber (DM)', ['Jane Weber']]])
   assert.equal(sl.threads[0].messages[0].text, 'hey @Tim')
   assert.deepEqual([o.ok, o.unsupported], [false, true])
   // Next run: Gmail goes by history from its cursor; the access token comes from the cache (no second refresh).
   asked.length = 0
-  const r2 = (await s.runSync({ sources: [{ ...sources[0], cursor: '500' }] }, { fetcher, dir, now })).results[0]
-  assert.equal(r2.cursor, '510')
-  assert.ok(asked.some(a => a.startsWith('/gmail/v1/users/me/history?startHistoryId=500')))
+  const r2 = (await s.runSync({ sources: [{ ...sources[0], cursor: '490' }] }, { fetcher, dir, now })).results[0]
+  assert.deepEqual([r2.cursor, r2.catchup, r2.threads.length], ['500', undefined, 1], 'the history id from before the read')
+  assert.ok(asked.some(a => a.startsWith('/gmail/v1/users/me/history?startHistoryId=490')))
+  // More history than one run reads: a catch-up of the recent inbox, never a cursor past unread mail.
+  const rb = (await s.runSync({ sources: [{ ...sources[0], cursor: 'burst' }] }, { fetcher, dir, now })).results[0]
+  assert.deepEqual([rb.ok, rb.catchup, rb.cursor], [true, true, '500'])
+  // Slack's next run looks 5 minutes back (its search index lags) and is not a catch-up.
+  asked.length = 0
+  const s2 = (await s.runSync({ sources: [{ ...sources[1], cursor: '1796690100.0' }] }, { fetcher, dir, now })).results[0]
+  assert.deepEqual([s2.ok, s2.catchup, s2.cursor, s2.threads.length], [true, undefined, '1796690100.0', 1])
   assert.ok(!asked.some(a => a.startsWith('/token')), 'cached access token')
   // A cursor Gmail no longer knows: the recent inbox again, no error.
   const r3 = (await s.runSync({ sources: [{ ...sources[0], cursor: 'old' }] }, { fetcher, dir, now })).results[0]
-  assert.deepEqual([r3.ok, r3.threads.length], [true, 1])
+  assert.deepEqual([r3.ok, r3.threads.length, r3.catchup], [true, 1, true])
   // Signed out (no token file): a clear error for that source only.
   fs.rmSync(path.join(dir, 'google', 'me@example.com.json'))
   const r4 = (await s.runSync({ sources: [sources[0]] }, { fetcher, dir, now })).results[0]

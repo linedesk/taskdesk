@@ -18,6 +18,7 @@ const CACHE = path.join(CACHE_DIR, 'inbox-sync')
 const DAY = 86_400_000
 export const FIRST_DAYS = 3
 export const MAX_THREADS = 25
+const OVERLAP_S = 300
 const MAX_TEXT = 6000
 
 // ---- shared ----
@@ -174,23 +175,31 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   const profile = await get('/profile')
   const me = String(profile.emailAddress ?? src.account ?? '').toLowerCase()
   let ids = null
-  let cursor = String(profile.historyId ?? '')
+  // The mailbox's history id before reading: what is added while this run reads comes in the next run.
+  const cursor = String(profile.historyId ?? '')
   if (src.cursor) {
     try {
       ids = new Set()
       let page = ''
+      let done = false
       for (let i = 0; i < 5; i++) {
         const h = await get(`/history?startHistoryId=${encodeURIComponent(src.cursor)}&historyTypes=messageAdded&labelId=INBOX&maxResults=500${page ? `&pageToken=${page}` : ''}`)
         for (const e of h.history ?? []) for (const a of e.messagesAdded ?? []) if (a.message?.threadId) ids.add(a.message.threadId)
-        if (h.historyId) cursor = String(h.historyId)
-        if (!h.nextPageToken) break
+        if (!h.nextPageToken) {
+          done = true
+          break
+        }
         page = h.nextPageToken
       }
+      // More than one run can read (a long outage, a mail burst): a catch-up of the newest threads instead.
+      if (!done || ids.size > MAX_THREADS) ids = null
     } catch (e) {
       if (e.status !== 404) throw e
       ids = null // the cursor is too old: read the recent inbox again
     }
   }
+  // First run, an expired cursor or a catch-up: the recent inbox, as history (no sessions start for it).
+  const catchup = !ids
   if (!ids) {
     const days = Math.max(1, Math.ceil((now - (src.since ?? now - FIRST_DAYS * DAY)) / DAY))
     const q = `in:inbox newer_than:${days}d -category:promotions -category:social`
@@ -206,7 +215,7 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
       if (e.status !== 404) throw e
     }
   }
-  return { cursor, threads }
+  return { cursor, threads, ...(catchup ? { catchup: true } : {}) }
 }
 
 // ---- Slack ----
@@ -303,18 +312,29 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
   const auth = await slackCall(fetcher, token, 'auth.test')
   const me = auth.user_id
   const since = src.cursor ?? String((now - FIRST_DAYS * DAY) / 1000)
+  // Slack's search index lags a little: every run looks 5 minutes back too (messages merge by id, nothing doubles).
+  const from = String(Number(since) - (src.cursor ? OVERLAP_S : 0))
   // search's after: is by day and exclusive; a day earlier, then the exact cut by ts.
-  const day = new Date(Number(since) * 1000 - DAY).toISOString().slice(0, 10)
+  const day = new Date(Number(from) * 1000 - DAY).toISOString().slice(0, 10)
   const matches = []
+  let complete = false
   for (let page = 1; page <= 3; page++) {
     const r = await slackCall(fetcher, token, 'search.messages', { query: `after:${day}`, sort: 'timestamp', sort_dir: 'desc', count: 100, page })
-    matches.push(...(r.messages?.matches ?? []))
-    if (page >= (r.messages?.paging?.pages ?? 1)) break
+    const got = r.messages?.matches ?? []
+    matches.push(...got)
+    // Newest first: done once a page reaches back past the cut, or there is no next page.
+    if (page >= (r.messages?.paging?.pages ?? 1) || got.some(m => Number(m.ts) <= Number(from))) {
+      complete = true
+      break
+    }
   }
-  const hits = slackHits(matches, me, src.cursor ?? since)
+  const hits = slackHits(matches, me, from)
   let cursor = since
   for (const h of hits) if (Number(h.ts) > Number(cursor)) cursor = h.ts
-  const convs = slackConversations(hits).slice(0, MAX_THREADS)
+  const all = slackConversations(hits).sort((a, b) => Number(b.latest) - Number(a.latest))
+  // More than one run can read: the newest conversations as a catch-up (no sessions start for them).
+  const catchup = !src.cursor || !complete || all.length > MAX_THREADS
+  const convs = all.slice(0, MAX_THREADS)
   const raw = []
   for (const cv of convs) {
     const r = cv.thread
@@ -332,7 +352,7 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
   }
   const names = await slackNames(fetcher, token, auth.team_id ?? 'team', [...ids])
   const threads = raw.map(({ cv, msgs }) => slackThread(cv, msgs, me, names, auth.url))
-  return { cursor, threads }
+  return { cursor, threads, ...(catchup ? { catchup: true } : {}) }
 }
 
 /** One Slack conversation → the Inbox's thread. Thread replies carry `reply` = the thread's root ts. */
