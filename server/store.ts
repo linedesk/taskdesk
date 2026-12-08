@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,6 +54,10 @@ export type Task = {
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the
    *  default (COMPACT_WINDOW in env.ts, 400k). Set with the `context` action (⇧K); applies from the next turn. */
   contextWindow?: number;
+  /** A priority task (`priority` action, ⇧X): pinned at the top of its list, its cards drop in as a pop-up over other
+   *  tasks (web/Peek.tsx) and push as time-sensitive. `until` ends it by itself (null: until turned off); see
+   *  `isPriority` in web/priority.ts. */
+  priority?: { at: number; until: number | null } | null;
   /** What the session's last request sent to the model (tokens: system prompt, tools, memory and the messages), as
    *  the API reported it. The panel shows it next to the window; a compaction resets it to the summary's size. */
   contextUsed?: number;
@@ -66,6 +71,8 @@ export type Task = {
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
   ownerFrom?: { person: string; cwd: string } | null;
+  /** Claude Code could not resume the session: the next turn starts a new one with a handover (runner.ts). */
+  lostSession?: boolean | null;
   status: Status;
   busy: boolean;
   pending: Pending;
@@ -164,7 +171,7 @@ export type Task = {
 };
 
 /** What an activity row says happened (its icon). */
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'page' | 'widget';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget';
 
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 
@@ -387,11 +394,10 @@ type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 
 
 export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean } & TaskOrigin): Task {
   const now = Date.now();
-  const firstLine = input.prompt.trim().split('\n')[0] ?? '';
   const task: Task = {
     // The app may pick the id itself (it shows the task before the service has it); never one that is taken.
     id: input.id && isTaskId(input.id) && !getTask(input.id) ? input.id : randomUUID().slice(0, 8),
-    title: input.title?.trim() || (firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine) || 'New task',
+    title: input.title?.trim() || promptTitle(input.prompt),
     prompt: input.prompt,
     cwd: input.cwd,
     model: input.model,

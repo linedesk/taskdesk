@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
@@ -42,6 +43,7 @@ import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
+import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
@@ -147,12 +149,16 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return action;
     case 'start-now': // a task that waits for room starts on this server: like resume
       return 'resume';
+    case 'retitle': // a new name for the task: what Rename may do
+      return 'rename';
     case 'rename':
     case 'delete':
     case 'command':
     case 'terminal':
     case 'open-claude':
       return action;
+    case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
+      return 'remind';
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
@@ -264,8 +270,7 @@ async function voicePrompt(taskId: string, typed: string, voiceId: string): Prom
   if (!t) return;
   const prompt = joinVoice(typed, r.text);
   if (!prompt) return;
-  const first = prompt.split('\n')[0] ?? '';
-  updateTask(taskId, { prompt, ...(t.title === VOICE_TITLE ? { title: first.length > 80 ? `${first.slice(0, 77)}…` : first } : {}) });
+  updateTask(taskId, { prompt, ...(t.title === VOICE_TITLE ? { title: promptTitle(prompt) } : {}) });
 }
 
 /** Folder "auto": the folder this task is about, or a new project folder (made as the owner). Falls back to the projects root. */
@@ -864,6 +869,15 @@ export function register(router: Router) {
           }
           return json(res, 200, { ok: true });
         }
+        if (action === 'priority') {
+          // Priority on (optionally for `minutes`) or off: pinned at the top, a pop-up over other tasks, time-sensitive push.
+          const on = body.on !== false;
+          const value = on ? priorityFor(body.minutes) : null;
+          updateTask(task.id, { priority: value });
+          const left = value?.until ? ` for ${priorityLeft({ priority: value })}` : '';
+          activity(task.id, 'priority', on ? `Priority${left}: pinned at the top, its questions pop up` : 'Priority off', { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, priority: value });
+        }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
           const full = body.window === 'full' || body.window === FULL_WINDOW;
@@ -925,6 +939,12 @@ export function register(router: Router) {
         if (action === 'brief') {
           void summarize(task.id);
           return json(res, 200, { ok: true });
+        }
+        // Names the task again with the small model (and writes its summary again), over any title: a one-time rename.
+        if (action === 'retitle') {
+          await summarize(task.id, { force: true });
+          const t = getTask(task.id);
+          return json(res, 200, { ok: true, title: t?.title, brief: t?.brief });
         }
         if (action === 'archive') {
           stop(task.id);

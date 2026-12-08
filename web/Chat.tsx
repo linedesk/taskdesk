@@ -7,7 +7,7 @@ import type { Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
-import { TaskActions } from "./optimistic.ts";
+import { canResume, TaskActions } from "./optimistic.ts";
 import {
   api,
   nowLine,
@@ -1059,6 +1059,7 @@ const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   rename: I.pencil,
   access: I.lock,
   report: I.bug,
+  priority: () => <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>,
 };
 
 /** "14:05" today, else "21 Nov, 14:05". */
@@ -2074,6 +2075,14 @@ export function Chat(props: {
               onClick={() => actions.stop(task)}
             >
               Stop <kbd>X</kbd>
+            </button>
+          </div>
+        )}
+        {canResume(task) && task.status !== "archived" && (
+          <div className="working resume-line">
+            <span className="muted">{task.pending === "error" ? "The agent stopped after an error" : "The agent stopped"}</span>
+            <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip="Let the agent go on where it stopped · X">
+              Resume <kbd>X</kbd>
             </button>
           </div>
         )}
