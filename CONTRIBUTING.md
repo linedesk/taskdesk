@@ -23,7 +23,7 @@ Taskdesk can also send a report privately to the team (Send privately); use that
 
 ## First run (Linux or macOS, about 5 minutes)
 
-You need Node 22.18 or newer and pnpm. On Windows use WSL.
+You need Node 22.18 or newer and pnpm (`.nvmrc` pins 22, so `nvm use` works). On Windows use WSL.
 
 ```bash
 git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk
