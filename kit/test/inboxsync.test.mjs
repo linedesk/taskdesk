@@ -258,3 +258,10 @@ test('gmailReply never addresses the person: on their own newest message it goes
   const viaReplyTo = { messages: [hd({ From: 'jane@example.com', 'Reply-To': 'me@example.com', To: 'me@example.com, bob@example.com', Subject: 'x' })] }
   assert.deepEqual(s.gmailReply(viaReplyTo, 'me@example.com', 'y').to, ['bob@example.com'])
 })
+
+test('bodyOf: HTML mail as text without the hidden preheader, entities or layout filler', () => {
+  const enc = t => Buffer.from(t).toString('base64url')
+  const html = '<html><head><title>96</title></head><body><div style="display:none">pre &zwnj;&zwnj;</div><table><tr><td>  Hallo &#x1F44B;  Tim</td></tr></table>\n\n\n\n<p>Zweite&nbsp;Zeile &amp; mehr</p></body></html>'
+  assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } }), 'Hallo 👋 Tim\n\nZweite Zeile & mehr')
+  assert.equal(s.bodyOf({ mimeType: 'text/plain', body: { data: enc('Hallo \n  ‌ ‌\n\n\n\nEnde') } }), 'Hallo\n\nEnde')
+})

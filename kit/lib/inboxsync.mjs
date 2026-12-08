@@ -57,19 +57,43 @@ export function parseAddress(v) {
   return { name: s, email: s.toLowerCase() }
 }
 
-function htmlToText(h) {
-  return String(h)
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h\d)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', euro: '€', copy: '©', reg: '®', trade: '™', middot: '·', bull: '•', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', eacute: 'é', egrave: 'è', agrave: 'à' }
+/** Character references (named, decimal, hex) to their characters; an unknown name stays as it is. */
+export function decodeEntities(t) {
+  return String(t).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m
+    }
+    return NAMED[e] ?? NAMED[e.toLowerCase()] ?? m
+  })
+}
+
+/** Mail text as a person reads it: no invisible filler (preheader padding, zero-width joiners), no runs of blank lines,
+ * no indentation left from the HTML layout. */
+export function tidyText(t) {
+  return String(t)
+    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, '')
+    .replace(/[\u00a0\t ]+/g, ' ')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function htmlToText(h) {
+  return decodeEntities(
+    String(h)
+      .replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, '')
+      // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
+      .replace(/<(\w+)[^>]*display\s*:\s*none[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
+      .replace(/<\/td>/gi, ' ')
+      .replace(/<[^>]+>/g, ''),
+  )
 }
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */
@@ -84,9 +108,9 @@ export function bodyOf(payload) {
     return null
   }
   const plain = walk(payload, 'text/plain')
-  if (plain) return plain
+  if (plain && tidyText(plain)) return tidyText(plain)
   const html = walk(payload, 'text/html')
-  return html ? htmlToText(html) : ''
+  return html ? tidyText(htmlToText(html)) : ''
 }
 
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", "> " lines, Outlook's "From:" block). */
@@ -127,7 +151,7 @@ export function gmailThread(th, me) {
       from: f.name || f.email,
       fromMe: mine(m),
       at: Number(m.internalDate) || Date.now(),
-      text: clip(stripQuoted(bodyOf(m.payload)) || m.snippet || ''),
+      text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
       to: header(m.payload, 'To').slice(0, 400) || undefined,
     }
   })

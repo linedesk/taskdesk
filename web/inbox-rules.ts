@@ -267,3 +267,25 @@ export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "accoun
     `Every draft you write for this channel follows this profile. Say in one line what you found; no card.`,
   ].join("\n");
 }
+
+/** Text as a person reads it: character references decoded, invisible filler (mail preheaders, zero-width joiners) gone,
+ * no runs of blank lines or layout indentation. The sync stores mail this way (kit/lib/inboxsync.mjs `tidyText`); this
+ * also cleans what was stored before and what other sources post. */
+export function readable(t: string): string {
+  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", zwnj: "", zwj: "", shy: "" };
+  return t
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+      if (e[0] === "#") {
+        const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+        return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+      }
+      return named[e] ?? m;
+    })
+    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, "")
+    .replace(/[\u00a0\t ]+/g, " ")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
