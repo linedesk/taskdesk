@@ -78,7 +78,7 @@ const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.
 // while the app shows a server: it is the private side and the server's link to this Mac (server/macagent.ts).
 // A port below 1024 is no service of ours (a person cannot bind it; the checks use 127.0.0.1:9 for "no server").
 const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
-const RUN_SERVICE = !!BUNDLE && (SELF_SERVICE || MAC);
+const verifyLocalOwner = () => !LINUX || !SELF_SERVICE || localService.ownsListener(localService.portOf(URL), process.getuid());
 let local = null;
 // The live proxy for the Mac's own service (its computer channel goes through it, server/macagent.ts).
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
@@ -605,12 +605,14 @@ async function load() {
   let status = null;
   try {
     await ensureMesh();
+    if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     const res = await fetch(`${URL}/`, { method: 'GET', headers: meshHeaders(), cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
     if (!res.ok) {
       status = res.status;
       throw new Error(String(res.status));
     }
     if (!win) return;
+    if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     await withTimeout(win.loadURL(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL), LOAD_MS, () => win?.webContents.stop());
     attempt = 0;
     showingOffline = false;
@@ -794,6 +796,15 @@ async function startPrivateTask(url) {
   const prompt = String(d.prompt || '').trim();
   if (!prompt) return;
   const cwd = server.privateCwd(String(d.cwd || 'auto'), os.homedir(), fs.existsSync);
+  const starting = BUNDLE && !local;
+  if (starting) {
+    openPrivate();
+    const until = Date.now() + 15_000;
+    while ((!privateWin || privateWin.webContents.getURL().startsWith('data:') || !privateWin.webContents.getURL()) && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (!privateWin) return;
+    }
+  }
   try {
     const res = await fetch(`${PRIVATE_URL}/api/tasks`, {
       method: 'POST',
@@ -833,12 +844,14 @@ async function loadPrivate(attempt = 0) {
     else privateWin.loadURL(connect.offlinePage(state)).catch(() => {});
     // The local service is not up: start it (kickstart without -k only starts it when it is not running).
     if (attempt === 2 && process.platform === 'darwin') execFile('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`], () => {});
+    local?.retry();
     privateTimer = setTimeout(() => loadPrivate(attempt + 1), wait);
   }
 }
 
 function openPrivate() {
   if (!PRIVATE_URL) return;
+  startLocalService(true);
   if (privateWin) {
     if (privateWin.isMinimized()) privateWin.restore();
     privateWin.show();
@@ -1270,7 +1283,13 @@ const UPDATE_LABEL = 'dev.taskdesk.update';
 const UPDATE_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${UPDATE_LABEL}.plist`);
 let updateSeen = null;
 function keepServiceLoaded() {
+  local?.retry();
   if (process.platform !== 'darwin' || !fs.existsSync(SERVICE_PLIST)) return;
+  if (BUNDLE && !local) {
+    try {
+      if (fs.readFileSync(SERVICE_PLIST, 'utf8').includes('<key>TASKDESK_DESKTOP</key>')) return;
+    } catch { return; }
+  }
   const domain = `gui/${process.getuid()}`;
   execFile('launchctl', ['print', `${domain}/${SERVICE_LABEL}`], (missing, out) => {
     if (missing) {
@@ -1515,8 +1534,8 @@ function offerMoveToApplications() {
 }
 
 /** The app's own service (localservice.cjs): launchd on the Mac, a child of the app on Linux (and from a disk image). */
-function startLocalService() {
-  if (!RUN_SERVICE || local) return;
+function startLocalService(privateSide = false) {
+  if (!BUNDLE || local || (!SELF_SERVICE && !(MAC && privateSide))) return;
   // The smoke test with a server (or none): no launchd job for the Mac's private side.
   if (!SELF_SERVICE && process.env.TASKDESK_SMOKE === '1') return;
   const serviceUrl = SELF_SERVICE ? URL : server.DEFAULT_URL;
@@ -1534,8 +1553,19 @@ function startLocalService() {
       // Something already answers on that port (a Taskdesk of install.sh, a test instance): use it, start none (a
       // second one could not bind the port anyway).
       fetchOk: async (u) => {
-        await fetch(`${u}/api/version`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(1500) });
-        return true;
+        if (!verifyLocalOwner()) return false;
+        const res = await fetch(`${u}/api/version`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(1500), redirect: 'error' });
+        const version = res.ok ? await res.json() : null;
+        return version?.mode === 'mac' || version?.mode === 'server';
+      },
+      canReplace: async (u) => {
+        try {
+          const res = await fetch(`${u}/api/tasks?archived=none`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(1500), redirect: 'error' });
+          const tasks = res.ok ? await res.json() : null;
+          return Array.isArray(tasks) && !tasks.some((t) => t.busy || t.status === 'working');
+        } catch (err) {
+          return err.cause?.code === 'ECONNREFUSED';
+        }
       },
     },
   });
@@ -1550,6 +1580,7 @@ app.whenReady().then(() => {
   keepServiceLoaded();
   setInterval(keepServiceLoaded, 60_000);
   setupArtifactSession();
+  if (LINUX && SELF_SERVICE) session.defaultSession.webRequest.onBeforeRequest({ urls: [`${URL}/*`] }, (details, done) => done({ cancel: details.resourceType === 'mainFrame' && !verifyLocalOwner() }));
   menu();
   createWindow();
   // taskdesk:// links (join codes) open with this app on every platform (the Mac also needs its Info.plist entry,

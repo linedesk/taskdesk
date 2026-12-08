@@ -17,6 +17,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { newer } = require('./updater.cjs');
 
 const LABEL = 'dev.taskdesk.service';
 const DEFAULT_PORT = 5270;
@@ -38,6 +39,34 @@ function portOf(url) {
   } catch {
     return DEFAULT_PORT;
   }
+}
+
+/** Whether the Linux loopback listener belongs to this user. A wildcard listener may also accept loopback. */
+function ownsListener(port, uid, read = fs.readFileSync) {
+  const local = new Set([
+    '00000000', '0100007F',
+    '00000000000000000000000000000000', '00000000000000000000000001000000',
+    '0000000000000000FFFF00000100007F',
+  ]);
+  let found = false;
+  for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    let rows;
+    try {
+      rows = read(table, 'utf8').trim().split('\n').slice(1);
+    } catch (err) {
+      // The kernel omits tcp6 when IPv6 is disabled. Other failures cannot establish ownership.
+      if (table.endsWith('tcp6') && err.code === 'ENOENT') continue;
+      return false;
+    }
+    for (const row of rows) {
+      const fields = row.trim().split(/\s+/);
+      const [address, hexPort] = fields[1]?.split(':') ?? [];
+      if (fields[3] !== '0A' || !local.has(address) || Number.parseInt(hexPort, 16) !== port) continue;
+      if (Number(fields[7]) !== uid) return false;
+      found = true;
+    }
+  }
+  return found;
 }
 
 // What the service takes over from the app's environment: the person's session (display, D-Bus, language), nothing of
@@ -102,7 +131,10 @@ ${vars}
  */
 function plistAction(existing, wanted) {
   if (existing == null || existing === '') return 'write';
-  if (!/<key>TASKDESK_DESKTOP<\/key>/.test(existing)) return 'foreign';
+  const desktop = (xml) => /<key>TASKDESK_DESKTOP<\/key>\s*<string>([^<]*)<\/string>/.exec(xml)?.[1];
+  const current = desktop(existing);
+  if (!current) return 'foreign';
+  if (newer(current, desktop(wanted))) return 'newer';
   return existing === wanted ? 'same' : 'write';
 }
 
@@ -122,7 +154,7 @@ function mayRestart({ quitting, lastStart, now, gapMs = 10_000 }) {
 }
 
 /**
- * Starts and keeps the app's service. `deps`: { spawn, execFile, fs, log, fetchOk(url) → Promise<boolean> }.
+ * Starts and keeps the app's service. `canReplace(url)` checks that the current launchd service can be restarted.
  * Returns { mode, retry(), stop() }: retry() (the start page's retry loop) starts a child again that ended; stop()
  * ends a child (launchd's job keeps running, like install.sh's).
  */
@@ -137,7 +169,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   }
   const env = serviceEnv({ bundle, home, port, version, base, platform, helpers });
   const logFile = path.join(home, '.taskdesk', 'service.log');
-  fsx.mkdirSync(path.dirname(logFile), { recursive: true });
+  fsx.mkdirSync(path.dirname(logFile), { recursive: true, mode: 0o700 });
 
   if (platform === 'darwin' && port === DEFAULT_PORT && macWhere(appPath) === 'launchd') {
     const plist = path.join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`);
@@ -148,20 +180,41 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
     const wanted = launchdPlist({ bundle, env, home });
     const action = plistAction(existing, wanted);
     log(`launchd: ${action}`);
-    if (action === 'write') {
+    let stopped = false;
+    let checking = false;
+    let installed = action !== 'write';
+    const install = () => {
       fsx.mkdirSync(path.dirname(plist), { recursive: true });
-      fsx.writeFileSync(`${plist}.tmp`, wanted);
+      fsx.writeFileSync(`${plist}.tmp`, wanted, { mode: 0o600 });
       fsx.renameSync(`${plist}.tmp`, plist);
+      installed = true;
       const domain = `gui/${uid}`;
-      // A loaded job keeps its old plist until it is loaded again: out with the old one, in with the new one.
       execFile('launchctl', ['bootout', `${domain}/${LABEL}`], () =>
         execFile('launchctl', ['bootstrap', domain, plist], (err) => {
           log(err ? `launchd: could not load: ${err.message}` : 'launchd: loaded');
-          execFile('launchctl', ['kickstart', `${domain}/${LABEL}`], () => {});
+          if (!err) execFile('launchctl', ['kickstart', `${domain}/${LABEL}`], () => {});
         }),
       );
-    }
-    return { mode: action === 'foreign' ? 'install.sh' : 'launchd', retry: () => {}, stop: () => {} };
+    };
+    const retry = async () => {
+      if (installed || stopped || checking) return;
+      checking = true;
+      try {
+        if (await deps.canReplace?.(url) && !stopped) {
+          // A second Taskdesk app may have replaced the plist while this app was waiting.
+          const now = fsx.readFileSync(plist, 'utf8');
+          if (plistAction(now, wanted) === 'write') install();
+          else installed = true;
+        }
+      } catch (err) {
+        log(`launchd: waiting to replace the service: ${err.message}`);
+      } finally {
+        checking = false;
+      }
+    };
+    if (action === 'write' && !existing) install();
+    else if (action === 'write') void retry();
+    return { mode: action === 'foreign' ? 'install.sh' : 'launchd', retry, stop: () => { stopped = true; } };
   }
 
   // A child of the app.
@@ -176,24 +229,30 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
     }
     if (child || quitting) return;
     lastStart = Date.now();
-    const out = fsx.openSync(logFile, 'a');
-    child = spawn(bundle.node, [bundle.index], { cwd: bundle.root, env, stdio: ['ignore', out, out] });
+    const out = fsx.openSync(logFile, 'a', 0o600);
     try {
+      if (platform === 'linux') fsx.fchmodSync(out, 0o600);
+      child = spawn(bundle.node, [bundle.index], { cwd: bundle.root, env, stdio: ['ignore', out, out] });
+    } finally {
       fsx.closeSync(out);
-    } catch {}
+    }
     log(`started (pid ${child.pid}, port ${port}, log ${logFile})`);
     const mine = child;
-    mine.on('error', (err) => log(`could not start: ${err.message}`));
+    mine.on('error', (err) => {
+      if (child === mine) child = null;
+      log(`could not start: ${err.message}`);
+    });
     mine.on('exit', (code, sig) => {
       log(`ended (${code ?? sig})`);
       if (child === mine) child = null;
     });
   };
-  void launch();
+  const tryLaunch = () => void launch().catch((err) => log(`could not start: ${err.message}`));
+  tryLaunch();
   return {
     mode: 'child',
     retry: () => {
-      if (!child && mayRestart({ quitting, lastStart, now: Date.now() })) void launch();
+      if (!child && mayRestart({ quitting, lastStart, now: Date.now() })) tryLaunch();
     },
     stop: () => {
       quitting = true;
@@ -204,4 +263,4 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   };
 }
 
-module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, start };
+module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, start };

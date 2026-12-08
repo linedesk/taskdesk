@@ -75,6 +75,7 @@ test('plistAction never touches install.sh’s plist, rewrites the app’s own w
   assert.equal(L.plistAction('', want), 'write');
   assert.equal(L.plistAction(want, want), 'same');
   assert.equal(L.plistAction(older, want), 'write');
+  assert.equal(L.plistAction(want, older), 'newer');
   const installSh = '<plist><dict><key>Label</key><string>dev.taskdesk.service</string><key>ProgramArguments</key><array><string>/opt/homebrew/bin/node</string><string>/Users/alice/.taskdesk/app/server/index.ts</string></array></dict></plist>';
   assert.equal(L.plistAction(installSh, want), 'foreign');
 });
@@ -104,6 +105,7 @@ function fakeFs(files = {}) {
     renameSync: (a, b) => ((files[b] = files[a]), delete files[a]),
     mkdirSync: () => {},
     openSync: () => 9,
+    fchmodSync: () => {},
     closeSync: () => {},
   };
 }
@@ -150,4 +152,38 @@ test('start on Linux runs a child, unless a service already answers; stop ends i
   L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/home/alice', platform: 'linux', env: {}, deps: { spawn: (...a) => none.push(a), execFile: () => {}, log: () => {}, fs: fakeFs(), fetchOk: async () => true } });
   await new Promise((res) => setImmediate(res));
   assert.equal(none.length, 0);
+});
+
+test('Linux opens a loopback listener only when it belongs to its own user', () => {
+  const row = (address, uid, state = '0A') => `0: ${address}:1496 00000000:0000 ${state} 0:0 00:0 0 ${uid} 0 1245`;
+  const tables = (rows, ipv6 = []) => (file) => ['sl local_address rem_address st', ...(file.endsWith('tcp6') ? ipv6 : rows)].join('\n');
+  assert.equal(L.ownsListener(5270, 1000, tables([row('0100007F', 1000)])), true);
+  assert.equal(L.ownsListener(5270, 1000, tables([row('0100007F', 1001)])), false);
+  assert.equal(L.ownsListener(5270, 1000, tables([row('0100007F', 1000, '01')])), false);
+  assert.equal(L.ownsListener(5270, 1000, tables([row('0100007F', 1000)], [row('00000000000000000000000000000000', 1001)])), false);
+  assert.equal(L.ownsListener(5270, 1000, tables([], [row('00000000000000000000000001000000', 1000)])), true);
+});
+
+test('a bundled Mac service is replaced only once its tasks are idle', async () => {
+  const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
+  const env = L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.2', platform: 'darwin' });
+  const old = L.launchdPlist({ bundle, env, home: '/Users/alice' });
+  const fs = fakeFs({ [plist]: old });
+  const calls = [];
+  let idle = false;
+  const r = L.start({
+    bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin',
+    appPath: '/Applications/Taskdesk.app', env: {}, uid: 501,
+    deps: { execFile: (cmd, args, cb) => { calls.push([cmd, ...args]); cb(null); }, spawn: () => assert.fail('no child'),
+      log: () => {}, fs, fetchOk: async () => true, canReplace: async () => idle },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fs.files[plist], old);
+  assert.equal(calls.length, 0);
+  idle = true;
+  await r.retry();
+  assert.match(fs.files[plist], /<string>1\.2\.3<\/string>/);
+  assert.equal(calls.length, 3);
+  await r.retry();
+  assert.equal(calls.length, 3);
 });
