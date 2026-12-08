@@ -17,6 +17,8 @@ CASES="${DUO_CASES:-1 2 3 4 5 6}"
 DEV="${DUO_DEVICE:-$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() for x in v if x["name"] in ("Duo", "iPhone Duo")))')}"
 xcrun simctl boot "$DEV" 2>/dev/null || true
 xcrun simctl bootstatus "$DEV" -b >/dev/null 2>&1 || true
+# DUO_APPEARANCE=dark runs the cases in dark mode (empty glass shows far more there than on white).
+xcrun simctl ui "$DEV" appearance "${DUO_APPEARANCE:-light}"
 open -g -a /Applications/Xcode.app/Contents/Applications/DeviceHub.app; sleep 6
 
 # The demo server and the app (ios-shots.sh in serve mode), until this script ends.
