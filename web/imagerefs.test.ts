@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
-import { dropSpot, fileLine, parseFileLine, plainRefs, snapSelection } from './imagerefs.ts';
+import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, snapSelection } from './imagerefs.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
@@ -96,6 +96,13 @@ test('moveRef with several labels, line breaks and a label at the very end', () 
   assert.equal(moveRef(t, 0, 16)?.text, 'first [image #1] \nsecond [image #2]');
   // Moving keeps the numbers: the label of a moved image does not change.
   assert.match(moveRef(t, 0, t.length)!.text, /\[image #2\] \[image #1\]/);
+});
+
+test('goneRefs: the labels deleted from the text, highest first', () => {
+  assert.deepEqual(goneRefs('a [image #1] b [image #2] c', 'a  b  c'), [2, 1]);
+  assert.deepEqual(goneRefs('[image #1] [image #2]', '[image #2]'), [1]);
+  assert.deepEqual(goneRefs('[image #1] [image #2]', 'x [image #2] [image #1]'), []);
+  assert.deepEqual(goneRefs('', '[image #1]'), []);
 });
 
 test('snapSelection: the cursor jumps over a label as one unit', () => {

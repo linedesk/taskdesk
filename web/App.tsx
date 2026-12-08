@@ -343,6 +343,8 @@ export function App() {
   }, []);
   const [bugOffers, setBugOffers] = useState<boolean | null>(null);
   const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
+  // Settings › Bug reports: the sent reports sit on their own view behind "Show all reported bugs".
+  const [allBugs, setAllBugs] = useState(false);
   const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [starOnSignIn, setStarOnSignIn] = useState(true);
   const [linkPicker, setLinkPicker] = useState(false);
@@ -518,6 +520,8 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
+  // Task names in the app's language (the person's own; off: the language the task is written in).
+  const [namesInAppLang, setNamesInAppLang] = useState(false);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -593,6 +597,7 @@ export function App() {
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
+        setNamesInAppLang(!!s.namesInAppLanguage);
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
@@ -1272,6 +1277,7 @@ export function App() {
   }, [bugOffers, flash]);
   useEffect(() => {
     if (settings === "reports" || bugOffers === null) loadBugReports();
+    setAllBugs(false);
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
   // Settings › Care (docs/care.md): one status call, loaded while the section is open (every 30 s).
   const [care, setCare] = useState<CareStatus | null>(null);
@@ -1306,6 +1312,17 @@ export function App() {
     setSettings(null);
     setSelected(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleNamesInAppLang = useCallback(() => {
+    const on = !namesInAppLang;
+    setNamesInAppLang(on);
+    api
+      .saveSettings({ namesInAppLanguage: on })
+      .then(() => flash(on ? "New tasks are named in the app's language." : "New tasks are named in the language they are written in."))
+      .catch((e) => {
+        setNamesInAppLang(!on);
+        flash((e as Error).message);
+      });
+  }, [namesInAppLang, flash]);
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
     record(`Follow-ups in the same task ${on ? "on" : "off"}`, () => togglesRef.current.toggleSameTask());
@@ -3126,6 +3143,13 @@ export function App() {
           }))
         : []),
       {
+        id: "names-app-language",
+        label: namesInAppLang ? "Task names in the app's language: off" : "Task names in the app's language: on",
+        group: "Taskdesk",
+        hint: "Off: the language the task is written in",
+        run: toggleNamesInAppLang,
+      },
+      {
         id: "same-task",
         label: sameTask ? "Follow-ups in the same task: off" : "Follow-ups in the same task: on",
         group: "Taskdesk",
@@ -3437,6 +3461,8 @@ export function App() {
     onlyMine,
     toggleSameTask,
     sameTask,
+    namesInAppLang,
+    toggleNamesInAppLang,
     toggleAutoNext,
     autoNext,
     toggleBringToFront,
@@ -3935,12 +3961,12 @@ export function App() {
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
     ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
-    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Devices", state: tg.linked ? "Linked" : undefined }] : []),
-    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Devices", state: sl.linked ? "Linked" : undefined }] : []),
-    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Devices", state: dc.linked ? "Linked" : undefined }] : []),
-    ...(em ? [{ id: "email" as const, label: "Email", group: "Devices", state: em.linked ? "Linked" : undefined }] : []),
-    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
+    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Personal assistant", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
+    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Personal assistant", state: tg.linked ? "Linked" : undefined }] : []),
+    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Personal assistant", state: sl.linked ? "Linked" : undefined }] : []),
+    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Personal assistant", state: dc.linked ? "Linked" : undefined }] : []),
+    ...(em ? [{ id: "email" as const, label: "Email", group: "Personal assistant", state: em.linked ? "Linked" : undefined }] : []),
   ];
   // Multiplayer has one connector page (as on the iPhone): ⇧M and ⇧L both open it.
   const settingsWant = mp && settings === "connectors" ? "logins" : settings;
@@ -4038,6 +4064,7 @@ export function App() {
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
+              <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
@@ -4117,6 +4144,31 @@ export function App() {
         );
       }
       case "reports":
+        if (allBugs)
+          return (
+            <>
+              <SetTitle title="Reported bugs">
+                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Bug reports">
+                  Back
+                </button>
+              </SetTitle>
+              <SetGroup>
+                {bugRows === null && <SetRow label="Loading…" />}
+                {bugRows?.length === 0 && <SetRow label="None yet" />}
+                {bugRows?.map((r) => (
+                  <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
+                    {r.status === "github" && r.githubTask ? (
+                      <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
+                        {statusText(r.status)}
+                      </button>
+                    ) : (
+                      <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
+                    )}
+                  </SetRow>
+                ))}
+              </SetGroup>
+            </>
+          );
         return (
           <>
             <SetTitle title="Bug reports" />
@@ -4140,21 +4192,15 @@ export function App() {
               </SetRow>
               <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
             </SetGroup>
-            <SetGroup title="Your reports">
-              {bugRows === null && <SetRow label="Loading…" />}
-              {bugRows?.length === 0 && <SetRow label="None yet" />}
-              {bugRows?.map((r) => (
-                <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
-                  {r.status === "github" && r.githubTask ? (
-                    <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
-                      {statusText(r.status)}
-                    </button>
-                  ) : (
-                    <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
-                  )}
+            {!!bugRows?.length && (
+              <SetGroup>
+                <SetRow label="Show all reported bugs" tip="Your sent bugs and ideas with their state">
+                  <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
+                    {bugRows.length} ›
+                  </button>
                 </SetRow>
-              ))}
-            </SetGroup>
+              </SetGroup>
+            )}
           </>
         );
       case "notifications":
