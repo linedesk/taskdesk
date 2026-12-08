@@ -1,6 +1,6 @@
 // The welcome tour. First start: name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
-// person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: how it works, the practice, tips.
+// person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
 import { keyText } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type SetupInfo } from './api.ts';
@@ -16,7 +16,7 @@ const inElectron = navigator.userAgent.includes('Electron');
 /** The desktop app's File › Change Server…: the start page with the field for a server's join link (electron/main.cjs). */
 const joinServerApp = () => (inElectron ? (window as Window & { taskdeskApp?: { changeServer?: () => Promise<boolean> } }).taskdeskApp?.changeServer : undefined);
 
-type Screen = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'how' | 'practice' | 'ready';
+type Screen = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'practice' | 'ready';
 // Computer use only where the Mac app can show its permissions (Mac, Electron): first the question whether agents may
 // use apps on this computer at all ('computer'); only a yes shows the permissions it needs ('access'), a no asks nothing.
 // 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
@@ -31,19 +31,16 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string }[] = [
   { on: false, key: '1', title: 'Not now', about: 'Agents work in their own browser and with their own tools. Nothing on this computer asks for a permission. You can turn it on later in Settings › Features.' },
   { on: true, key: '2', title: 'Yes, let agents use apps here', about: 'For apps without a website. Agents click and type in the background with Cua Driver, never with your mouse. The next screen shows the two macOS permissions it needs.' },
 ];
-const TOUR: Screen[] = canAllowMac() ? ['how', 'computer', 'access', 'practice', 'ready'] : ['how', 'practice', 'ready'];
+const TOUR: Screen[] = canAllowMac() ? ['computer', 'access', 'practice', 'ready'] : ['practice', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 
 export function Onboarding({
   onFinish,
   firstRun = false,
-  developer,
 }: {
   onFinish: (then: TourEnd) => void;
   firstRun?: boolean;
-  /** The saved Developer switch: the tour from ⌘K (no 'use' screen) words the steps for it. */
-  developer?: boolean;
 }) {
   const SCREENS = firstRun ? FIRST_RUN : TOUR;
   // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
@@ -64,8 +61,6 @@ export function Onboarding({
   // The 'use' screen ticks any of the two (both at the start); the Developer switch is on when software development is ticked.
   const [uses, setUses] = useState<{ everyday: boolean; dev: boolean }>({ everyday: true, dev: true });
   const useTicked = uses.everyday || uses.dev;
-  // For the wording only: the ticks on the 'use' screen once they were made, else the saved switch.
-  const devWords = screen === 'use' || SCREENS.indexOf(screen) > SCREENS.indexOf('use') ? uses.dev : (developer ?? true);
   const server = setup?.mode === 'server';
   // Server-wide setup (/etc/taskdesk/env) is the admin's; an older server without caps: as before.
   const admin = setup?.caps?.admin !== false;
@@ -332,39 +327,6 @@ export function Onboarding({
               macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.
             </p>
             <AllowMac only="computer" />
-            <Footer onNext={next} onBack={back} />
-          </section>
-        )}
-
-        {screen === 'how' && (
-          <section className="tour-card">
-            <p className="tour-eyebrow">How it works</p>
-            <h1>One task, one agent, zero babysitting.</h1>
-            <ol className="tour-steps">
-              <li>
-                <span className="tour-num">1</span>
-                <span>
-                  <b>You start a task</b> with <kbd>C</kbd>: say what you want{devWords ? ' and pick a folder' : ''}. Each task is a normal agent session{devWords ? ' in that folder' : ''}, on the engine you pick: Claude Code, Codex, Antigravity or a model through OpenRouter or on your own machine.
-                </span>
-              </li>
-              <li>
-                <span className="tour-num">2</span>
-                <span>
-                  <b>The agent works</b> on its own: {devWords ? 'code, tests, checks' : 'research, writing, web work'} in {server ? 'a headless browser' : 'Chrome'}. When it stops early, a second, small model call (the <i>orchestrator</i>) reads the stop and sends it back to work if it does not really need you.
-                </span>
-              </li>
-              <li>
-                <span className="tour-num">3</span>
-                <span>
-                  <b>You get a card</b> only for real decisions, logins, approvals and finished work. Those land in <b>Needs you</b>. Everything else stays in <b>Working</b>.
-                </span>
-              </li>
-            </ol>
-            <div className="tour-tabs">
-              <span className="tour-tab on">Active</span>
-              <span className="tour-tab">Archive</span>
-              <span className="tour-tabs-note">In the sidebar: Active lists Needs you on top and Working below. Scheduled and To-dos sit just above.</span>
-            </div>
             <Footer onNext={next} onBack={back} />
           </section>
         )}
