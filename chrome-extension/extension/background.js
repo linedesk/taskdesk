@@ -18,7 +18,7 @@ let ws = null
 let tabCount = 0
 let reconnectTimer = null
 let lastRx = 0
-const clients = new Map() // cid -> {label, discover, autoAttach, sessions: Map<sessionId, tabId>, tabSession: Map<tabId, sessionId>, own: Set<tabId>, shared: Set<tabId>}
+const clients = new Map() // cid -> {label, discover, autoAttach, sessions: Map<sessionId, tabId>, tabSession: Map<tabId, sessionId>, own: Set<tabId>, shared: Set<tabId>, via: Map<popup tabId, shared tabId it came from>}
 const claims = new Map() // tabId -> {cid, label, since, lastAt, targetId, title, url}
 const attached = new Set() // tabIds the debugger is attached to
 const childTab = new Map() // child (oopif) sessionId -> tabId
@@ -26,10 +26,11 @@ const known = new Map() // tabId -> targetId, for destroyed events
 const log = (...a) => console.log('[taskdesk-bridge]', ...a)
 
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)) }
-// A client sees and uses only the tabs it opened (and their popups) and the tabs shared with it.
-const mayUse = (s, tabId) => !!s && (s.own.has(tabId) || s.shared.has(tabId))
+// A client sees and uses only the tabs it opened (and their popups) and the tabs shared with it (and their popups, for
+// as long as the share lasts: an OAuth or payment window of a shared tab goes back with it).
+const mayUse = (s, tabId) => !!s && (s.own.has(tabId) || s.shared.has(tabId) || s.shared.has(s.via.get(tabId)))
 function state(cid, label) {
-  if (!clients.has(cid)) clients.set(cid, { label: label || '', discover: false, autoAttach: false, sessions: new Map(), tabSession: new Map(), own: new Set(), shared: new Set() })
+  if (!clients.has(cid)) clients.set(cid, { label: label || '', discover: false, autoAttach: false, sessions: new Map(), tabSession: new Map(), own: new Set(), shared: new Set(), via: new Map() })
   const s = clients.get(cid)
   if (label) s.label = label
   return s
@@ -314,14 +315,19 @@ async function shareTab(cid, tabId) {
 function unshareTab(cid, tabId) {
   const s = clients.get(cid); if (!s) return { ok: true }
   s.shared.delete(tabId)
-  if (s.own.has(tabId)) return { ok: true } // a tab the agent opened itself stays its own
-  const sid = s.tabSession.get(tabId)
-  if (sid) {
-    s.sessions.delete(sid); s.tabSession.delete(tabId)
-    send({ cid, method: 'Target.detachedFromTarget', params: { sessionId: sid, reason: 'unshared' } })
+  // The tab and the popups that came from it; a tab the agent opened itself stays its own.
+  const gone = [tabId, ...[...s.via].filter(([, root]) => root === tabId).map(([popup]) => popup)]
+  for (const t of gone) {
+    s.via.delete(t)
+    if (s.own.has(t)) continue
+    const sid = s.tabSession.get(t)
+    if (sid) {
+      s.sessions.delete(sid); s.tabSession.delete(t)
+      send({ cid, method: 'Target.detachedFromTarget', params: { sessionId: sid, reason: 'unshared' } })
+    }
+    releaseClaim(t, cid)
+    maybeDetach(t)
   }
-  releaseClaim(tabId, cid)
-  maybeDetach(tabId)
   return { ok: true }
 }
 async function onCtl(m) {
@@ -470,7 +476,10 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   for (const [cid, s] of clients) {
     // Only the agent's own tabs: the ones it opened, popups of a tab it drives, and tabs shared with it. A tab the
     // person opens stays theirs: no agent sees it unless it is shared.
-    if (opener === cid && mayUse(s, tab.openerTabId)) s.own.add(tab.id)
+    if (opener === cid && mayUse(s, tab.openerTabId)) {
+      if (s.own.has(tab.openerTabId)) s.own.add(tab.id)
+      else s.via.set(tab.id, s.via.get(tab.openerTabId) ?? tab.openerTabId)
+    }
     if (!mayUse(s, tab.id)) continue
     if (s.discover) send({ cid, method: 'Target.targetCreated', params: { targetInfo: info(t, openerId) } })
     if (s.autoAttach) await virtualAttach(cid, t, openerId)
@@ -496,7 +505,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     const top = s.tabSession.get(tabId)
     if (top) { s.sessions.delete(top); s.tabSession.delete(tabId) }
     const was = mayUse(s, tabId)
-    s.own.delete(tabId); s.shared.delete(tabId)
+    s.own.delete(tabId); s.shared.delete(tabId); s.via.delete(tabId)
     const targetId = known.get(tabId)
     if (was && s.discover && targetId) send({ cid, method: 'Target.targetDestroyed', params: { targetId } })
   }

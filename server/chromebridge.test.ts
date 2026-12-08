@@ -109,7 +109,7 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
   const infos = [{ targetId: 'T1', type: 'page', title: 'Inbox', url: 'https://mail.example' }, { targetId: 'T2', type: 'page', title: 'Bank', url: 'https://bank.example' }];
   ext.on('message', (raw) => {
     const m = JSON.parse(raw.toString()) as { cid?: number; id?: number; ctl?: number; listTabs?: boolean; shareTab?: number; method?: string; params?: { targetId?: string } };
-    if (m.listTabs) ext.send(JSON.stringify({ ctlReply: m.ctl, result: [{ id: 1, targetId: 'T1', title: 'Inbox', url: 'https://mail.example', active: true }, { id: 2, targetId: 'T2', title: 'Bank', url: 'https://bank.example', active: false }] }));
+    if (m.listTabs) ext.send(JSON.stringify({ ctlReply: m.ctl, result: [{ id: 1, targetId: 'T1', title: 'Inbox', url: 'https://mail.example', active: true }, { id: 2, targetId: 'T2', title: 'Bank', url: 'https://bank.example', active: false }, { id: 3, targetId: 'N1', title: 'Agent tab', url: 'about:blank', active: false }] }));
     else if (m.ctl != null) ext.send(JSON.stringify({ ctlReply: m.ctl, result: { ok: true } }));
     else if (m.method === 'Target.attachToTarget' && m.cid != null) {
       ext.send(JSON.stringify({ cid: m.cid, id: m.id, result: { sessionId: `s-${m.cid}-${m.params?.targetId}` } }));
@@ -181,8 +181,27 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
   const attA2b = await a2.call(14, 'Target.attachToTarget', { targetId: 'T1' });
   assert.equal((attA2b.result as { sessionId: string }).sessionId, 's-2-T1');
 
-  // Unshared: the session is gone and attaching again is refused.
+  // Popups: one of the shared tab (an OAuth window) and one of the agent's own tab.
+  const popup = (sessionId: string, targetId: string, openerId: string) =>
+    ext.send(JSON.stringify({ cid: 2, method: 'Target.attachedToTarget', params: { sessionId, targetInfo: { targetId, type: 'page', openerId }, waitingForDebugger: false } }));
+  popup('p-shared', 'P1', 'T1');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(a2.events.some((e) => (e.params as { sessionId?: string }).sessionId === 'p-shared'), 'the popup of the shared tab reaches the agent');
+  assert.ok((await a2.call(20, 'Runtime.evaluate', { expression: '1' }, 'p-shared')).result, 'and it can use it while the share lasts');
+
+  // A tab another task's agent opened is that task's, also once its claim has run out; the person's own tab is fine.
+  await a2.call(19, 'Target.createTarget', { url: 'about:blank' });
+  cb._expireClaims('alice');
+  const busy = await cb.shareChromeTab('alice', 'tB', 3).catch((e: Error & { status?: number }) => e);
+  assert.equal((busy as { status?: number }).status, 409);
+  assert.match((busy as Error).message, /belongs to another agent/);
+  assert.equal((await cb.shareChromeTab('alice', 'tB', 2)).ok, true);
+  await cb.unshareChromeTab('alice', 'tB', 2);
+
+  // Unshared: the session is gone and attaching again is refused, for the tab and for its popup.
   await cb.unshareChromeTab('alice', 'tA', 1);
+  assert.ok((await a2.call(21, 'Runtime.evaluate', { expression: '1' }, 'p-shared')).error, "the popup's session ends with the share");
+  assert.ok((await a2.call(22, 'Target.attachToTarget', { targetId: 'P1' })).error, 'and the popup cannot be attached again');
   assert.ok((await a2.call(15, 'Runtime.evaluate', { expression: '1' }, 's-2-T1')).error);
   assert.match(((await a2.call(16, 'Target.attachToTarget', { targetId: 'T1' })).error as { message: string }).message, /No such target/);
 

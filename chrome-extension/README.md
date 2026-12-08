@@ -77,7 +77,9 @@ needs one of them, its agent asks through Taskdesk's API (agents may call it; on
 - `DELETE /api/chromebridge/tabs/<id>/share` takes it back: the session detaches and the claim ends.
 
 `?task=<id>` names another task of the same person (default: the asking agent's own). A tab is shared with one task
-at a time: another task gets 409 when it shares it and 403 when it unshares it.
+at a time: another task gets 409 when it shares it and 403 when it unshares it. A tab another task's agent opened
+cannot be shared (409, also once its claim ran out); the person's own tabs can. A popup of a shared tab (a sign-in
+or payment window) goes with the share: after the unshare the agent loses it too.
 
 Enforced in both places, so an agent that opens its own connection gets no further: the extension and the server's
 bridge let a client list, see events of, attach to, close or send commands to only its own tabs (and their popups)

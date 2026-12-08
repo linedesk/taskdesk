@@ -264,6 +264,8 @@ type ClientEntry = {
   sessions: Map<string, string>;
   /** Targets this client may see and use besides its task's shares: the tabs it created and their popups. */
   own: Set<string>;
+  /** Popups of a shared tab: popup targetId -> the shared tab's targetId. Usable only while that share lasts. */
+  via: Map<string, string>;
   /** Target.createTarget calls in flight: their tab's events may come before the reply, so those wait (`held`). */
   creating: number;
   held: Record<string, unknown>[];
@@ -350,7 +352,11 @@ setInterval(() => {
 function mayUse(b: PersonBridge, c: ClientEntry, targetId: string | undefined): boolean {
   if (!targetId) return false;
   if (c.own.has(targetId)) return true;
-  if (!c.taskId) return false;
+  return sharedWith(b, c, targetId) || sharedWith(b, c, c.via.get(targetId));
+}
+
+function sharedWith(b: PersonBridge, c: ClientEntry, targetId: string | undefined): boolean {
+  if (!targetId || !c.taskId) return false;
   for (const t of b.shares.get(c.taskId)?.values() ?? []) if (t === targetId) return true;
   return false;
 }
@@ -405,7 +411,11 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
     const t = params.targetInfo ?? {};
     if (t.type && t.type !== 'page') return send(m);
     if (!mayUse(b, c, t.targetId)) {
-      if (t.targetId && t.openerId && mayUse(b, c, t.openerId)) c.own.add(t.targetId); // a popup of its tab
+      if (t.targetId && t.openerId && mayUse(b, c, t.openerId)) {
+        // A popup: of its own tab it is its own; of a shared tab it lasts as long as that share (OAuth, payment windows).
+        if (c.own.has(t.openerId)) c.own.add(t.targetId);
+        else c.via.set(t.targetId, c.via.get(t.openerId) ?? t.openerId);
+      }
       else if (c.creating && method !== 'Target.targetInfoChanged') return void c.held.push(m);
       else return;
     }
@@ -423,6 +433,7 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
     if (params.targetId) b.claims.release(params.targetId);
     if (!mayUse(b, c, params.targetId)) return;
     c.own.delete(params.targetId!);
+    c.via.delete(params.targetId!);
     return send(m);
   }
   send(m);
@@ -546,7 +557,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   const b = bridgeOf(person);
   const cid = b.nextCid++;
   const label = (opts.label || opts.taskId || `agent #${cid}`).slice(0, 80);
-  const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), own: new Set(), creating: 0, held: [] };
+  const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), own: new Set(), via: new Map(), creating: 0, held: [] };
   b.clients.set(cid, entry);
   if (b.ext?.readyState === WebSocket.OPEN) {
     b.ext.send(JSON.stringify({ cid, helloClient: { label } }));
@@ -717,6 +728,10 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
   const tab = view(b, taskId, t);
   const owner = b.shareOwner.get(tabId);
   if (owner && owner !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another task. It can use it until that task unshares it.`, 409);
+  // A tab another task's agent opened (or a popup of its shared tab) stays that task's, whatever its claim says.
+  for (const c of b.clients.values()) {
+    if (c.taskId !== taskId && (c.own.has(t.targetId) || c.via.has(t.targetId))) throw status(`Tab "${tab.title || tab.url}" belongs to another agent (${c.label}). Share one of the person's own tabs.`, 409);
+  }
   if (tab.claimedBy && tab.claimedBy !== 'this task') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
   let map = b.shares.get(taskId);
   if (!map) b.shares.set(taskId, (map = new Map()));
@@ -747,11 +762,22 @@ export async function unshareChromeTab(person: string | null | undefined, taskId
   }
   dropShare(b, tabId);
   for (const c of b.clients.values()) {
-    if (c.taskId !== taskId || !targetId || c.own.has(targetId)) continue;
-    for (const [sid, tid] of [...c.sessions]) if (tid === targetId) c.sessions.delete(sid);
-    b.claims.release(targetId, c.cid);
+    if (c.taskId !== taskId || !targetId) continue;
+    // The tab and its popups: their sessions end and they are refused from now on (mayUse no longer finds the share).
+    const gone = [targetId, ...[...c.via].filter(([, root]) => root === targetId).map(([popup]) => popup)];
+    for (const t of gone) {
+      c.via.delete(t);
+      if (c.own.has(t)) continue;
+      for (const [sid, tid] of [...c.sessions]) if (tid === t) c.sessions.delete(sid);
+      b.claims.release(t, c.cid);
+    }
   }
   return { ok: true, wasShared };
+}
+
+/** Tests: every claim of `person`'s bridge has run out (as after CLAIM_IDLE_MS without use). */
+export function _expireClaims(person: string | null | undefined) {
+  bridges.get(keyOf(person))?.claims.clear();
 }
 
 /** Sends a remote reload command to `person`'s connected extension (zero clicks on the Mac). */
