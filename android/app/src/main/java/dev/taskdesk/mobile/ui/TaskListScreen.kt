@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Pins
+import dev.taskdesk.mobile.Unread
 import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.RowStatus
 import dev.taskdesk.mobile.Segment
