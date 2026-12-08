@@ -388,3 +388,4 @@ function InstallClaude({ engineFor }: { engineFor: string | null }) {
     </div>
   );
 }
+

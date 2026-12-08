@@ -161,7 +161,10 @@ async function smokeEnv(withService) {
 async function smoke(exe, extra, withService, label) {
   const { env, done } = await smokeEnv(withService);
   // The service the app started as its child ends with the app (electron/localservice.cjs). 150 s: its first start.
-  const r = spawnSync(exe, extra, { env, encoding: 'utf8', timeout: withService ? 150_000 : 90_000 });
+  // Its own profile folder: on a computer where Taskdesk already runs, the single-instance lock would otherwise hand
+  // the smoke run over to that app, which then quits at once with no output.
+  const profile = withService ? [`--user-data-dir=${path.join(env.HOME, 'profile')}`] : [];
+  const r = spawnSync(exe, [...extra, ...profile], { env, encoding: 'utf8', timeout: withService ? 150_000 : 90_000 });
   done();
   process.stdout.write(r.stdout || '');
   const ok = r.status === 0 && /\[smoke\] ok/.test(r.stdout || '') && (!withService || /\[smoke\] ok: .*page drawn \(\d+ chars, service/.test(r.stdout || ''));

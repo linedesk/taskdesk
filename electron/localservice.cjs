@@ -182,28 +182,60 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
     log(`launchd: ${action}`);
     let stopped = false;
     let checking = false;
-    let installed = action !== 'write';
+    let loading = false;
+    // `installed`: the app's plist is on disk and launchd has loaded it. Only a bootstrap that worked sets it, so a
+    // failed load (a transient launchd error) is tried again by retry() and at the next start, never skipped as "same".
+    let installed = false;
+    const domain = `gui/${uid}`;
+    const load = (fresh) => {
+      loading = true;
+      const bootstrap = () =>
+        execFile('launchctl', ['bootstrap', domain, plist], (err) => {
+          loading = false;
+          log(err ? `launchd: could not load: ${err.message}` : 'launchd: loaded');
+          if (err) return;
+          installed = true;
+          execFile('launchctl', ['kickstart', `${domain}/${LABEL}`], () => {});
+        });
+      if (fresh) execFile('launchctl', ['bootout', `${domain}/${LABEL}`], () => bootstrap());
+      else bootstrap();
+    };
     const install = () => {
       fsx.mkdirSync(path.dirname(plist), { recursive: true });
       fsx.writeFileSync(`${plist}.tmp`, wanted, { mode: 0o600 });
       fsx.renameSync(`${plist}.tmp`, plist);
-      installed = true;
-      const domain = `gui/${uid}`;
-      execFile('launchctl', ['bootout', `${domain}/${LABEL}`], () =>
-        execFile('launchctl', ['bootstrap', domain, plist], (err) => {
-          log(err ? `launchd: could not load: ${err.message}` : 'launchd: loaded');
-          if (!err) execFile('launchctl', ['kickstart', `${domain}/${LABEL}`], () => {});
-        }),
-      );
+      load(true);
+    };
+    // The plist on disk is already the app's newest: load it when launchd does not have it (an earlier load failed).
+    const ensureLoaded = () => {
+      if (loading) return;
+      loading = true;
+      execFile('launchctl', ['print', `${domain}/${LABEL}`], (err) => {
+        loading = false;
+        if (!err) {
+          installed = true;
+          return;
+        }
+        log('launchd: the job is not loaded: loading it');
+        load(false);
+      });
     };
     const retry = async () => {
-      if (installed || stopped || checking) return;
+      if (installed || stopped || checking || loading) return;
+      let now = null;
+      try {
+        now = fsx.readFileSync(plist, 'utf8');
+      } catch {}
+      // Ours and current, only not loaded: nothing runs that could be replaced, so load it at once.
+      if (now !== null && plistAction(now, wanted) === 'same') return ensureLoaded();
+      if (now === null) return install();
       checking = true;
       try {
         if (await deps.canReplace?.(url) && !stopped) {
           // A second Taskdesk app may have replaced the plist while this app was waiting.
-          const now = fsx.readFileSync(plist, 'utf8');
-          if (plistAction(now, wanted) === 'write') install();
+          const again = fsx.readFileSync(plist, 'utf8');
+          if (plistAction(again, wanted) === 'write') install();
+          else if (plistAction(again, wanted) === 'same') ensureLoaded();
           else installed = true;
         }
       } catch (err) {
@@ -214,6 +246,8 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
     };
     if (action === 'write' && !existing) install();
     else if (action === 'write') void retry();
+    else if (action === 'same') ensureLoaded();
+    else installed = true;
     return { mode: action === 'foreign' ? 'install.sh' : 'launchd', retry, stop: () => { stopped = true; } };
   }
 
