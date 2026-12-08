@@ -76,9 +76,10 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   else if (net && net.verdict === 'server' && reason.kind === 'offline') reason = { kind: 'unreachable' };
   if (mesh && reason.kind === 'unreachable') reason = { kind: 'meshdown' };
   let { title, body } = textOf(reason);
-  if (net && reason.kind === 'offline') {
+  // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
+  if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
-    body = `${net.hint} Taskdesk connects again by itself when it is back. Your tasks keep running on the server.`;
+    body = `${net.hint} Taskdesk connects again by itself. Your tasks keep running on the server.`;
   }
   let host = url;
   try {

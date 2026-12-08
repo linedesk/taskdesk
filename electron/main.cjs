@@ -445,11 +445,7 @@ function netReport(force = false) {
   netRun ??= netcheck
     .runChecks({
       online: () => net.isOnline(),
-      server: async () => {
-        await ensureMesh();
-        const res = await fetch(`${URL}/`, { headers: meshHeaders(), cache: 'no-store', signal: AbortSignal.timeout(3000) });
-        return res.status < 500;
-      },
+      server: () => netcheck.probeServer({ url: URL, headers: meshHeaders(), mesh: !!MESH, ensureMesh }),
     })
     .then((r) => (netLast = r))
     .finally(() => (netRun = null));

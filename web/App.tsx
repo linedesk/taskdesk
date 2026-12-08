@@ -5556,6 +5556,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
   const [hidden, setHidden] = useState(false);
   const [net, setNet] = useState<NetReport | null>(null);
   const [browserOffline, setBrowserOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
+  const [serverAnswer, setServerAnswer] = useState<number | "none" | null>(null);
   const shown = !hidden && now - state.since >= 3000;
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -5583,23 +5584,50 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
       removeEventListener("offline", run);
     };
   }, [shown]);
+  // A browser cannot run DNS or ping, but it can ask the server itself: an HTTP status says the server answered
+  // (restarting, 5xx), no answer at all says the connection to it fails.
+  useEffect(() => {
+    const desktop = (window as Window & { taskdeskApp?: { netCheck?: unknown } }).taskdeskApp?.netCheck;
+    if (!shown || desktop) return;
+    let stop = false;
+    const run = () =>
+      void fetch("/api/version", { cache: "no-store", signal: AbortSignal.timeout(4000) })
+        .then((r) => !stop && setServerAnswer(r.status))
+        .catch(() => !stop && setServerAnswer("none"));
+    run();
+    const t = setInterval(run, 10_000);
+    return () => ((stop = true), clearInterval(t));
+  }, [shown]);
   useEffect(() => {
     document.body.classList.toggle("has-netbar", shown);
     return () => document.body.classList.remove("has-netbar");
   }, [shown]);
   if (!shown) return null;
-  // The server answered the check but the live connection is not back yet: say only that it reconnects.
-  const verdict = net && net.verdict !== "ok" ? net.verdict : browserOffline ? "offline" : "server";
-  const offline = verdict !== "server";
-  const title = net && net.verdict !== "ok" ? net.title : browserOffline ? "You are offline" : "Can’t reach the Taskdesk server";
-  const hint = net && net.verdict !== "ok" ? net.hint : "";
+  const browserNet: NetReport | null = net
+    ? null
+    : browserOffline
+      ? { verdict: "offline", title: "You are offline", hint: "This device has no network.", at: now, checks: [] }
+      : typeof serverAnswer === "number" && serverAnswer >= 500
+        ? { verdict: "server", title: `The server has a problem (HTTP ${serverAnswer})`, hint: "It answered with an error; it is probably restarting after an update.", at: now, checks: [] }
+        : typeof serverAnswer === "number"
+          ? { verdict: "ok", title: "Live connection lost", hint: "The server answers; the live connection comes back by itself.", at: now, checks: [] }
+          : serverAnswer === "none"
+            ? { verdict: "server", title: "No connection to the server", hint: "Your internet or the server's network (Tailscale, VPN) is down. The desktop app tells which.", at: now, checks: [] }
+            : null;
+  // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
+  // a browser has only its online flag and the server's own answer (browserNet).
+  const shownNet = net ?? browserNet;
+  const verdict = shownNet ? shownNet.verdict : "server";
+  const offline = !["server", "ok"].includes(verdict);
+  const title = shownNet ? shownNet.title : "Can’t reach the Taskdesk server";
+  const hint = shownNet ? shownNet.hint : "";
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (
     <div className={`netbar ${offline ? "off" : ""}`} role="status" aria-live="polite" data-verdict={verdict}>
       <span className="netbar-dot" aria-hidden="true" />
       <strong>{title}</strong>
       {hint && <span className="netbar-hint">{hint}</span>}
-      {net && (
+      {net && net.checks.length > 0 && (
         <span className="netbar-checks" aria-label="Network checks">
           {net.checks.map((c) => (
             <span key={c.id} className={c.state} data-tip={`${c.label}: ${c.state === "ok" ? "works" : c.state === "fail" ? "fails" : "not checked"}`}>
