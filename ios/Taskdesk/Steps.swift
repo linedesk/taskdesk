@@ -42,14 +42,16 @@ struct StepStrip: View {
 /// Every step with its mark: done (tick), in progress (spinner), open (empty ring).
 struct StepRows: View {
     let plan: [PlanItem]
+    /// The rows' own height: the box is exactly that tall, up to 220 pt; a longer list scrolls (a ScrollView alone
+    /// would always take the whole 220 pt and leave empty space around a short list).
+    @State private var height: CGFloat = 0
+
     var body: some View {
-        // As tall as its rows; from about eight rows on it stops growing and scrolls (a bare ScrollView would always
-        // take the whole 220 pt and leave space below a short list).
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+        ScrollView {
+            rows.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
         }
-        .frame(maxHeight: 220)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(max(height, 1), 220))
     }
 
     private var rows: some View {
