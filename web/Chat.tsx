@@ -1872,11 +1872,15 @@ export function Chat(props: {
     });
   };
 
+  // After a send the cursor stays in the reply box (also after a click on Send), like a chat app.
+  const keepComposing = () => requestAnimationFrame(() => composerRef.current?.focus());
+
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
   const sendVoice = (rec: Recording | null) => {
     if (!rec) return;
     const typed = withQuote(draft.trim(), quote);
-    props.onCloseComposer();
+    // The reply box stays open for the next message (esc leaves it).
+    keepComposing();
     setDraft("");
     setQuote(null);
     stick.current = true;
@@ -1932,8 +1936,8 @@ export function Chat(props: {
     const command = !asking && isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote("The agent is working: send the command when it is done");
     const typed = withQuote(draft.trim(), quote);
-    // Sending closes the reply box, so the single-key shortcuts work again.
-    props.onCloseComposer();
+    // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it.
+    keepComposing();
     setDraft("");
     setQuote(null);
     stick.current = true;
@@ -2215,7 +2219,7 @@ export function Chat(props: {
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
-            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Workflows; its runs go on · E" : "Archive this task · E"}>
+            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Scheduled; its runs go on · E" : "Archive this task · E"}>
               <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
             </button>
           )}

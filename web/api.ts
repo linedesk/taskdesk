@@ -242,10 +242,12 @@ export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string
 /** The person's own to-dos and groups (server/todos.ts). `due`: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", local time;
  *  `remind`: minutes before the due time (the due time itself always reminds). */
 export type TodoGroup = { id: string; name: string; color: string };
-export type OwnTodo = { id: string; text: string; notes?: string; group?: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; at: number; updatedAt: number };
+export type OwnTodo = { id: string; text: string; notes?: string; group?: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; /** from a done card: its task, the card and its place on it */ card?: IssueCard; at: number; updatedAt: number };
+/** A to-do of a done card (server/issues.ts `syncCardTodos`). */
+export type IssueCard = { task: string; event: string; i: number };
 /** Issues (server/issues.ts, docs/todos.md): the to-dos grown into an issue tracker, shared with the team. */
 export type IssueStatus = 'backlog' | 'todo' | 'progress' | 'review' | 'done' | 'canceled';
-export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; order: number; ext?: { linear?: string; url?: string }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
+export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; card?: IssueCard; order: number; ext?: { linear?: string; url?: string }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
 export type IssueGroup = { id: string; name: string; color: string; key: string; owner: string; shared: boolean };
 export type IssueLabel = { name: string; color: string };
 export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
@@ -438,7 +440,7 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string } }) => call<Task>('POST', '/api/tasks', body),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
@@ -488,6 +490,8 @@ const rawApi = {
   runJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/run-job`, { jobId }),
   moveJob: (id: string, jobId: string, to: string) => call('POST', `/api/tasks/${id}/move-job`, { jobId, to }),
   nameJob: (id: string, jobId: string, title: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, title }),
+  /** A new time for a scheduled job (the Scheduled page's Edit schedule): a 5-field cron, local time; the same checks as a new job. */
+  cronJob: (id: string, jobId: string, cron: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, cron }),
   /** A Bot's work list: its one-off items (Backlog, In progress, Done) and its routines with their last run. */
   work: (id: string) => call<{ work: WorkItem[]; routines: { id: string; title: string | null; about: string | null; cron: string; nextRunAt: number | null; lastRunAt: number | null; last: JobLast | null; paused: boolean }[] }>('GET', `/api/tasks/${id}/work`),
   /** Add (no id: title needed), change (id + the fields to change; "" clears note, from, url) or remove (id + remove: true) one work item. */
@@ -520,7 +524,8 @@ const rawApi = {
   inboxSend: (threadId: string, text?: string) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/send`, { text }),
   inboxSent: (threadId: string, result: { messageId?: string; url?: string } | { error: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/sent`, result),
   inboxRemoveThread: (threadId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/threads/${threadId}`),
-  todos: () => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', '/api/todos'),
+  /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
+  todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
   editTodo: (todoId: string, fields: TodoFields) => call<OwnTodo>('POST', `/api/todos/${todoId}`, fields),
   deleteTodo: (todoId: string) => call<{ ok: boolean }>('DELETE', `/api/todos/${todoId}`),
@@ -574,6 +579,7 @@ const rawApi = {
   passwordItems: (slug: string) => call<{ items: PwItem[] }>('GET', `/api/passwords/${encodeURIComponent(slug)}/items`),
   passwordVault: (name: string, level: PwLevel) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/vault', { name, level }),
   passwordLevel: (slug: string, level: PwLevel) => call<{ vault: { slug: string; level: PwLevel } }>('POST', '/api/passwords/level', { slug, level }),
+  passwordRename: (slug: string, name: string) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/rename', { slug, name }),
   passwordDeleteVault: (slug: string) => call<{ ok: boolean }>('POST', '/api/passwords/delete-vault', { slug }),
   /** Adds an item (no id) or changes the given fields of one; a secret field set to "" is removed. */
   passwordItem: (slug: string, item: Record<string, unknown>) => call<{ item: { id: string; title: string } }>('POST', '/api/passwords/item', { slug, ...item }),

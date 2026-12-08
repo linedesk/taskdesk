@@ -20,6 +20,11 @@ test("every route survives a round trip through its address", () => {
   for (const r of all) assert.deepEqual(parseRoute(routeHash(r)), r);
 });
 
+test("#/issues opens the To-dos page", () => {
+  assert.deepEqual(parseRoute("#/issues"), { page: "todos" });
+  assert.equal(routeHash(parseRoute("#/issues")), "#/todos");
+});
+
 test("old #settings= links open their section", () => {
   assert.deepEqual(parseRoute("#settings=accounts"), { page: "settings", section: "accounts" });
 });
@@ -34,5 +39,11 @@ test("Settings without a section opens General", () => {
 });
 
 test("unknown or odd addresses are home", () => {
-  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/workflows/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/workflows/x", "#/scheduled/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+});
+
+test("Scheduled has its own address; the old Workflows address still opens it", () => {
+  assert.deepEqual(parseRoute("#/scheduled"), { page: "workflows" });
+  assert.deepEqual(parseRoute("#/workflows"), { page: "workflows" });
+  assert.equal(routeHash({ page: "workflows" }), "#/scheduled");
 });

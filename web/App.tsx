@@ -31,7 +31,7 @@ import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
-import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
+import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { BotGlyph, I, RowMark } from "./icons.tsx";
@@ -93,14 +93,15 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage } from "./Issues.tsx";
+import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
-import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
+import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
@@ -164,7 +165,7 @@ const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
     { id: "working", label: "Working", key: "W" },
     { id: "archived", label: "Archive", key: "A" },
     { id: "reminders", label: "Later", key: "R", icon: "clock" },
-    { id: "workflows", label: "Workflows", key: "F", icon: "repeat" },
+    { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" },
   ];
 /** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
@@ -185,8 +186,8 @@ const EMPTY: Record<View, [string, string]> = {
     "Start a task and the agent works on it in the background.",
   ],
   workflows: [
-    "No workflows.",
-    "Ask a task to do something again and again (“check this channel every 20 minutes”). It waits here between runs.",
+    "Nothing scheduled.",
+    "Start a task with Repeat on, or ask a task to do something again and again (“check this channel every morning”). It waits here between runs.",
   ],
   reminders: [
     "Nothing for later.",
@@ -437,7 +438,7 @@ export function App() {
   const tour = route.page === "welcome";
   // To-dos have a page of their own (#/todos, G T); the sidebar keeps one row that opens it.
   const todosPage = route.page === "todos";
-  // Later and Workflows too (#/later G R, #/workflows G F; web/TaskPages.tsx). The phone keeps them as segments.
+  // Later and Scheduled too (#/later G R, #/scheduled G F; web/TaskPages.tsx). The phone keeps them as segments.
   const laterPage = route.page === "later";
   const flowsPage = route.page === "workflows";
   // The Inbox (#/inbox, G M; web/InboxPage.tsx): the list in the main column; a conversation opens next to the Inbox
@@ -446,6 +447,11 @@ export function App() {
   const inboxThread = route.page === "inbox" ? route.thread ?? null : null;
   const [inbox] = useInbox(true);
   const listPage = todosPage || laterPage || flowsPage || inboxPage;
+  // New scheduled task (⇧⌘E, ⌘K, the Scheduled page's button): New task with its Repeat picker open (web/Repeat.tsx).
+  const newScheduled = useCallback(() => {
+    openRepeat();
+    setCreating(true);
+  }, []);
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
@@ -755,19 +761,9 @@ export function App() {
   }, []);
   const [sideShare, setSideShare] = useState(() => clampShare(Number(store.get("sideWidth"))));
   useEffect(() => store.set("sideWidth", String(sideShare)), [sideShare]);
-  // The To-dos count on the side's head (the same open to-dos the page counts, plus the done cards' ones).
-  const [sideTodoCount, setSideTodoCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!side) return;
-    const load = () =>
-      api.issues().then(
-        (d) => setSideTodoCount(openTodoCount(d.issues, d.me)),
-        () => {},
-      );
-    load();
-    window.addEventListener(TODOS_EVENT, load);
-    return () => window.removeEventListener(TODOS_EVENT, load);
-  }, [side]);
+  // My open to-dos (the done cards' ones are issues too): the side's head and the phone's To-dos tab count them, as
+  // the sidebar's row does. Loaded with the issue groups below.
+  const [myTodoCount, setMyTodoCount] = useState<number | null>(null);
   // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
   const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
   const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
@@ -804,7 +800,7 @@ export function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const gPressed = useRef(0);
-  // The reply box shows only after ↵ (or R) and closes on send or esc, like Superhuman. While it is open no single-key shortcut runs.
+  // The reply box shows only after ↵ (or R) and closes on esc; a send keeps it open for the next message, like a chat app. While it is open no single-key shortcut runs.
   const [composing, setComposing] = useState(false);
   // The person clicked outside the open reply box: keys are shortcuts again (X stops, E archives), not text for the box.
   const leftComposer = useRef(false);
@@ -2174,6 +2170,7 @@ export function App() {
           const byTask: Record<string, string> = {};
           for (const i of d.issues) if (i.agentTask && i.group && name.get(i.group)) byTask[i.agentTask] = name.get(i.group)!;
           setIssueGroups({ names: d.groups.map((g) => g.name), byTask });
+          setMyTodoCount(openTodoCount(d.issues, d.me));
         },
         () => {},
       );
@@ -2536,7 +2533,7 @@ export function App() {
     if (!task || denied(task, task.status === "archived" ? "unarchive" : "archive")) return;
     const un = task.status === "archived";
     // Archive never asks about a workflow: its runs go on. "End workflow" (⌘K, panel) stops them.
-    remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Workflows" : "Archived");
+    remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Scheduled" : "Archived");
     // A side chat goes away as a tab: its main chat opens (Z brings the tab back).
     if (!un && task.sideOf && mainTask && mainTask.id !== task.id) {
       setSelected(mainTask.id);
@@ -2546,7 +2543,7 @@ export function App() {
     }
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
-      decided(task, task.workflow?.jobs.length ? "Back in Workflows" : "Archived", true, true);
+      decided(task, task.workflow?.jobs.length ? "Back in Scheduled" : "Archived", true, true);
       await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
@@ -2853,12 +2850,47 @@ export function App() {
         run: () => setCreating(true),
       },
       {
+        id: "new-scheduled",
+        label: "New scheduled task",
+        group: "Tasks",
+        keys: "⇧ ⌘ E",
+        hint: "A task that runs again every day, weekday, week or month",
+        run: newScheduled,
+      },
+      ...(flowsPage
+        ? ([
+            ["run", "Scheduled: run now", "R"],
+            ["pause", "Scheduled: pause or resume", "P"],
+            ["edit", "Scheduled: edit schedule", "S"],
+            ["delete", "Scheduled: delete schedule", "⌫"],
+          ] as [ScheduledAct, string, string][]).map(([a, label, keys]) => ({
+            id: `scheduled-${a}`,
+            label,
+            group: "Scheduled",
+            keys,
+            hint: "The selected row",
+            run: () => window.dispatchEvent(new CustomEvent(SCHEDULED_ACT, { detail: a })),
+          }))
+        : []),
+      {
         id: "todos",
         label: "To-dos (board and list)",
         group: "Tasks",
         keys: "G T",
         run: () => showTodos(),
       },
+      // The To-dos page's filter (web/issues.ts `WHO`; F on the page steps through them): saved for the page, sent to
+      // it when it shows already.
+      ...WHO.map((w) => ({
+        id: `todos-${w.id}`,
+        label: tr(w.id === "mine" ? "To-dos: only mine" : w.id === "all" ? "To-dos: everything" : "To-dos: what agents do"),
+        group: "Tasks",
+        run: () => {
+          store.set("issues:who", w.id);
+          window.dispatchEvent(new CustomEvent(TODOS_WHO, { detail: w.id }));
+          showTodos();
+        },
+      })),
       {
         id: "inbox",
         label: "Inbox: mail and chats",
@@ -4038,6 +4070,12 @@ export function App() {
         setCreating(true);
         return;
       }
+      // ⇧⌘E: a new task that repeats (New task itself handles it while open: the Repeat picker).
+      if (modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating) {
+        e.preventDefault();
+        newScheduled();
+        return;
+      }
       if (e.key === "Escape") {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
         if (creating) setCreating(false);
@@ -4071,7 +4109,7 @@ export function App() {
         void undo();
         return;
       }
-      // A key a component already handled (Enter that sent a reply and closed the box) is never also a shortcut.
+      // A key a component already handled (Enter that sent a reply) is never also a shortcut.
       if (
         e.defaultPrevented ||
         isTyping() ||
@@ -4815,9 +4853,9 @@ export function App() {
       setPhoneChat(true);
     },
   };
-  // To-dos beside the task (web/side.ts, web/Side.tsx): the whole To-dos page right of the chat.
-  const cardTodoTasks = todoProps.tasks.filter((t) => t.openTodos?.length);
-  const sideCount = sideTodoCount === null ? null : sideTodoCount + cardTodoTasks.reduce((n, t) => n + (t.openTodos?.length ?? 0), 0);
+  // To-dos beside the task (web/side.ts, web/Side.tsx): the whole To-dos page right of the chat. Its count: my open
+  // to-dos (the done cards' ones are issues too).
+  const sideCount = myTodoCount;
   const chatEl = task ? (
     <Chat
       key={task.id}
@@ -4924,14 +4962,14 @@ export function App() {
       flash={flash}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
+    <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       remember(t, "Brought back");
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
     }} />
   ) : flowsPage ? (
-    <WorkflowsPage {...taskPageProps} tasks={flowTasks} onBack={() => closePage("workflows")} />
+    <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
   ) : null;
   const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !inboxThread;
   const sideSplit = sideHere;
@@ -4953,8 +4991,8 @@ export function App() {
       {settingsPane}
     </Settings>
   );
-  // The To-dos badge of the phone's bottom bar: the open to-dos of my done cards.
-  const todoCount = tasks.reduce((n, t) => n + (!mp || isMine(t) ? (t.openTodos?.length ?? 0) : 0), 0);
+  // The To-dos badge of the phone's bottom bar: my open to-dos (my done cards' ones included).
+  const todoCount = myTodoCount ?? 0;
   // A slash command of the reply box (Chat.tsx, slash.ts) that is a Taskdesk button: its ⌘K command, the details
   // panel, or a new conversation (/clear).
   const slashCtx = useRef({ commands, task, flash });
@@ -5012,7 +5050,7 @@ export function App() {
           <nav className="phone-seg" aria-label="Views">
             {TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => (
               <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
-                {tr(t.id === "workflows" ? "Flows" : tabName(t.id))}
+                {tr(tabName(t.id))}
                 {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
               </button>
             ))}
@@ -5590,7 +5628,7 @@ export function App() {
 
       {sideSplit && (
         <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
-          <IssuesPage side tasks={tasks} cardTasks={cardTodoTasks} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => setSide(false)} />
+          <IssuesPage side tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
         </SidePane>
       )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
