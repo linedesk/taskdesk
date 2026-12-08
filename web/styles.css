@@ -3723,6 +3723,11 @@ a.ib-at:hover { text-decoration: underline; }
 .seg-row { margin: 4px 6px 6px 10px; gap: 2px; }
 .seg-row > .seg button { padding: 0 5px; gap: 5px; }
 .seg-row > .seg .count { min-width: 14px; height: 14px; padding: 0 3px; }
+@media (forced-colors: none) {
+  .seg-row > .seg > button:focus-visible,
+  .phone-seg > button:focus-visible,
+  .side-list > .srow:focus-visible { outline: none; }
+}
 .side-sort { position: relative; flex: none; }
 .side-sort-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); cursor: pointer; }
 .side-sort-btn:hover { background: var(--sidebar-hover); color: var(--ink); }
