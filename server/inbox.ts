@@ -1,22 +1,22 @@
-// The Inbox (docs/inbox.md): every message other people send the person, from every channel they connect (email,
-// Slack, Telegram, WhatsApp, LinkedIn, …), in one list, worked with an agent. Taskdesk itself talks to no mail or chat
-// service: the person's Inbox agent (one task, usually a Bot) reads each channel with its connectors and writes what it
-// finds here through the API (routes/inbox.ts): threads with their whole history as far as it knows it, a one-line
-// summary, a state (Needs you, Draft ready, Handled, FYI) and a reply draft. The person reads a thread in the Inbox
-// page, edits the draft and presses Send; Taskdesk then tells the agent to send exactly that text (`requestSend`), and
-// the agent reports back (`markSent`). So every channel works the same way, with any connector, for every person.
+// The Inbox (docs/inbox.md): every message other people send the person, from every channel they connect, in one list,
+// worked with an agent per conversation. Taskdesk reads the channels itself, in code (server/inboxsync.ts with the kit's
+// lib/inboxsync.mjs: Gmail and Slack through the person's own connectors, every 2 minutes, no agent, no model call) and
+// writes the threads here (`upsertThread`): the whole history as far as it reads it, a state (Needs you, Draft ready,
+// Handled, FYI). Each conversation then has its own agent session that researches it and writes the reply draft. The
+// person reads a thread in the Inbox page, edits the draft and presses Send; Taskdesk then tells that session to send
+// exactly that text (`requestSend`), and it reports back (`markSent`).
 //
 // Writing style per channel: people write differently in mail and in Slack. When a channel is added (`addSource`),
 // the agent is asked to study the person's own sent messages there and to save a style profile (`setStyle`); every
-// draft for that channel follows it (inboxNote in prompts.ts). The person can read and edit the profile, and study again.
+// draft for that channel follows it (inboxThreadNote in prompts.ts). The person can read and edit the profile, and study again.
 //
 // One file per person: <data>/inbox.json (single-user) or <data>/people/<id>/inbox.json. The pure rules (states,
 // order, groups, the profile's sections) are in web/inbox-rules.ts, shared with the page.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast, getTask } from './store.ts';
-import { AUTO_DEFAULT, cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type ThreadState } from '../web/inbox-rules.ts';
+import { DATA_DIR, broadcast } from './store.ts';
+import { AUTO_DEFAULT, cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -68,31 +68,7 @@ const num = (v: unknown): number | undefined => {
   return undefined;
 };
 
-// ---- The agent ----
-
-/** Which task is the person's Inbox agent (null: none set up yet, or it was deleted). */
-export function inboxAgent(person: string | null): string | null {
-  const id = readInbox(person).agent;
-  return id && getTask(id) ? id : null;
-}
-
-export function setAgent(person: string | null, taskId: unknown): InboxData {
-  const id = str(taskId, 80);
-  if (!id || !getTask(id)) throw new Error('No such task');
-  const data = readInbox(person);
-  data.agent = id;
-  save(person, data);
-  return data;
-}
-
-/** Is this task someone's Inbox agent? Then it gets the Inbox note (prompts.ts). */
-export function isInboxAgent(task: { id: string; owner?: string | null }): boolean {
-  try {
-    return readInbox(task.owner ?? null).agent === task.id;
-  } catch {
-    return false;
-  }
-}
+// ---- Drafts ----
 
 /** Drafts on their own (on by default) and the model they run on. */
 export function autoOf(person: string | null): AutoDraft {
@@ -212,6 +188,15 @@ export function markStudying(person: string | null, id: string): InboxSource {
   s.styleError = undefined;
   save(person, data);
   return s;
+}
+
+/** The sync's state of one channel (server/inboxsync.ts): its cursor, when it last read, and what went wrong. */
+export function setSourceSync(person: string | null, id: string, sync: SourceSync) {
+  const data = readInbox(person);
+  const s = data.sources.find((x) => x.id === id);
+  if (!s) return;
+  s.sync = sync;
+  save(person, data);
 }
 
 // ---- Threads ----
