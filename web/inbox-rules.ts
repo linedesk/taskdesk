@@ -50,6 +50,8 @@ export type InboxThread = {
   draft?: InboxDraft;
   unread?: boolean;
   snoozeUntil?: number;
+  /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */
+  mirroredAt?: number;
   updatedAt: number;
   /** The newest message's time (the list's order). */
   lastAt?: number;

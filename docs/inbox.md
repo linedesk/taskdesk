@@ -35,7 +35,9 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 - Mail: the whole mail thread. Slack: the channel's messages plus sub-thread replies with `reply` = the id of the message they answer (the page nests them under it). Channels without threads (Telegram, WhatsApp, SMS): the continuous chat as far back as the agent has it.
 - A new message from someone else opens a Done or Handled thread again (Needs you, unread).
 - States: `needs` (the person must decide), `draft` (a reply waits), `handled` (the agent did it), `fyi`, `done`. Snooze: `snoozeUntil`; it comes back by itself.
-- Done = archived in the channel, like Superhuman: when a mail thread with a connector becomes `done` (the person's E, the agent's sorting, or a Send), Taskdesk takes it out of the Gmail inbox in code (`archiveInCode`, `archiveThread` in the kit: label INBOX off); back from Done puts it in again. Other channels have nothing to archive.
+- The Inbox mirrors the real mailbox, both ways (like Superhuman):
+  - What the person (or an agent) does here happens there too, in code (`mirrorActions` + `mirrorInCode` in `server/inboxsync.ts`, `mirrorAction` in the kit): Gmail: Done archives the thread (label INBOX off), back from Done puts it in again, a snooze archives it until it ends (Gmail's own snooze has no API), read and unread set UNREAD. Slack: reading or closing a conversation marks it read (`conversations.mark`). Other channels: nothing.
+  - What happens in Gmail shows here: every sync lists the Gmail inbox (`in:inbox`, and which of it is unread). A thread archived in Gmail is Done here, one moved back into the Gmail inbox opens again, read and unread follow Gmail, and threads in the Gmail inbox the Inbox does not know yet are read in as history (no session; one the person wrote last as Handled). The whole inbox is mirrored, also the Promotions and Social tabs (as automatic mail). `applyMirror` in `server/inbox.ts`; a thread Taskdesk changed in Gmail in the last 3 minutes is left alone (`mirroredAt`, `MIRROR_QUIET`), and a list that is not whole (more than 500 threads) archives nothing.
 
 ## Sorting
 

@@ -151,8 +151,8 @@ test('snoozed threads come back when their time is up', async () => {
   const src = inbox.readInbox(null).sources[0];
   const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 't3', state: 'fyi', messages: [{ id: 'z', from: 'C', at: 1, text: 'hi' }] }, agentCtx)).body;
   await api('POST', `/api/inbox/threads/${t.id}`, { snoozeUntil: Date.now() + 1000, unread: false });
-  assert.equal(inbox.wakeSnoozed(null, Date.now()), 0);
-  assert.equal(inbox.wakeSnoozed(null, Date.now() + 5000), 1);
+  assert.equal(inbox.wakeSnoozed(null, Date.now()).length, 0);
+  assert.equal(inbox.wakeSnoozed(null, Date.now() + 5000).length, 1);
   const full = inbox.findThread(null, t.id)!;
   assert.equal(full.state, 'needs');
   assert.equal(full.unread, true);
@@ -330,4 +330,41 @@ test('sorting rules: only the person writes them, every agent reads them, automa
   assert.equal((await api('POST', `/api/inbox/threads/${t.id}`, { state: 'fyi' }, { ...LOCAL_CTX, via: task.id })).status, 200);
   await api('POST', '/api/inbox/rules', { rules: '' });
   assert.equal(inbox.rulesOf(null), '');
+});
+
+test('the mirror: what the person does goes to Gmail and Slack, and the Gmail inbox comes back (archived there = Done here)', async () => {
+  const acts = sync.mirrorActions;
+  const st = (state: string, unread = false, snoozeUntil?: number) => ({ state, unread, snoozeUntil }) as never;
+  assert.deepEqual(acts(st('needs', true), st('done', false), 'email'), ['archive', 'read']);
+  assert.deepEqual(acts(st('done'), st('needs'), 'email'), ['inbox']);
+  assert.deepEqual(acts(st('needs'), st('needs', false, 99), 'email'), ['archive'], 'snooze: out of the Gmail inbox');
+  assert.deepEqual(acts(st('needs'), st('needs', true), 'email'), ['unread']);
+  assert.deepEqual(acts(st('needs', true), st('needs', false), 'slack'), ['read']);
+  assert.deepEqual(acts(st('needs'), st('done'), 'slack'), ['read']);
+  assert.deepEqual(acts(st('needs'), st('done'), 'telegram'), []);
+  assert.deepEqual(acts(undefined, st('done'), 'email'), []);
+
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'mirror@example.com', connector: 'google-mirror' })).body.source;
+  const m = (ext: string, mine = false) => ({ ext, people: ['Ann'], messages: [{ id: `${ext}a`, from: mine ? 'Me' : 'Ann', fromMe: mine, at: 10, text: 'Hi' }], ...(mine ? { mine: true } : {}) });
+  assert.deepEqual(sync.syncSources(inbox.readInbox(null).sources).find((x) => x.id === src.id)!.known, []);
+  const now = Date.now();
+  // A thread found in the Gmail inbox by the mirror is history (no session); one the person wrote last waits (Handled).
+  const r = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [m('a'), { ...m('b'), history: true }, { ...m('c', true), history: true }], inbox: ['a', 'b', 'c'], unread: ['a'], inboxComplete: true }], now);
+  const th = (ext: string) => inbox.readInbox(null).threads.find((t) => t.source === src.id && t.ext === ext)!;
+  assert.deepEqual(r.map((x) => x.id), [th('a').id], 'only the really new message gets a session');
+  assert.equal(th('c').state, 'handled');
+  assert.deepEqual([th('a').unread, th('b').unread], [true, false], 'read state follows Gmail');
+  assert.deepEqual(sync.syncSources(inbox.readInbox(null).sources, inbox.readInbox(null).threads).find((x) => x.id === src.id)!.known!.sort(), ['a', 'b', 'c']);
+  // Archived in Gmail: Done here. Moved back into the Gmail inbox: open again. A list that is not whole archives nothing.
+  inbox.applyMirror(null, src.id, { inbox: ['a'], unread: [], complete: false }, now);
+  assert.notEqual(th('b').state, 'done');
+  inbox.applyMirror(null, src.id, { inbox: ['a'], unread: [], complete: true }, now);
+  assert.deepEqual([th('b').state, th('c').state, th('a').unread], ['done', 'done', false]);
+  inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: ['b'], complete: true }, now);
+  assert.deepEqual([th('b').state, th('b').unread], ['needs', true]);
+  // Right after Taskdesk changed it in Gmail, an older list does not undo it.
+  inbox.markMirrored(null, th('b').id, now);
+  await api('POST', `/api/inbox/threads/${th('b').id}`, { state: 'done' });
+  inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: [], complete: true }, now + 1000);
+  assert.equal(th('b').state, 'done');
 });
