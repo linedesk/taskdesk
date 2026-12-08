@@ -33,7 +33,7 @@ import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.
 import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { I, TaskMark } from "./icons.tsx";
+import { I } from "./icons.tsx";
 import { ago, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
@@ -215,15 +215,6 @@ function rowStatus(t: Task, v: View, run: number | null | undefined): string {
   const word = { bad: "Error", done: "Done", need: "Your turn", idle: "" }[kind];
   return word ? tr(word) : "";
 }
-const PENDING_LABEL: Record<string, string> = {
-  ask: "Question",
-  done: "Done",
-  reply: "Reply",
-  stopped: "Stopped",
-  error: "Error",
-  limit: "Usage limit",
-};
-
 const isTyping = () => {
   const el = document.activeElement as HTMLElement | null;
   return (
