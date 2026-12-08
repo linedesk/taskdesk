@@ -144,6 +144,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return action;
     case 'start-now': // a task that waits for room starts on this server: like resume
       return 'resume';
+    case 'retitle': // a new name for the task: what Rename may do
+      return 'rename';
     case 'rename':
     case 'delete':
     case 'command':
@@ -891,6 +893,12 @@ export function register(router: Router) {
         if (action === 'brief') {
           void summarize(task.id);
           return json(res, 200, { ok: true });
+        }
+        // Names the task again with the small model (and writes its summary again), over any title: a one-time rename.
+        if (action === 'retitle') {
+          await summarize(task.id, { force: true });
+          const t = getTask(task.id);
+          return json(res, 200, { ok: true, title: t?.title, brief: t?.brief });
         }
         if (action === 'archive') {
           stop(task.id);

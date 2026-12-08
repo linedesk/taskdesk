@@ -3122,11 +3122,11 @@ const briefing = new Set<string>();
 /**
  * Writes a one-sentence summary of the task (task.brief) and, like Claude Code's session titles, a short title with a
  * small model, in one call. The title replaces only the automatic one (the start of the text, `mayRetitle`): a title the
- * person, the agent or a to-do gave meanwhile stays.
+ * person, the agent or a to-do gave meanwhile stays. `force` (the task action `retitle`): both again, over any title.
  */
-export async function summarize(taskId: string) {
+export async function summarize(taskId: string, o: { force?: boolean } = {}) {
   const task = getTask(taskId);
-  if (!task || task.brief || briefing.has(taskId)) return;
+  if (!task || (task.brief && !o.force) || briefing.has(taskId)) return;
   briefing.add(taskId);
   let text = '';
   try {
@@ -3139,7 +3139,7 @@ export async function summarize(taskId: string) {
   const { title, brief } = parseBriefTitle(text);
   const now = getTask(taskId);
   if (!now) return;
-  const retitle = title && title !== now.title && mayRetitle(now);
+  const retitle = title && title !== now.title && (o.force || mayRetitle(now));
   if (brief || retitle) updateTask(taskId, { ...(brief ? { brief } : {}), ...(retitle ? { title } : {}) });
 }
 
