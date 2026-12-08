@@ -23,6 +23,11 @@ Connect codes are single use, valid 10 minutes and bound to your Taskdesk person
 `POST /chromebridge/pair` (only `chrome-extension://` origins) for your bridge token and keeps it in
 `chrome.storage.local`. The paste code is `tdc1.` + base64url of `{"s": <wss server url>, "c": <code>}`.
 
+The confirm page works only in a tab of its own, never in a frame (CSP `frame-ancestors 'none'` and a check in the
+page), shows the server as host:port, keeps Connect off for a second after it becomes visible, and asks a second time
+before it replaces a connection to another server. An older Windows or Linux desktop app (without the `chrome-extra`
+cap) gets an "update the desktop app" error instead of a partial extension.
+
 The extension needs no host permissions: `debugger`, `tabs`, `alarms` and `storage` only. It talks only to `wss://`
 servers (`ws://` only on localhost). Store listing text, permission justifications and screenshots: [`store/`](store/).
 

@@ -27,3 +27,26 @@ export function parseCode(text) {
     return { server: j.s, code: j.c }
   } catch { return null }
 }
+
+/** The server as host:port, the port always shown, so the person sees exactly which server asks. */
+export function originOf(server) {
+  try {
+    const u = new URL(String(server).replace(/^ws/, 'http'))
+    return `${u.hostname}:${u.port || (u.protocol === 'https:' ? '443' : '80')}`
+  } catch { return '' }
+}
+
+/** How long the confirm page keeps its Connect button off after it became visible (no fast-click into it). */
+export const ARM_MS = 1000
+
+/**
+ * What the confirm page may show. It refuses inside a frame (a hostile page could lay it, invisible, over a button of
+ * its own) and outside a tab of its own; `current` is the server this Chrome is connected to now ('' when none).
+ */
+export function confirmState({ framed, inTab, server, code, current }) {
+  if (framed) return { state: 'framed' }
+  if (!inTab) return { state: 'no-tab' }
+  if (!validServer(server) || !/^[0-9a-f]{32}$/.test(String(code || ''))) return { state: 'bad' }
+  const replaces = current && validServer(current) && originOf(current) !== originOf(server) ? originOf(current) : ''
+  return replaces ? { state: 'replace', replaces } : { state: 'ask', replaces: '' }
+}

@@ -123,7 +123,8 @@ function machine(home = os.homedir()) {
 /** What this computer can do for the server. `spawn` (task sessions, Taskdesk's own steps) only where the server's
  *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
  *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
-const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), ...(cua ? ['cua'] : [])];
+// "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
+const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : [])];
 
 /** The hello: who this computer is and what it can do. */
 function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false } = {}) {

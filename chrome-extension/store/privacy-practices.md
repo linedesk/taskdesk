@@ -16,7 +16,7 @@ Connect this Chrome to the person's own Taskdesk server, so that the person's Ta
 
 **Host permissions**: none. The extension requests no host permissions and injects no content scripts.
 
-**web_accessible_resources (connect.html)**: Taskdesk's own web page opens the extension's confirm page (`chrome-extension://<id>/connect.html#...`) when the person clicks Connect. The page only reads its own address fragment and shows the confirm question; it reads nothing from the page that opened it.
+**web_accessible_resources (connect.html)**: Taskdesk's own web page opens the extension's confirm page (`chrome-extension://<id>/connect.html#...`) when the person clicks Connect. The page only reads its own address fragment and shows the confirm question; it reads nothing from the page that opened it. It refuses to work inside a frame (`frame-ancestors 'none'` in the extension's CSP, plus a check in the page) or outside a tab of its own, shows the server's host and port, keeps its Connect button off for a second after it becomes visible, and asks a second time before it replaces an existing connection.
 
 **Remote code**: No. All code is in the package. The extension does not use eval, `new Function` or remote scripts. It exchanges only data (DevTools Protocol messages as JSON) with the person's own server.
 

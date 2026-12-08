@@ -275,3 +275,23 @@ test('extension bundle: every file for a developer install, store zip excludes p
   assert.equal(manifest.host_permissions, undefined, 'the store version asks for no host permissions');
   assert.deepEqual(manifest.web_accessible_resources[0].resources, ['connect.html']);
 });
+
+test('the confirm page refuses inside a frame or without a tab, and asks twice before it replaces a connection', async () => {
+  const ext = await import(new URL('../chrome-extension/extension/shared.js', import.meta.url).href);
+  const s = 'wss://td.example.com/chromebridge';
+  const c = '0123456789abcdef0123456789abcdef';
+  assert.equal(ext.confirmState({ framed: true, inTab: true, server: s, code: c, current: '' }).state, 'framed');
+  assert.equal(ext.confirmState({ framed: true, inTab: false, server: 'x', code: 'y', current: '' }).state, 'framed', 'framed wins over everything');
+  assert.equal(ext.confirmState({ framed: false, inTab: false, server: s, code: c, current: '' }).state, 'no-tab');
+  assert.equal(ext.confirmState({ framed: false, inTab: true, server: 'wss://evil.example/x', code: c, current: '' }).state, 'bad');
+  assert.equal(ext.confirmState({ framed: false, inTab: true, server: s, code: 'short', current: '' }).state, 'bad');
+  assert.deepEqual(ext.confirmState({ framed: false, inTab: true, server: s, code: c, current: '' }), { state: 'ask', replaces: '' });
+  assert.deepEqual(ext.confirmState({ framed: false, inTab: true, server: s, code: c, current: s }), { state: 'ask', replaces: '' }, 'same server: no warning');
+  assert.deepEqual(ext.confirmState({ framed: false, inTab: true, server: s, code: c, current: 'wss://old.example.org/chromebridge' }), { state: 'replace', replaces: 'old.example.org:443' });
+  assert.equal(ext.confirmState({ framed: false, inTab: true, server: 'wss://td.example.com:8443/chromebridge', code: c, current: s }).state, 'replace', 'another port is another server');
+  assert.equal(ext.originOf(s), 'td.example.com:443');
+  assert.equal(ext.originOf('ws://127.0.0.1:5710/chromebridge'), '127.0.0.1:5710');
+  assert.ok(ext.ARM_MS >= 1000);
+  const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/manifest.json'), 'utf8'));
+  assert.match(manifest.content_security_policy.extension_pages, /frame-ancestors 'none'/);
+});
