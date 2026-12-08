@@ -409,7 +409,7 @@ const rawApi = {
   switchAccount: (email: string, chrome: boolean) => call<{ ok: boolean; message: string; resumed: number }>('POST', '/api/accounts/switch', { email, chrome }),
   /** Single computer: forget an account added with setup-token, with its token (a saved login of the kit stays). */
   removeAccount: (email: string) => call('POST', `/api/accounts/${encodeURIComponent(email)}/delete`, {}),
-  loginAccount: (email: string) => call<{ terminalId: string }>('POST', '/api/accounts/login', { email }),
+  loginAccount: (email = '', method?: 'subscription' | 'console' | 'sso') => call<{ terminalId: string }>('POST', '/api/accounts/login', { email, method }),
   models: () => list<Model>('/api/models', 'model list'),
   places: (fresh = false) => list<Place>(`/api/places${fresh ? '?fresh=1' : ''}`, 'place list'),
   addPlace: (body: { name: string; ssh: string }) => call<Place>('POST', '/api/places', body),
@@ -423,6 +423,7 @@ const rawApi = {
   providerKey: (id: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/key`, {}),
   /** Shared server: my own key for this provider (kept in the token store, never sent back). */
   setProviderKey: (id: string, value: string) => call<ProviderStatus>('POST', `/api/providers/${id}/key`, { value }),
+  authorizeOpenRouter: (id: string) => call<{ url: string }>('POST', `/api/providers/${id}/authorize`, {}),
   providerLogin: (id: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/login`, {}),
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),

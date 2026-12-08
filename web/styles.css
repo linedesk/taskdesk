@@ -3853,3 +3853,8 @@ a.ib-at:hover { text-decoration: underline; }
 /* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
 .srow.unread .srow-title { font-weight: 700; }
 .phone .srow.unread .srow-title { font-weight: 800; }
+
+.tm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tm-alternatives { font-size: var(--fs-sm); color: var(--ink-muted); }
+.tm-alternatives summary { cursor: pointer; }
+.tm-alternatives[open] summary { margin-bottom: 8px; }
