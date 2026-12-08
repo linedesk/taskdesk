@@ -145,8 +145,9 @@ same() {
   local r; r="$(python3 "$OUT/diff.py" "$OUT/check.py" "$OUT/$1.png" "$OUT/$2.png" "$4" "$5" "$6" "$7")"
   if python3 -c "import sys; sys.exit(0 if float('$r') < 0.01 else 1)"; then echo "ok    $1 ($3 as in $2)"; else echo "FAIL  $1: $3 differs from $2 ($r)"; FAIL=1; fi
 }
-# The open Duo with a task open: the bottom band of both columns (reply box, list), left of the side strip.
-same_bottom() { same "$1" "$2" "at the bottom of the open Duo" .02 .88 .84 .99; }
+# The open Duo with a task open: the bottom band of the chat column (reply box), left of the side strip. The list on the
+# left may scroll differently after a pose change, so it is left out; left-behind glass reaches into the chat column.
+same_bottom() { same "$1" "$2" "at the bottom of the open Duo" .42 .90 .84 .99; }
 # The open Duo with no task open: the bottom of the right page, left of the side strip.
 clear_bottom() { clear "$1" "at the bottom of the empty right page" .45 .88 .80 .97; }
 # The closed Duo with the chat open: below the reply box, above the home indicator (the back button belongs in the strip).
