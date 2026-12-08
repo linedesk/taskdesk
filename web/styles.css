@@ -3775,10 +3775,9 @@ a.ib-at:hover { text-decoration: underline; }
 
 /* A working row's run time (RowTimer in App.tsx), right of the title; the phone keeps its own layout. */
 .srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
-.srow-tg { width: 34px; }
+.srow-bt { width: 16px; color: #8b5cf6; }
 .srow-tm { width: 52px; }
-.srow-bot { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8b5cf6; background: color-mix(in srgb, #8b5cf6 12%, transparent); border-radius: 5px; padding: 1px 5px; }
-/* A Bot shows the BOT tag column, not its face. */
+/* A Bot shows a robot glyph left of the time column, not its face. */
 .srow-face { display: none; }
 .srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
 

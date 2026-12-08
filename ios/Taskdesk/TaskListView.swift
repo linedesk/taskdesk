@@ -915,7 +915,7 @@ struct TaskRow: View {
         let kind = RowStatus.kind(task.rowInput)
         let text = task.rowText
         let since = task.busy && task.placeWait == nil ? task.turnStartedAt : nil
-        // One line, like the desktop sidebar: the icon, the title, a BOT tag column, then the run time while it works.
+        // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
         HStack(alignment: .center, spacing: 12) {
             RowMark(mark: RowStatus.mark(task.rowInput))
             if let owner { OwnerBadge(person: owner, showName: false) }
@@ -926,11 +926,7 @@ struct TaskRow: View {
             Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
-            if task.bot != nil {
-                Text("BOT").font(.system(size: 10, weight: .semibold)).tracking(0.4).foregroundStyle(Palette.violet)
-                    .padding(.horizontal, 5).padding(.vertical, 1).background(Palette.violet.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
-                    .frame(width: 38, alignment: .trailing)
-            }
+            if task.bot != nil { BotGlyph().frame(width: 20, alignment: .trailing) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
             } else if task.bot != nil {
@@ -1236,5 +1232,23 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         gestureRecognizer == interactivePopGestureRecognizer ? viewControllers.count > 1 : true
+    }
+}
+
+/// Lucide "bot", drawn in the 24-unit grid: marks a Bot's row, left of the run time.
+struct BotGlyph: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let k = min(size.width, size.height) / 24
+            var p = Path()
+            p.move(to: CGPoint(x: 12 * k, y: 8 * k)); p.addLine(to: CGPoint(x: 12 * k, y: 4 * k)); p.addLine(to: CGPoint(x: 8 * k, y: 4 * k))
+            p.addRoundedRect(in: CGRect(x: 4 * k, y: 8 * k, width: 16 * k, height: 12 * k), cornerSize: CGSize(width: 2 * k, height: 2 * k))
+            for (x1, y1, x2, y2) in [(2.0, 14.0, 4.0, 14.0), (20.0, 14.0, 22.0, 14.0), (15.0, 13.0, 15.0, 15.0), (9.0, 13.0, 9.0, 15.0)] {
+                p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
+            }
+            ctx.stroke(p, with: .color(Palette.violet), style: StrokeStyle(lineWidth: 2.2 * k, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
     }
 }

@@ -383,7 +383,7 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
     val p = LocalPalette.current
     val text = RowStatus.text(t, v)
     val since = if (t.busy) t.turnStartedAt else null
-    // One line, like the desktop sidebar: the icon, the title, a BOT tag column, then the run time while it works.
+    // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
     Row(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
@@ -405,14 +405,7 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }
-        if (t.bot != null) {
-            Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
-                Text(
-                    "BOT", color = VIOLET, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
-                    modifier = Modifier.background(VIOLET.copy(alpha = 0.12f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-        }
+        if (t.bot != null) Icon(Glyphs.SmartToy, null, tint = VIOLET, modifier = Modifier.padding(start = 6.dp).size(16.dp))
         if (since != null) {
             Box(Modifier.width(58.dp), contentAlignment = Alignment.CenterEnd) { RunTime(since.toLong()) }
         } else if (t.bot != null) {

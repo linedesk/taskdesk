@@ -34,7 +34,7 @@ import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { I, RowMark } from "./icons.tsx";
+import { BotGlyph, I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
@@ -5189,7 +5189,7 @@ export function App() {
                       );
                     })()}
                   </span>
-                  {t.bot && <span className="srow-col srow-tg"><span className="srow-bot" title={tr("Bot")}>{tr("Bot")}</span></span>}
+                  {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;
