@@ -9,7 +9,7 @@ test('items only show where they can exist', () => {
   const mac = itemsFor('mac').map((i) => i.id);
   const server = itemsFor('server').map((i) => i.id);
   assert.ok(mac.includes('cua') && mac.includes('chrome') && mac.includes('dictation') && mac.includes('awake') && !mac.includes('mac') && !mac.includes('logins'));
-  assert.ok(server.includes('mac') && server.includes('logins') && !server.includes('cua') && !server.includes('chrome') && !server.includes('dictation') && !server.includes('awake'));
+  assert.ok(server.includes('mac') && server.includes('logins') && server.includes('import') && !mac.includes('import') && !server.includes('cua') && !server.includes('chrome') && !server.includes('dictation') && !server.includes('awake'));
   for (const id of ['model', 'github', 'place', 'desktop', 'folders', 'connectors', 'mail', 'iphone', 'whatsapp', 'notify']) assert.ok(mac.includes(id as never) && server.includes(id as never), id);
 });
 
@@ -47,12 +47,12 @@ test('applyAction keeps the setup task', () => {
 });
 
 test('the order: model and place first, the desktop app before the rest, notifications last', () => {
-  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'github', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
+  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'import', 'place', 'desktop', 'github', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
   assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
 });
 
-test('on a server: model, GitHub, passwords and the phone first, then the rest in the list order', () => {
-  assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'logins', 'iphone', 'place', 'desktop', 'folders', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
+test('on a server: model, the import, GitHub, passwords and the phone first, then the rest in the list order', () => {
+  assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'import', 'github', 'logins', 'iphone', 'place', 'desktop', 'folders', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
   assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'place', 'desktop', 'github']);
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });

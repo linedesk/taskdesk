@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type ItemId = 'model' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
+export type ItemId = 'model' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
 export type DoneBy = 'agent' | 'person' | 'detected';
 export type Platform = 'mac' | 'server';
@@ -41,6 +41,28 @@ export const SETUP_ITEMS: SetupItem[] = [
       how: 'Check `GET /api/setup` (login) and `GET /api/providers`. With no account: a Claude login needs the person (`claude setup-token` in the embedded terminal, or the Accounts page); another provider\'s key goes into the key store only (`taskdesk secret set <NAME>`, hidden input), then add the provider with its defaults (`POST /api/providers` with only `kind`); a custom endpoint or another address needs an admin on a shared server.',
       you: 'Sign in to Claude, or type an API key into a hidden prompt',
       check: '`GET /api/providers`: the provider\'s status is ok; one short test turn answers',
+    },
+  },
+  {
+    id: 'import',
+    title: 'Import from your computer',
+    optional: true,
+    recommended: true,
+    about: 'Bring your setup over from your computer in one click: connectors and their keys, memory, your rules (CLAUDE.md), your git name, a password export.',
+    only: 'server',
+    manual: {
+      open: 'import',
+      label: 'Open Import',
+      steps: [
+        'Open the desktop app on your computer (Mac, Windows or Linux) and trust it in Settings › Your computer (⇧D).',
+        'Settings › Import from your computer (⇧D, I): Scan, tick what you want, Import. Each part says done, skipped or failed.',
+        'Without the desktop app: in a terminal on your Mac or Linux computer, taskdesk export-to <this server> brings the same over SSH.',
+      ],
+    },
+    agent: {
+      how: 'This is the person\'s own click: `/api/import-computer` refuses agents. When the computer is not connected yet, help with the `mac` item first. Then ask the person (one card) to open Settings › Import from your computer, scan, tick what they want and press Import; never read their keys or CLAUDE.md from the computer yourself. Without the desktop app, `taskdesk export-to <this server>` on their Mac or Linux computer does the same over SSH.',
+      you: 'Open Settings › Import from your computer, tick what you want, press Import',
+      check: '`GET /api/setup-items`: import done (Taskdesk marks it after an import with a part done)',
     },
   },
   {
@@ -278,9 +300,10 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
 ];
 
-/** The order on a server: what a fresh server needs first (a model, GitHub, the password manager, the phone), then
+/** The order on a server: what a fresh server needs first (a model, the setup from the person's computer, GitHub, the
+ *  password manager, the phone), then
  *  the rest in the list's order. */
-export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
+export const SERVER_FIRST: ItemId[] = ['model', 'import', 'github', 'logins', 'iphone'];
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
   const here = list.filter((i) => !i.only || i.only === platform);

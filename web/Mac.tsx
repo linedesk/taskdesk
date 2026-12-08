@@ -501,7 +501,7 @@ let logWish = false;
 export const openMacLog = () => void (logWish = true);
 
 /** ⇧D: the Mac channel. */
-export function MacDialog({ onClose }: { onClose: () => void }) {
+export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport?: () => void }) {
   const mac = useMac();
   const [error, setError] = useState("");
   const [allLog, setAllLog] = useState(false);
@@ -563,12 +563,13 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
       const k = e.key.toLowerCase();
       if (k === "a") setAuto(!auto.on);
       else if (k === "w") setLogOpen((o) => !o);
+      else if (k === "i" && onImport) onImport();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [s, auto.on, setAuto]);
+  }, [s, auto.on, setAuto, onImport]);
   return (
       <Surface onClose={onClose} className="team-dialog mac-dialog">
         <div className="mpage-head">
@@ -657,6 +658,16 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
               </label>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
+              {onImport && rows.length > 0 && (
+                <div className="mrow set-row" data-tip={`Connectors and their keys, memory, your rules and git from your ${cw} · I`}>
+                  <span className="set-label">
+                    Import from your {cw} <kbd>I</kbd>
+                  </span>
+                  <button type="button" className="btn sm" onClick={onImport}>
+                    Open ›
+                  </button>
+                </div>
+              )}
               <MacGuard guard={s.guard ?? null} online={s.online} />
               <ChromeBridgeRow online={s.online} />
               <MacLogins />

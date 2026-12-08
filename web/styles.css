@@ -3833,3 +3833,11 @@ a.ib-at:hover { text-decoration: underline; }
 /* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
 .srow.unread .srow-title { font-weight: 700; }
 .phone .srow.unread .srow-title { font-weight: 800; }
+
+/* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */
+.import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.import-tick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.import-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; }
+.tour-card .import-list { text-align: left; }
+.tour-card .import-list .mgroup { max-height: 40vh; overflow: auto; }
+.tour-card .import-list .mgroup > * { flex-shrink: 0; }

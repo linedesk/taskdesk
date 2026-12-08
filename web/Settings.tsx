@@ -22,6 +22,7 @@ export type SettingsId =
   | "connectors"
   | "folders"
   | "mac"
+  | "import"
   | "places"
   | "usage"
   | "memory"

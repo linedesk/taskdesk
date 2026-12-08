@@ -9,13 +9,16 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
+import { ImportComputer } from './ImportComputer.tsx';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
-type Screen = 'hello' | 'use' | 'model' | 'access' | 'how' | 'practice' | 'ready';
+type Screen = 'hello' | 'use' | 'model' | 'import' | 'access' | 'how' | 'practice' | 'ready';
 // The permissions screen only where the Mac app can show them (Mac, Electron).
 // 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
 const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'access', 'practice'] : ['hello', 'use', 'model', 'practice'];
+/** On a server, after the agent connection: what the person's computer has (connectors, keys, memory, rules), to bring along. */
+const withImport = (s: Screen[]): Screen[] => s.flatMap((x) => (x === 'model' ? ['model', 'import'] : [x]));
 /** The answers of the "How will you use Taskdesk?" screen. */
 const USES: { dev: boolean; key: string; title: string; about: string }[] = [
   { dev: false, key: '1', title: 'Everyday work', about: 'Research, email, documents, planning, errands. Taskdesk keeps folders, code and model details out of your way.' },
@@ -35,15 +38,19 @@ export function Onboarding({
   /** The saved Developer switch: the tour from ⌘K (no 'use' screen) words the steps for it. */
   developer?: boolean;
 }) {
-  const SCREENS = firstRun ? FIRST_RUN : TOUR;
+  const [setup, setSetup] = useState<SetupInfo | null>(null);
+  const SCREENS = useMemo(() => (firstRun ? (setup?.mode === 'server' ? withImport(FIRST_RUN) : FIRST_RUN) : TOUR), [firstRun, setup?.mode]);
   // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
+  // The import screen is only known once the setup info is in, so resume against the list that has it.
   const store = typeof localStorage === 'undefined' ? null : localStorage;
-  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen(SCREENS, store) : SCREENS[0]));
+  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen(withImport(FIRST_RUN), store) : SCREENS[0]));
   useEffect(() => {
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
   const [name, setName] = useState('');
-  const [setup, setSetup] = useState<SetupInfo | null>(null);
+  // The import screen's own keys (S, 1–9, ⌘↵): every key passes the tour first.
+  const importKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  const bindImportKeys = useCallback((fn: ((e: KeyboardEvent) => boolean) | null) => void (importKeys.current = fn), []);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
   const [connecting, setConnecting] = useState(false);
   // The answer of the 'use' screen (null: not picked yet).
@@ -118,6 +125,10 @@ export function Onboarding({
     const onKey = (e: KeyboardEvent) => {
       if (screen === 'model' && connecting && !ready) return;
       e.stopPropagation();
+      if (screen === 'import' && importKeys.current?.(e)) {
+        e.preventDefault();
+        return;
+      }
       if (screen === 'use' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const u = USES.find((x) => x.key === e.key);
         if (u) {
@@ -312,6 +323,20 @@ export function Onboarding({
                 <span className="tour-wait">Connect one to go on</span>
               </div>
             )}
+          </section>
+        )}
+
+        {screen === 'import' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Your computer</p>
+            <h1>Bring your setup along.</h1>
+            <p className="tour-lede">
+              Your connectors and their keys, your memory and your rules from your computer, so agents here work as they do there. Logins are not copied: you sign in here once. You can do this later in Settings.
+            </p>
+            <div className="import-list">
+              <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} />
+            </div>
+            <Footer onNext={next} onBack={back} />
           </section>
         )}
 
