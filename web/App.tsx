@@ -4795,19 +4795,6 @@ export function App() {
       className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !inboxThread ? " with-panel" : ""}` : showPreview || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !inboxThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
-      {!phone && (
-        <div className="frame-nav">
-          <button type="button" className="icon-btn" aria-label={sideOff ? "Show sidebar" : "Hide sidebar"} data-tip={`${sideOff ? "Show" : "Hide"} sidebar · ⌘B`} onClick={toggleSide}>
-            <I.sidebar />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Back" data-tip="Back · ⌘[" disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
-            <I.back />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Forward" data-tip="Forward · ⌘]" disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
-            <I.forward />
-          </button>
-        </div>
-      )}
       <Dividers />
       <aside className="side">
         <div className="side-top">
@@ -5521,6 +5508,21 @@ export function App() {
             </span>
           </span>
         </button>
+      )}
+      {/* Last in the DOM on purpose: Electron applies drag regions in DOM order, not by z-index, so the
+         sidebar's and the heads' drag strips (later in the page) would swallow these buttons' clicks. */}
+      {!phone && (
+        <div className="frame-nav">
+          <button type="button" className="icon-btn" aria-label={sideOff ? "Show sidebar" : "Hide sidebar"} data-tip={`${sideOff ? "Show" : "Hide"} sidebar · ⌘B`} onClick={toggleSide}>
+            <I.sidebar />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Back" data-tip="Back · ⌘[" disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
+            <I.back />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Forward" data-tip="Forward · ⌘]" disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
+            <I.forward />
+          </button>
+        </div>
       )}
     </div>
     </TaskActions.Provider>
