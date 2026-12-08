@@ -64,6 +64,8 @@ AS
 }
 # The app, launched with a task open.
 launch() {
+  # A close request an earlier run left behind would close the task right after the launch.
+  rm -f "$(xcrun simctl get_app_container "$DEV" dev.taskdesk.mobile data 2>/dev/null)/tmp/demoCloseNow"
   SHOTS_DISPLAY=primary "$SHOT" _launch 7 -demoOpen demo-long -demoCloseWatch 1 >/dev/null 2>&1 || true; rm -f "$ROOT/ios-shots/_launch.png"
 }
 # The open task closes (as back, archive or "nothing else needs you" close it).
@@ -138,7 +140,8 @@ clear_under_reply() { clear "$1" "under the reply box" .30 .60 .945 .965; }
 
 # 1. Open: a task closes in the split view.
 case1() {
-  pose Open; launch; inner 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
+  # The first launch after unfolding may find the inner screen still dark: the reference is the second.
+  pose Open; launch; launch; inner 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
 }
 # 2. Open → Closed → Open → Closed → Open with a task open, then it closes.
 case2() {
