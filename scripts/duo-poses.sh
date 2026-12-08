@@ -97,29 +97,55 @@ bg = sorted(px)[len(px) // 2]
 off = sum(1 for q in px if max(abs(q[k] - bg[k]) for k in range(3)) > 5)
 print(f'{off / len(px):.4f}')
 PY
+# The same part of two shots (fractions of their size): how much of it differs.
+cat > "$OUT/diff.py" <<'PY'
+import sys
+# png() of check.py (its first part).
+src = open(sys.argv[1]).read()
+png = {}; exec(src.split('w, h, bpp, rows = png')[0], png); png = png['png']
+w, h, bpp, a = png(sys.argv[2]); w2, h2, _, b = png(sys.argv[3])
+if (w, h) != (w2, h2): print('1.0000'); sys.exit()
+x0, x1, y0, y1 = map(float, sys.argv[4:8])
+n = off = 0
+for y in range(int(h * y0), int(h * y1), 2):
+    for x in range(int(w * x0), int(w * x1), 2):
+        n += 1; off += max(abs(a[y][x * bpp + k] - b[y][x * bpp + k]) for k in range(3)) > 5
+print(f'{off / n:.4f}')
+PY
 # clear <shot> <what> x0 x1 y0 y1: that part of the shot (fractions of its size) is plain background.
 clear() {
   local r; r="$(python3 "$OUT/check.py" "$OUT/$1.png" "$3" "$4" "$5" "$6")"
   if python3 -c "import sys; sys.exit(0 if float('$r') < 0.003 else 1)"; then echo "ok    $1 ($2 clear)"; else echo "FAIL  $1: something is drawn $2 ($r)"; FAIL=1; fi
 }
+# same <shot> <reference> <what> x0 x1 y0 y1: that part looks as in the reference (the same pose, freshly launched).
+# Left-behind glass sits over the reply box and the list, where plain background cannot be expected.
+same() {
+  local r; r="$(python3 "$OUT/diff.py" "$OUT/check.py" "$OUT/$1.png" "$OUT/$2.png" "$4" "$5" "$6" "$7")"
+  if python3 -c "import sys; sys.exit(0 if float('$r') < 0.01 else 1)"; then echo "ok    $1 ($3 as in $2)"; else echo "FAIL  $1: $3 differs from $2 ($r)"; FAIL=1; fi
+}
+# The open Duo with a task open: the bottom band of both columns (reply box, list), left of the side strip.
+same_bottom() { same "$1" "$2" "at the bottom of the open Duo" .02 .88 .84 .99; }
 # The open Duo with no task open: the bottom of the right page, left of the side strip.
 clear_bottom() { clear "$1" "at the bottom of the empty right page" .45 .88 .80 .97; }
 # The closed Duo with the chat open: below the reply box, above the home indicator (the back button belongs in the strip).
 clear_under_reply() { clear "$1" "under the reply box" .30 .60 .945 .965; }
 
 # 1. Open: a task closes in the split view.
-pose Open; launch; inner 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
+pose Open; launch; inner 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
 # 2. Open → Closed → Open → Closed → Open with a task open, then it closes.
-launch; pose Closed; outer 2-closed-chat; clear_under_reply 2-closed-chat; pose Open; inner 2-reopened-chat; pose Closed; outer 2-closed-again; clear_under_reply 2-closed-again; pose Open
-inner 2-open-chat; close_task; inner 2-closed-task; clear_bottom 2-closed-task
+launch; pose Closed; outer 2-closed-chat; clear_under_reply 2-closed-chat; pose Open; inner 2-reopened-chat; same_bottom 2-reopened-chat 1-open-chat; pose Closed; outer 2-closed-again; clear_under_reply 2-closed-again; pose Open
+inner 2-open-chat; same_bottom 2-open-chat 1-open-chat; close_task; inner 2-closed-task; clear_bottom 2-closed-task
 # 3. Closed: back to the list, then unfold.
 pose Closed; launch; close_task; outer 3-closed-list; pose Open; inner 3-opened-list; clear_bottom 3-opened-list
 # 4. Partly folded and back with a task open, then it closes.
-launch; pose "Partially Open"; inner 4-partly-chat; pose Open; pose Closed; outer 4-closed-chat; clear_under_reply 4-closed-chat; pose Open
-close_task; inner 4-closed-task; clear_bottom 4-closed-task
+launch; pose "Partially Open"; inner 4-partly-chat; pose Open; inner 4-open-chat; same_bottom 4-open-chat 1-open-chat; pose Closed; outer 4-closed-chat; clear_under_reply 4-closed-chat; pose Open
+inner 4-reopened-chat; same_bottom 4-reopened-chat 1-open-chat; close_task; inner 4-closed-task; clear_bottom 4-closed-task
 # 5. Folded and unfolded while the app is in the background, then the task closes.
 pose Closed; launch; xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 2
-pose Open; xcrun simctl launch "$DEV" dev.taskdesk.mobile >/dev/null; sleep 4; inner 5-back-chat
+pose Open; xcrun simctl launch "$DEV" dev.taskdesk.mobile >/dev/null; sleep 4; inner 5-back-chat; same_bottom 5-back-chat 1-open-chat
 close_task; inner 5-closed-task; clear_bottom 5-closed-task
+# 6. Launched folded with a task open, then unfolded (the phone mostly lives folded).
+pose Closed; launch; outer 6-closed-chat; clear_under_reply 6-closed-chat; pose Open; inner 6-unfolded-chat; same_bottom 6-unfolded-chat 1-open-chat
+pose "Partially Open"; pose Open; inner 6-unfolded-again; same_bottom 6-unfolded-again 1-open-chat
 echo "shots: $OUT"
 exit $FAIL
