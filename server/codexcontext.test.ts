@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compactCodexThread, readCodexContext } from './codexcontext.ts';
+import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext } from './codexcontext.ts';
 
 function appServer() {
   const script = `
@@ -13,6 +13,13 @@ function appServer() {
     });
     lines.on('line', (line) => {
       const { id, method, params } = JSON.parse(line);
+      if (method === 'thread/turns/list') {
+        return reply({ id, result: { data: [{ id: 'previous', status: 'completed' }] } });
+      }
+      if (method === 'thread/fork') {
+        const forked = params.threadId === 'thread' && params.lastTurnId === 'previous';
+        return reply({ id, result: { thread: { id: forked ? 'new-thread' : params.threadId } } });
+      }
       if (id) reply({ id, result: {} });
       if (method === 'thread/resume') {
         usage('different-thread', 99);
@@ -44,4 +51,11 @@ test('cancels a compact request without waiting for the engine', async () => {
   const result = compactCodexThread(appServer(), 'thread', controller.signal);
   controller.abort();
   assert.equal(await result, undefined);
+});
+
+test('uses the completed Codex turn as the inclusive native fork boundary', async () => {
+  const turn = await lastCodexTurn(appServer(), 'thread');
+  assert.equal(turn, 'previous');
+  assert.equal(await forkCodexThread(appServer(), 'thread', turn), 'new-thread');
+  assert.equal(await forkCodexThread(appServer(), 'thread', 'unknown'), undefined);
 });

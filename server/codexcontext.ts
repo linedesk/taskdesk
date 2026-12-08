@@ -12,16 +12,32 @@ export function codexUsage(params: Record<string, unknown> | undefined, threadId
     && typeof capacity === 'number' && Number.isSafeInteger(capacity) && capacity > 0) return { used, capacity };
 }
 
-/** Resume the saved thread's metadata to receive its latest context report. No model turn is started. */
-export async function readCodexContext(child: ChildProcess, threadId: string): Promise<ContextUsage | undefined> {
-  return (await threadOperation(child, threadId))?.usage;
+type Operation =
+  | { kind: 'context' }
+  | { kind: 'compact'; signal: AbortSignal }
+  | { kind: 'lastTurn' }
+  | { kind: 'fork'; lastTurnId: string };
+
+type Result = { usage?: ContextUsage; id?: string };
+
+export async function readCodexContext(child: ChildProcess, threadId: string) {
+  return (await threadOperation(child, threadId, { kind: 'context' }))?.usage;
 }
 
 export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal) {
-  return threadOperation(child, threadId, signal);
+  return threadOperation(child, threadId, { kind: 'compact', signal });
 }
 
-async function threadOperation(child: ChildProcess, threadId: string, compact?: AbortSignal): Promise<{ usage?: ContextUsage } | undefined> {
+export async function lastCodexTurn(child: ChildProcess, threadId: string) {
+  return (await threadOperation(child, threadId, { kind: 'lastTurn' }))?.id;
+}
+
+export async function forkCodexThread(child: ChildProcess, threadId: string, lastTurnId: string) {
+  return (await threadOperation(child, threadId, { kind: 'fork', lastTurnId }))?.id;
+}
+
+async function threadOperation(child: ChildProcess, threadId: string, operation: Operation): Promise<Result | undefined> {
+  const compact = operation.kind === 'compact' ? operation.signal : undefined;
   const { stdin, stdout, stderr } = child;
   if (!stdin || !stdout) {
     child.kill();
@@ -34,7 +50,7 @@ async function threadOperation(child: ChildProcess, threadId: string, compact?: 
     let usage: ContextUsage | undefined;
     let compactTurn: string | undefined;
     const abort = () => finish();
-    const finish = (result?: { usage?: ContextUsage }) => {
+    const finish = (result?: Result) => {
       if (finished) return;
       finished = true;
       compact?.removeEventListener('abort', abort);
@@ -53,16 +69,26 @@ async function threadOperation(child: ChildProcess, threadId: string, compact?: 
         const m = JSON.parse(line);
         if (m.id === 1 && m.result) {
           send({ method: 'initialized' });
-          send({ id: 2, method: 'thread/resume', params: { threadId, excludeTurns: true } });
+          if (operation.kind === 'fork') {
+            send({ id: 3, method: 'thread/fork', params: { threadId, lastTurnId: operation.lastTurnId, excludeTurns: true } });
+          } else {
+            send({ id: 2, method: 'thread/resume', params: { threadId, excludeTurns: true } });
+          }
         } else if (m.id === 2 && m.result && compact) {
           send({ id: 3, method: 'thread/compact/start', params: { threadId } });
+        } else if (m.id === 2 && m.result && operation.kind === 'lastTurn') {
+          send({ id: 3, method: 'thread/turns/list', params: { threadId, limit: 1 } });
+        } else if (m.id === 3 && m.result && (operation.kind === 'lastTurn' || operation.kind === 'fork')) {
+          const turn = m.result.data?.[0];
+          const id = operation.kind === 'fork' ? m.result.thread?.id : turn?.status === 'completed' ? turn.id : null;
+          finish(typeof id === 'string' && id && id !== threadId ? { id } : undefined);
         } else if (m.error && (m.id === 1 || m.id === 2 || m.id === 3)) {
           finish();
         } else if (m.method === 'thread/tokenUsage/updated') {
           const report = codexUsage(m.params, threadId);
           if (report) {
             usage = report;
-            if (!compact) finish({ usage });
+            if (operation.kind === 'context') finish({ usage });
           }
         } else if (compact && m.params?.threadId === threadId) {
           if (m.method === 'turn/started') {

@@ -1,5 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
-import { compactCodexThread, readCodexContext } from './codexcontext.ts';
+import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
@@ -1805,14 +1805,19 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
 const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
+function codexEnv(useServiceKey: boolean) {
+  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
+  // A single-user service can use its own OpenAI key if no provider key is set.
+  if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  return env;
+}
+
 /** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
  *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const key = readKeyFor(p.key, owner?.id ?? null);
-  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
-  // Single-user: Codex may bill the service's own OPENAI_API_KEY (flatRate in limitFallback counts it); never another person's.
-  if (!owner && !key && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  const env = codexEnv(!owner && !key);
   if (owner) {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
     // TASKDESK_MCP_TOKEN: the task's token for its connectors (env_http_headers), a secret of the unit, never argv.
@@ -1912,20 +1917,25 @@ function endEngineTurn(task: Task) {
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
-function codexAppServer(task: Task) {
+function codexAppServer(task: Task, provider: Provider, operation = 'context') {
   const bin = codexBin();
   if (!bin) return;
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
-  return isMultiplayer()
-    ? runAs(taskOwner(task), 'codex', args, { cwd: task.cwd, unit: unitForTask(`rpc-${task.id}`) })
-    : spawn(bin, args, { cwd: task.cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+  if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
+  if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
+  const owner = isMultiplayer() ? taskOwner(task) : null;
+  const key = readKeyFor(provider.key, owner?.id ?? null);
+  const credentials: Record<string, string> = key ? { CODEX_API_KEY: key } : {};
+  return owner
+    ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials })
+    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 async function refreshCodexContext(task: Task, provider: Provider) {
   const sessionId = getTask(task.id)?.sessionId;
   if (!sessionId) return;
   try {
-    const child = codexAppServer(task);
+    const child = codexAppServer(task, provider);
     if (!child) return;
     const usage = await readCodexContext(child, sessionId);
     const current = getTask(task.id);
@@ -1944,7 +1954,7 @@ async function compactCodex(task: Task, run: Run, provider: Provider) {
     run.outcome.error = 'Send a message to Codex before compacting this conversation.';
     return;
   }
-  const child = codexAppServer(task);
+  const child = codexAppServer(task, provider, 'compact');
   const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal);
   if (run.abort.signal.aborted) return;
   if (!result) {
@@ -1958,12 +1968,22 @@ async function compactCodex(task: Task, run: Run, provider: Provider) {
   run.compact = { before, after, manual: true, row: row.id };
 }
 
-async function runCodex(task: Task, run: Run, provider: Provider, message: string) {
+async function runCodex(task: Task, run: Run, provider: Provider, message: string, evIds: string[]) {
   try {
     if (message.trim() === '/compact') {
       await compactCodex(task, run, provider);
       return;
     }
+    if (task.sessionId && evIds.length === 1 && !task.incognito) {
+      // Capture the engine position before sending the message. Multiple queued messages share one
+      // Codex turn, so only a single-message turn can unambiguously be mapped back to a chat event.
+      const child = codexAppServer(task, provider, 'boundary');
+      const turnId = child && await lastCodexTurn(child, task.sessionId);
+      if (turnId && !run.abort.signal.aborted) {
+        patchEvent(task.id, evIds[0], { codexParent: { threadId: task.sessionId, turnId } });
+      }
+    }
+    if (run.abort.signal.aborted) return;
     await codexTurn(task, run, provider, message);
     if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) await refreshCodexContext(task, provider);
   } finally {
@@ -2043,7 +2063,7 @@ async function memoryText(task: Task, who: MemoryWho): Promise<string> {
 /** One turn of a task, per engine (engines.ts says what each can do). A new engine is one entry here. */
 const ENGINE_TURNS: Record<Engine, (task: Task, run: Run, provider: Provider, message: string, evIds: string[]) => Promise<void>> = {
   claude: runClaude,
-  codex: (task, run, provider, message) => runCodex(task, run, provider, message),
+  codex: runCodex,
   antigravity: (task, run, provider, message) => runAntigravity(task, run, provider, message),
 };
 
@@ -3568,6 +3588,20 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
   if (!task) throw new Error('No such task.');
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user') throw new Error('No such message.');
+  const provider = getProvider(task.provider);
+  if (engineOf(provider) === 'codex') {
+    const parent = ev.codexParent;
+    if (!parent || parent.threadId !== task.sessionId || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place))) {
+      return { sessionId: null, lastUuid: null };
+    }
+    try {
+      const child = codexAppServer(task, provider, 'fork');
+      const sessionId = child && await forkCodexThread(child, parent.threadId, parent.turnId);
+      return { sessionId: sessionId ?? null, lastUuid: null };
+    } catch {
+      return { sessionId: null, lastUuid: null };
+    }
+  }
   if (!ev.uuid || !task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId) || isMultiplayer() || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place)) || !can(engineOf(getProvider(task.provider)), 'forkSession')) return { sessionId: null, lastUuid: null };
   const parent = await parentOf(task, ev);
   if (!parent) return { sessionId: null, lastUuid: null };
