@@ -5689,6 +5689,7 @@ export function App() {
       {tour && (
         <Onboarding
           firstRun={firstStart.current}
+          developer={featOn("developer")}
           onFinish={(then) => {
             setTour(false);
             firstStart.current = false;
