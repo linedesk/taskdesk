@@ -1,5 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
-import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext } from './codexcontext.ts';
+import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
@@ -1974,18 +1974,27 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
       await compactCodex(task, run, provider);
       return;
     }
-    if (task.sessionId && evIds.length === 1 && !task.incognito) {
-      // Capture the engine position before sending the message. Multiple queued messages share one
-      // Codex turn, so only a single-message turn can unambiguously be mapped back to a chat event.
+    // Several queued messages can be sent together as one Codex turn. They don't have individual boundaries.
+    const eventId = evIds.length === 1 && !task.incognito ? evIds[0] : undefined;
+    let parentId: string | undefined;
+    if (task.sessionId && eventId) {
       const child = codexAppServer(task, provider, 'boundary');
-      const turnId = child && await lastCodexTurn(child, task.sessionId);
-      if (turnId && !run.abort.signal.aborted) {
-        patchEvent(task.id, evIds[0], { codexParent: { threadId: task.sessionId, turnId } });
+      parentId = child && await lastCodexTurn(child, task.sessionId);
+      if (parentId && !run.abort.signal.aborted) {
+        patchEvent(task.id, eventId, { codexPosition: { threadId: task.sessionId, parentId } });
       }
     }
     if (run.abort.signal.aborted) return;
     await codexTurn(task, run, provider, message);
-    if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) await refreshCodexContext(task, provider);
+    if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
+      await refreshCodexContext(task, provider);
+      const threadId = getTask(task.id)?.sessionId;
+      if (eventId && threadId) {
+        const child = codexAppServer(task, provider, 'completed');
+        const turnId = child && await lastCodexTurn(child, threadId);
+        if (turnId && turnId !== parentId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
+      }
+    }
   } finally {
     endEngineTurn(task);
   }
@@ -3425,8 +3434,9 @@ async function untilRewound(taskId: string) {
 /** A user message the person can go back to: it went into the task's current Claude Code session. */
 function rewindable(task: Task, eventId: string): UserEv {
   const ev = getEvents(task.id).find((e) => e.id === eventId);
-  if (!ev || ev.kind !== 'user' || !ev.uuid || ev.queued) throw new Error('Taskdesk cannot go back to this message (it is from before Taskdesk kept checkpoints, or the agent has not read it yet).');
-  if (!task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId)) throw new Error('This message is from an earlier session of this task (it moved to another place or model), so Taskdesk cannot go back to it.');
+  if (!ev || ev.kind !== 'user' || ev.hidden || ev.queued || !(ev.uuid || ev.codexPosition?.turnId)) throw new Error('Taskdesk cannot go back to this message (it is from before Taskdesk kept checkpoints, or the agent has not read it yet).');
+  const threadId = ev.codexPosition?.threadId ?? ev.sessionId;
+  if (!task.sessionId || (threadId && threadId !== task.sessionId)) throw new Error('This message is from an earlier session of this task (it moved to another place or model), so Taskdesk cannot go back to it.');
   return ev;
 }
 
@@ -3510,6 +3520,12 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   const ev = rewindable(task, eventId);
   const list = getEvents(taskId);
   const later = list.length - list.findIndex((e) => e.id === eventId);
+  if (engineOf(getProvider(task.provider)) === 'codex') {
+    return {
+      files: { canRewind: false, error: 'Codex can rewind conversation history only.' },
+      conversation: { ok: !!ev.codexPosition?.turnId, later },
+    };
+  }
   let files: FilesPreview;
   try {
     const live = running.get(taskId)?.q;
@@ -3544,6 +3560,23 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   if (!task) throw new Error('No such task.');
   const ev = rewindable(task, eventId);
   if (!opts.code && !opts.conversation) throw new Error('Nothing to restore.');
+  const provider = getProvider(task.provider);
+  if (engineOf(provider) === 'codex') {
+    if (opts.code) throw new Error('Codex can rewind conversation history only.');
+    if (running.has(taskId)) throw new Error('Stop Codex before rewinding its conversation.');
+    const position = ev.codexPosition;
+    if (!position?.turnId) throw new Error('Taskdesk has no Codex conversation checkpoint for this message.');
+    const child = codexAppServer(task, provider, 'rewind');
+    if (!child || !await revertCodexThread(child, position.threadId, position.turnId)) {
+      throw new Error('Codex could not rewind its conversation.');
+    }
+    const list = getEvents(taskId);
+    for (const later of list.slice(list.findIndex((e) => e.id === eventId))) patchEvent(taskId, later.id, { hidden: 'rewound' });
+    updateTask(taskId, { reportedContext: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
+    addEvent(taskId, { kind: 'status', text: 'Rewound the Codex conversation.' });
+    await refreshCodexContext(task, provider);
+    return { text: ev.text, files: null };
+  }
   const parent = opts.conversation ? await parentOf(task, ev) : null;
   if (opts.conversation && parent === undefined) throw new Error('Taskdesk does not know where this message sits in the session, so it cannot rewind the conversation. Restoring the code still works.');
   if (running.has(taskId)) {
@@ -3590,13 +3623,13 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
   if (!ev || ev.kind !== 'user') throw new Error('No such message.');
   const provider = getProvider(task.provider);
   if (engineOf(provider) === 'codex') {
-    const parent = ev.codexParent;
-    if (!parent || parent.threadId !== task.sessionId || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place))) {
+    const parent = ev.codexPosition;
+    if (!parent?.parentId || parent.threadId !== task.sessionId || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place))) {
       return { sessionId: null, lastUuid: null };
     }
     try {
       const child = codexAppServer(task, provider, 'fork');
-      const sessionId = child && await forkCodexThread(child, parent.threadId, parent.turnId);
+      const sessionId = child && await forkCodexThread(child, parent.threadId, parent.parentId);
       return { sessionId: sessionId ?? null, lastUuid: null };
     } catch {
       return { sessionId: null, lastUuid: null };

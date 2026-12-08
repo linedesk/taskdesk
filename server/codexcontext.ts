@@ -16,7 +16,8 @@ type Operation =
   | { kind: 'context' }
   | { kind: 'compact'; signal: AbortSignal }
   | { kind: 'lastTurn' }
-  | { kind: 'fork'; lastTurnId: string };
+  | { kind: 'fork'; lastTurnId: string }
+  | { kind: 'revert'; beforeTurnId: string };
 
 type Result = { usage?: ContextUsage; id?: string };
 
@@ -34,6 +35,10 @@ export async function lastCodexTurn(child: ChildProcess, threadId: string) {
 
 export async function forkCodexThread(child: ChildProcess, threadId: string, lastTurnId: string) {
   return (await threadOperation(child, threadId, { kind: 'fork', lastTurnId }))?.id;
+}
+
+export async function revertCodexThread(child: ChildProcess, threadId: string, beforeTurnId: string) {
+  return !!await threadOperation(child, threadId, { kind: 'revert', beforeTurnId });
 }
 
 async function threadOperation(child: ChildProcess, threadId: string, operation: Operation): Promise<Result | undefined> {
@@ -78,6 +83,10 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
           send({ id: 3, method: 'thread/compact/start', params: { threadId } });
         } else if (m.id === 2 && m.result && operation.kind === 'lastTurn') {
           send({ id: 3, method: 'thread/turns/list', params: { threadId, limit: 1 } });
+        } else if (m.id === 2 && m.result && operation.kind === 'revert') {
+          send({ id: 3, method: 'thread/revert', params: { threadId, beforeTurnId: operation.beforeTurnId } });
+        } else if (m.id === 3 && m.result && operation.kind === 'revert') {
+          finish(m.result.thread?.id === threadId ? {} : undefined);
         } else if (m.id === 3 && m.result && (operation.kind === 'lastTurn' || operation.kind === 'fork')) {
           const turn = m.result.data?.[0];
           const id = operation.kind === 'fork' ? m.result.thread?.id : turn?.status === 'completed' ? turn.id : null;

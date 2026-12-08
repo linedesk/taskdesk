@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext } from './codexcontext.ts';
+import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 
 function appServer() {
   const script = `
@@ -15,6 +15,11 @@ function appServer() {
       const { id, method, params } = JSON.parse(line);
       if (method === 'thread/turns/list') {
         return reply({ id, result: { data: [{ id: 'previous', status: 'completed' }] } });
+      }
+      if (method === 'thread/revert') {
+        return params.beforeTurnId === 'previous'
+          ? reply({ id, result: { thread: { id: params.threadId } } })
+          : reply({ id, error: { code: -32602 } });
       }
       if (method === 'thread/fork') {
         const forked = params.threadId === 'thread' && params.lastTurnId === 'previous';
@@ -58,4 +63,9 @@ test('uses the completed Codex turn as the inclusive native fork boundary', asyn
   assert.equal(turn, 'previous');
   assert.equal(await forkCodexThread(appServer(), 'thread', turn), 'new-thread');
   assert.equal(await forkCodexThread(appServer(), 'thread', 'unknown'), undefined);
+});
+
+test('rewinds only when Codex confirms the native history replacement', async () => {
+  assert.equal(await revertCodexThread(appServer(), 'thread', 'previous'), true);
+  assert.equal(await revertCodexThread(appServer(), 'thread', 'unknown'), false);
 });
