@@ -84,3 +84,12 @@ test('out-of-process iframes fill nothing: the main frame answers', async () => 
   assert.equal(r.ok, false);
   assert.equal(r.host, 'chrome.google.com');
 });
+
+test('the main frame moved to another host: its out-of-process frames get nothing', async () => {
+  const targets = [{ targetId: 'pay', type: 'iframe', parentId: 'T' }];
+  const f = fake(null, { main: { ...none('attacker.example'), error: 'host' }, payframe: filled('accounts.example.com') }, targets, { T: { frame: { id: 'main' } }, pay: { frame: { id: 'payframe' } } });
+  const r = await fillTab(f.cdp, 'T', { hosts: ['accounts.example.com'], tabHost: 'accounts.example.com', otp: '1', submit: true });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'host');
+  assert.equal(f.calls.includes('Target.getTargets'), false);
+});

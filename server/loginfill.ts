@@ -30,9 +30,9 @@ export const FILL_FN = `function (req) {
   const inputs = [...document.querySelectorAll('input')].filter(vis);
   const text = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('autocomplete'), ...[...(e.labels || [])].map((l) => l.textContent)].join(' ');
   // Also TANs (smsTAN, mTAN, pushTAN: banks, TK) and the German words for a code.
-  const otpRe = /one-time|otp|totp|2fa|mfa|two.?factor|verification.?code|security.?code|auth.*code|passcode|^code$|(^|[^a-z])(sms|m|push|i|chip|photo)?tan([^a-z]|$)|best(ä|ae|a)tigungs.?code|sicherheits.?code|einmal.?(code|kennwort|passwort)|freischalt.?code|pr(ü|ue|u)f.?code|enter.{0,20}code|\\d.?digit.?code|code.?eingeben/i;
+  const otpRe = /one-time|otp|totp|2fa|mfa|two.?factor|verification.?code|security.?code|auth.*code|passcode|^code$|(^|[^a-z])(sms|m|push|i|chip|photo)?tan([^a-z]|$)|best(ä|ae|a)tigungs.?code|sicherheits.?code|einmal.?(code|kennwort|passwort)|freischalt.?code|pr(ü|ue|u)f.?code|(^|[^a-z])enter.{0,20}code|\\d.?digit.?code|code.?eingeben/i;
   // Codes that are no one-time code ("Enter promo code", "Postal code").
-  const notOtpRe = /promo|coupon|voucher|gift|referral|discount|postal|zip|post.?code|country|area|calling|gutschein|rabatt|postleitzahl|plz/i;
+  const notOtpRe = /promo|coupon|voucher|gift.?(card|code)|referral|discount|postal|zip|post.?code|(country|area|calling|sort|invit\\w*|activation|customer|cost.?cent\\w*).?code|captcha|image|gutschein|rabatt|postleitzahl|plz/i;
   const isOtp = (e) => e.autocomplete === 'one-time-code' || (['text', 'tel', 'number', ''].includes(e.type) && otpRe.test(text(e)) && !notOtpRe.test(text(e)));
   const userRe = /user|e-?mail|login|account|identifier|benutzer|anmelde/i;
   const isUser = (e) => ['email', 'text', 'tel', ''].includes(e.type) && !isOtp(e) && (e.autocomplete === 'username' || e.autocomplete === 'email' || e.type === 'email' || userRe.test(text(e)));
@@ -150,7 +150,8 @@ async function fillTarget(cdp: CdpCaller, targetId: string, req: FillRequest): P
  *  frame checks its own address in FILL_FN, so a frame of another site fills nothing. */
 export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest): Promise<FillResult> {
   const main = await fillTarget(cdp, targetId, req);
-  if (main?.ok) return main;
+  // The page moved to another host since the server's check: nothing is typed, also not in its frames.
+  if (main?.ok || main?.error === 'host') return main!;
   let children: string[] = [];
   try {
     const { targetInfos } = await cdp.call<{ targetInfos: TargetInfo[] }>('Target.getTargets', {});

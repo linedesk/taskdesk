@@ -297,7 +297,7 @@ test('the page function knows TAN fields (TK smsTAN, label text) and no lookalik
   assert.equal(run([mk('c1', 'Enter code')]).ok, true, 'Enter code');
   assert.equal(run([mk('c2', 'Enter the 6-digit code')]).ok, true, '6-digit code');
   assert.equal(run([mk('c3', 'Code eingeben')]).ok, true, 'Code eingeben');
-  for (const l of ['Enter promo code', 'Postal code', 'ZIP code', 'Gutscheincode eingeben']) assert.equal(run([mk('p', l)]).ok, false, `${l} is no code field`);
+  for (const l of ['Enter promo code', 'Postal code', 'ZIP code', 'Gutscheincode eingeben', 'Cost center code', 'Enter sort code', 'Enter invitation code', 'Enter activation code', 'Enter the code shown in the image']) assert.equal(run([mk('p', l)]).ok, false, `${l} is no code field`);
 });
 
 test('TOTP: RFC 6238 test vector and otpauth URIs', () => {
