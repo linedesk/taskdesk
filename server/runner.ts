@@ -1933,7 +1933,8 @@ function endEngineTurn(task: Task) {
 }
 
 function codexAppServer(task: Task, provider: Provider, operation = 'context') {
-  const bin = codexBin();
+  // A task owner on a shared server runs the root-owned CLI through the wrapper (codexCli), not the vendored copy.
+  const bin = isMultiplayer() && task.owner ? codexCli() : codexBin();
   if (!bin) return;
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
@@ -4241,8 +4242,9 @@ export async function resumeOnFallback(): Promise<number> {
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
     fallbackChecking.add(t.id);
     try {
-      const owner = t.owner ?? null;
-      const to = await limitFallback(t, !claudeReadyFor(owner));
+      // Flat-rate providers only: this runs by itself on a timer, so it never moves a task onto paid credits (also not
+      // at a limit of one Claude model, where Claude itself still counts as ready).
+      const to = await limitFallback(t, true);
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
       const from = getProvider(cur.provider);

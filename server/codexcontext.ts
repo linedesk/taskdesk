@@ -64,7 +64,9 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
       child.kill();
       resolve(result);
     };
-    const timer = setTimeout(finish, compact ? 180_000 : 3000);
+    // Revert rewrites Codex's stored history, and a turn lookup decides a rewind point: give them time to answer (a
+    // slow start through the run-as wrapper), so we never give up after Codex already changed the thread.
+    const timer = setTimeout(finish, compact ? 180_000 : operation.kind === 'context' ? 6000 : 30_000);
     child.once('error', () => finish());
     child.once('exit', () => finish());
     stdin.on('error', () => finish());
