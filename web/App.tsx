@@ -5541,15 +5541,22 @@ function openBrowserAskEvent(task: Task | null | undefined, events: Record<strin
   return ask?.kind === "ask" && ask.browser ? { id: ask.id, url: ask.browser } : null;
 }
 
-/** Bytes as GB: one decimal below 10 GB. */
+/** Bytes as GB (TB from 1000 GB): one decimal below 10, so the number never has more than three digits. */
 function gb(bytes: number) {
   const v = bytes / 1024 ** 3;
-  return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`;
+  const [n, unit] = Math.round(v) >= 1000 ? [v / 1024, "TB"] : [v, "GB"];
+  return `${n < 9.95 ? n.toFixed(1) : Math.round(n)} ${unit}`;
+}
+
+/** A number of the machine list in a fixed, right-aligned slot ("100%", "562G" at most), so CPU, RAM and free
+ *  start at the same place on every line, whatever the numbers are (styles: .sys-n). */
+function SysNum({ children }: { children: string }) {
+  return <span className="sys-n">{children}</span>;
 }
 
 /** The short form for the machine list, where every line must fit the sidebar: "632G". */
 function gbShort(bytes: number) {
-  return gb(bytes).replace(" GB", "G");
+  return gb(bytes).replace(" GB", "G").replace(" TB", "T");
 }
 
 /** The hosts under this machine's line: the SSH places, and every paired Mac (server mode) from GET /api/mac,
@@ -5602,9 +5609,9 @@ function HostLine({ host }: { host: Place }) {
         <span className="bad">offline</span>
       ) : (
         <>
-          {s.cpuPct != null && <span className={s.cpuPct >= 90 ? "bad" : ""}>CPU {s.cpuPct}%</span>}
-          {memPct != null && <span className={memPct >= 80 ? "bad" : ""}>RAM {memPct}%</span>}
-          {s.diskFree != null && <span className={s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? "bad" : ""}>{gbShort(s.diskFree)} free</span>}
+          {s.cpuPct != null && <span className={s.cpuPct >= 90 ? "bad" : ""}>CPU <SysNum>{`${s.cpuPct}%`}</SysNum></span>}
+          {memPct != null && <span className={memPct >= 80 ? "bad" : ""}>RAM <SysNum>{`${memPct}%`}</SysNum></span>}
+          {s.diskFree != null && <span className={s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? "bad" : ""}><SysNum>{gbShort(s.diskFree)}</SysNum> free</span>}
         </>
       )}
     </div>
@@ -5746,9 +5753,9 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
         >
           {hosts.length > 0 && <span className="sys-dot on" aria-label="online" />}
           {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Computer"}</span>}
-          <span className={sys.cpuHigh ? "bad" : ""}>CPU {sys.cpu}%</span>
-          <span className={sys.memLow ? "bad" : ""}>RAM {memPct}%</span>
-          <span className={diskBad ? "bad" : ""}>{hosts.length ? tr("{n} free", { n: gbShort(sys.free) }) : tr("Disk {n} free", { n: gb(sys.free) })}</span>
+          <span className={sys.cpuHigh ? "bad" : ""}>CPU <SysNum>{`${sys.cpu}%`}</SysNum></span>
+          <span className={sys.memLow ? "bad" : ""}>RAM <SysNum>{`${memPct}%`}</SysNum></span>
+          <span className={diskBad ? "bad" : ""}>{hosts.length ? <><SysNum>{gbShort(sys.free)}</SysNum> {tr("free")}</> : tr("Disk {n} free", { n: gb(sys.free) })}</span>
         </div>
         {hosts.map((h) => (
           <HostLine key={h.id} host={h} />
