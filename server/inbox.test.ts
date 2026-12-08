@@ -217,7 +217,7 @@ test('sync in code: which channels a run reads, and how its results land (thread
   const threads = inbox.readInbox(null).threads;
   const g1 = threads.find((t) => t.ext === 'g1')!;
   const g2 = threads.find((t) => t.ext === 'g2')!;
-  assert.deepEqual(research, [g1.id], 'a new message starts its session; automatic mail does not');
+  assert.deepEqual(research, [{ id: g1.id }], 'a new message starts its session; automatic mail does not (no sorting rules)');
   assert.equal(g1.state, 'needs');
   assert.equal(g2.state, 'fyi');
   const after = inbox.readInbox(null).sources;
@@ -296,4 +296,26 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   inbox.findThread(null, th.id)!.draft!.sendingAt = Date.now() - inbox.SENDING_MAX_MS - 1000;
   const again = inbox.requestSend(null, th.id);
   assert.equal(again.thread.draft!.state, 'sending');
+});
+
+test('sorting rules: only the person writes them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
+  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 403, 'an agent (a mail it read) never changes them');
+  const set = await api('POST', '/api/inbox/rules', { rules: '## Archive\n- Newsletters and sign-in codes' });
+  assert.equal(set.status, 200);
+  assert.equal((await api('GET', '/api/inbox')).body.rules, '## Archive\n- Newsletters and sign-in codes');
+  const note = inboxThreadNote('Tim', { id: 'x1', people: ['Ann'] }, undefined, inbox.rulesOf(null));
+  assert.match(note, /sorting rules[\s\S]*Newsletters and sign-in codes/);
+  assert.match(note, /"done"[^\n]*archives it/);
+  assert.match(inboxThreadNote('Tim', { id: 'x1', people: ['Ann'] }, undefined, ''), /None written yet/);
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'rules@example.com', connector: 'google-rules' })).body.source;
+  const r = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [
+    { ext: 'news1', subject: 'Weekly news', people: ['News'], auto: true, messages: [{ id: 'news1a', from: 'News', fromMe: false, at: 10, text: 'Read this' }] },
+  ] }]);
+  const t = inbox.readInbox(null).threads.find((x) => x.ext === 'news1')!;
+  assert.deepEqual(r, [{ id: t.id, triage: true }], 'with rules, automatic mail is sorted by its agent');
+  // Done archives it in the channel (here the kit finds no connector, so it is only tried and logged): the state is the Inbox's.
+  const done = await api('POST', `/api/inbox/threads/${t.id}`, { state: 'done' }, agentCtx);
+  assert.equal(done.body.state, 'done', 'the agent may sort a conversation to Done');
+  await api('POST', '/api/inbox/rules', { rules: '' });
+  assert.equal(inbox.rulesOf(null), '');
 });

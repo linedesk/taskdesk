@@ -265,3 +265,23 @@ test('bodyOf: HTML mail as text without the hidden preheader, entities or layout
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } }), 'Hallo 👋 Tim\n\nZweite Zeile & mehr')
   assert.equal(s.bodyOf({ mimeType: 'text/plain', body: { data: enc('Hallo \n  ‌ ‌\n\n\n\nEnde') } }), 'Hallo\n\nEnde')
 })
+
+test('archiveThread: Gmail takes the thread out of the inbox (and back), other channels skip', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+  } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const calls = []
+  const fetcher = async (url, init = {}) => {
+    calls.push([new URL(url).pathname, init.body && JSON.parse(init.body)])
+    return new Response('{}', { status: 200 })
+  }
+  assert.deepEqual(await s.archiveThread({ channel: 'email', connector: 'google-work', ext: 't9' }, { fetcher, dir }), { ok: true })
+  assert.deepEqual(calls[0], ['/gmail/v1/users/me/threads/t9/modify', { removeLabelIds: ['INBOX'] }])
+  await s.archiveThread({ channel: 'email', connector: 'google-work', ext: 't9', back: true }, { fetcher, dir })
+  assert.deepEqual(calls[1][1], { addLabelIds: ['INBOX'] })
+  assert.equal((await s.archiveThread({ channel: 'slack', connector: 'slack-acme', ext: 'D1' }, { fetcher, dir })).skipped, true)
+  const refused = async () => new Response('{"error":"forbidden"}', { status: 403 })
+  assert.equal((await s.archiveThread({ channel: 'email', connector: 'google-work', ext: 't9' }, { fetcher: refused, dir })).ok, false)
+})

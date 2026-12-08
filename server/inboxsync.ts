@@ -5,9 +5,9 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { readable, runSync, sendReply, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { archiveThread, readable, runSync, sendReply, type ArchiveInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
-import { readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
+import { readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
 import { send } from './runner.ts';
 import { kitJson } from './kit.ts';
@@ -37,6 +37,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
     return kitJson(p, ['inbox-sync'], { stdin: JSON.stringify(input), timeoutMs: 110_000 });
   }
   if (input.send) return sendReply(input.send as SendInput);
+  if (input.archive) return archiveThread(input.archive as ArchiveInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -65,6 +66,18 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
   }
 }
 
+/** Done = archived in the channel (Gmail: out of the inbox), back = in the inbox again; in code, as the person. A failure
+ *  is only logged: the Inbox's own state is what the person sees. */
+export async function archiveInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext'>, s: InboxSource, back = false): Promise<void> {
+  if (!s.connector || s.channel !== 'email') return;
+  try {
+    const r = (await kit(person, { archive: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext, ...(back ? { back: true } : {}) } })) as { ok?: boolean; error?: string };
+    if (r && r.ok === false) console.error(`[inbox] archive ${t.id}: ${r.error}`);
+  } catch (e) {
+    console.error(`[inbox] archive ${t.id}: ${(e as Error).message}`);
+  }
+}
+
 /** The person's connectors the Inbox can read, not yet added as a channel (one click in the Inbox page). */
 export async function readableConnectors(person: string | null): Promise<Readable[]> {
   const r = (await kit(person, { list: true })) as { connectors?: Readable[] };
@@ -76,8 +89,11 @@ export async function readableConnectors(person: string | null): Promise<Readabl
  * Writes one run's results into the Inbox: the threads (merged by message id), each channel's cursor and state.
  * Returns the threads with a new message from someone else that need their session (not automatic mail).
  */
-export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): string[] {
-  const research: string[] = [];
+export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; triage?: boolean }[] {
+  const research: { id: string; triage?: boolean }[] = [];
+  // With sorting rules (Inbox › Channels and style), automatic mail gets a short turn too: its agent sorts it by them
+  // (FYI or done and archived); without rules it only lands in FYI.
+  const triage = !!rulesOf(person);
   let capped = 0;
   const sources = readInbox(person).sources;
   for (const r of results) {
@@ -102,8 +118,8 @@ export function applyResults(person: string | null, results: SyncResult[], now =
           ...(t.auto ? { state: before ? before.state : 'fyi' } : {}),
         });
         // A catch-up (first run, an outage) is history: it waits in Needs you without a session ("Draft it for me").
-        if (up.incoming && !t.auto && !r.catchup) {
-          if (research.length < MAX_SESSIONS) research.push(up.id);
+        if (up.incoming && (!t.auto || triage) && !r.catchup) {
+          if (research.length < MAX_SESSIONS) research.push(t.auto ? { id: up.id, triage: true } : { id: up.id });
           else capped++;
         }
       } catch (e) {
@@ -121,7 +137,7 @@ export function applyResults(person: string | null, results: SyncResult[], now =
 const running = new Set<string>();
 
 /** One run for one person: read every channel, write the threads, start the sessions of new messages. */
-export async function syncPerson(person: string | null, research: (person: string | null, threadId: string) => Promise<unknown>): Promise<void> {
+export async function syncPerson(person: string | null, research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>): Promise<void> {
   const k = person ?? '';
   if (!syncOn() || running.has(k)) return;
   const sources = syncSources(readInbox(person).sources);
@@ -129,7 +145,7 @@ export async function syncPerson(person: string | null, research: (person: strin
   running.add(k);
   try {
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
-    for (const id of applyResults(person, out.results ?? [])) await research(person, id).catch((e: Error) => console.error(`[inbox-sync] research ${id}: ${e.message}`));
+    for (const r of applyResults(person, out.results ?? [])) await research(person, r.id, false, r.triage).catch((e: Error) => console.error(`[inbox-sync] research ${r.id}: ${e.message}`));
   } catch (e) {
     console.error(`[inbox-sync] ${person ?? 'this computer'}: ${(e as Error).message}`);
   } finally {
@@ -138,7 +154,7 @@ export async function syncPerson(person: string | null, research: (person: strin
 }
 
 /** Every person's channels, every 2 minutes (first run 20 s after the start). */
-export function startInboxSync(research: (person: string | null, threadId: string) => Promise<unknown>) {
+export function startInboxSync(research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>) {
   if (!syncOn()) return;
   const people = () => (isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
   // An Inbox agent of before would fill the Inbox a second time: tell it once to stop.

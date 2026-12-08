@@ -35,6 +35,19 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 - Mail: the whole mail thread. Slack: the channel's messages plus sub-thread replies with `reply` = the id of the message they answer (the page nests them under it). Channels without threads (Telegram, WhatsApp, SMS): the continuous chat as far back as the agent has it.
 - A new message from someone else opens a Done or Handled thread again (Needs you, unread).
 - States: `needs` (the person must decide), `draft` (a reply waits), `handled` (the agent did it), `fyi`, `done`. Snooze: `snoozeUntil`; it comes back by itself.
+- Done = archived in the channel, like Superhuman: when a mail thread with a connector becomes `done` (the person's E, the agent's sorting, or a Send), Taskdesk takes it out of the Gmail inbox in code (`archiveInCode`, `archiveThread` in the kit: label INBOX off); back from Done puts it in again. Other channels have nothing to archive.
+
+## Sorting
+
+Each conversation's agent decides where it belongs, every time it works on it: Needs you, Draft ready, Handled, FYI or Done (archived). It goes by the conversation, the person's **sorting rules** and its memory (lessons from the person's corrections).
+
+- Sorting rules: one text per person (`rules` in inbox.json; Inbox › Channels and style › Sorting rules; `POST /api/inbox/rules`, the person only: a mail an agent read must never change what gets archived). `inboxThreadNote` gives them to every conversation's agent.
+- Automatic mail (notifications, newsletters, mail with List-Unsubscribe) lands in FYI without a session; with sorting rules it gets a short sorting turn (`triageText`: FYI or Done, a draft only when it really needs one).
+
+## The page
+
+- The list: one thin line per conversation (channel logo, sender, a pill only when something is going on, subject, the summary in gray, time; ✓ and snooze on hover), grouped Needs you, Drafts ready, Handled by the agent, FYI.
+- A conversation: the subject big on top, the messages as one stack like Superhuman (`foldThread` in `web/inbox-rules.ts`: the newest message and the ones not answered yet open, older ones one line each, a long run folded into "N more messages"; chats show every message), and the draft right under it as the reply (To, the text, Send ⌘↵, Shorter, More formal, Other changes).
 
 ## Drafts and Send
 

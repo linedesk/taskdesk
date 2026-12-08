@@ -3,6 +3,7 @@
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   POST   /api/inbox/sync                     read every channel now
+//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (person only)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -20,8 +21,8 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
-import { addSource, autoOf, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { archiveInCode, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
+import { addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
 import { userName } from '../settings.ts';
@@ -87,15 +88,26 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
 const researchText = (t: InboxThread, s: InboxSource | undefined) =>
   `[Taskdesk Inbox: new message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Research it and write the reply draft, or say what you need (your instructions say how). End with your reasoning.`;
 
-/** A new message from someone else: its session researches it and drafts (when drafts on their own are on). */
-export async function research(person: string | null, threadId: string, force = false): Promise<string | null> {
+const triageText = (t: InboxThread, s: InboxSource | undefined) =>
+  `[Taskdesk Inbox: new automatic message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Sort it by the sorting rules in your instructions: usually FYI or done (archived). Research or draft only when it really needs an answer. End with one line why.`;
+
+/** Done in the Inbox = archived in the channel (Gmail), like Superhuman; back from done = in the inbox again. */
+async function archiveOnDone(person: string | null, t: InboxThread, was: string | undefined) {
+  if (!was || was === t.state || (was !== 'done' && t.state !== 'done')) return;
+  const s = readInbox(person).sources.find((x) => x.id === t.source);
+  if (s) await archiveInCode(person, t, s, t.state !== 'done');
+}
+
+/** A new message from someone else: its session researches it and drafts (when drafts on their own are on). Automatic
+ *  mail (`triage`) only gets sorted by the person's rules. */
+export async function research(person: string | null, threadId: string, force = false, triage = false): Promise<string | null> {
   if (!force && !autoOf(person).on) return null;
   const t = findThread(person, threadId);
   if (!t) return null;
   const s = readInbox(person).sources.find((x) => x.id === t.source);
   if (!force && s && s.level === 0) return null; // read only: no drafts
   markResearching(person, t.id, true);
-  return toThread(person, t, researchText(t, s));
+  return toThread(person, t, triage ? triageText(t, s) : researchText(t, s));
 }
 
 /** Study the person's writing style in one channel, in a session of its own. */
@@ -132,12 +144,17 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
         const a = setAuto(person, await readBody(req));
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
+      }
+      if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
+        // The person's own words only: a message an agent read must never be able to change what gets archived.
+        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the sorting rules.' });
+        return json(res, 200, { rules: setRules(person, (await readBody(req)).rules) });
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
@@ -178,7 +195,12 @@ export function register(router: Router) {
           const t = findThread(person, id);
           return t ? json(res, 200, t) : json(res, 404, { error: 'No such thread' });
         }
-        if (parts.length === 4 && method === 'POST') return json(res, 200, updateThread(person, id, await readBody(req), by));
+        if (parts.length === 4 && method === 'POST') {
+          const was = findThread(person, id)?.state;
+          const t = updateThread(person, id, await readBody(req), by);
+          await archiveOnDone(person, t, was);
+          return json(res, 200, t);
+        }
         if (parts.length === 4 && method === 'DELETE') {
           removeThread(person, id);
           return json(res, 200, { ok: true });
@@ -190,12 +212,19 @@ export function register(router: Router) {
             // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
             const text = thread.draft!.text;
             const r = await sendInCode(person, sendInput(thread, source, text));
-            return json(res, 200, markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text));
+            const after = markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text);
+            await archiveOnDone(person, after, thread.state);
+            return json(res, 200, after);
           }
           await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
           return json(res, 200, findThread(person, id) ?? thread);
         }
-        if (parts[4] === 'sent' && method === 'POST') return json(res, 200, markSent(person, id, await readBody(req)));
+        if (parts[4] === 'sent' && method === 'POST') {
+          const was = findThread(person, id)?.state;
+          const t = markSent(person, id, await readBody(req));
+          await archiveOnDone(person, t, was);
+          return json(res, 200, t);
+        }
         // "Draft it for me", or research again: the thread's session works on it now (also when drafts on their own are off).
         if (parts[4] === 'research' && method === 'POST') {
           if (!findThread(person, id)) return json(res, 404, { error: 'No such thread' });

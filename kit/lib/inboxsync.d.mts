@@ -12,3 +12,5 @@ export type SendResult = { ok: boolean; messageId?: string; url?: string; to?: s
 export function sendReply(s: SendInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<SendResult>;
 export function gmailReply(th: unknown, me: string, text: string, to?: string): { raw: string; to: string[]; cc: string[] };
 export function splitAddresses(v: string): string[];
+export type ArchiveInput = { channel: string; connector?: string; account?: string; ext: string; back?: boolean };
+export function archiveThread(a: ArchiveInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; skipped?: boolean; error?: string }>;

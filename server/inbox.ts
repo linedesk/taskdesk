@@ -36,7 +36,7 @@ export function readInbox(person: string | null): InboxData {
   let data: InboxData = { sources: [], threads: [] };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
+    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
   } catch (e) {
     // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
@@ -98,6 +98,28 @@ export function setAuto(person: string | null, body: Record<string, unknown>): A
   data.auto = cur;
   save(person, data);
   return cur;
+}
+
+// ---- Sorting rules ----
+
+/** The person's own rules for sorting their messages (what needs them, what is only to know, what goes to the archive):
+ *  one text, given to every conversation's agent (inboxThreadNote). Empty = the agent's own judgement. */
+export const RULES_MAX = 20_000;
+export function rulesOf(person: string | null): string {
+  try {
+    return readInbox(person).rules?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setRules(person: string | null, text: unknown): string {
+  if (typeof text !== 'string') throw new Error('rules must be text');
+  const data = readInbox(person);
+  const v = text.replace(/\r\n/g, '\n').trim().slice(0, RULES_MAX);
+  data.rules = v || undefined;
+  save(person, data);
+  return v;
 }
 
 // ---- One session per conversation ----

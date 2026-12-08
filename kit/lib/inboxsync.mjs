@@ -560,9 +560,25 @@ export async function sendReply(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
   }
 }
 
+/** Done in the Inbox = archived in the channel, like Superhuman: Gmail takes the thread out of the inbox (label INBOX off),
+ *  `back` puts it in again. Other channels have no inbox to clean: nothing to do. {channel, connector, account, ext, back?} */
+export async function archiveThread(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  const c = a?.connector ? connectorsOf(dir)[a.connector] : null
+  if (adapterOf(a ?? {}, c) !== 'gmail' || !a.ext) return { ok: true, skipped: true }
+  try {
+    const token = await googleToken(c, fetcher, dir)
+    const body = a.back ? { addLabelIds: ['INBOX'] } : { removeLabelIds: ['INBOX'] }
+    await getJson(fetcher, `${GMAIL}/threads/${encodeURIComponent(a.ext)}/modify`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+  }
+}
+
 export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
   if (input?.list) return readable({ fetcher, dir })
   if (input?.send) return sendReply(input.send, { fetcher, dir })
+  if (input?.archive) return archiveThread(input.archive, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   for (const src of input?.sources ?? []) {
