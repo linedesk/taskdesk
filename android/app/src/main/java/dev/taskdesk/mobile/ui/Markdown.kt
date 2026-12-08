@@ -6,11 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,7 +127,7 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
                 val style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
                 val color = if (muted) p.inkMuted else p.ink
                 val run = StringBuilder()
-                fun flushRun() {
+                @Composable fun flushRun() {
                     if (run.isNotEmpty()) Text(Md.inline(run.toString().trimEnd('\n'), p.info), style = style, color = color)
                     run.clear()
                 }
@@ -175,13 +172,9 @@ private fun CopyLineRow(line: CopyLine) {
     ) {
         Text(line.code, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.ink, modifier = Modifier.weight(1f))
         if (line.note.isNotEmpty()) Text(line.note, fontSize = 12.sp, color = p.inkFaint)
-        IconButton(onClick = copy, modifier = Modifier.size(32.dp)) {
-            Icon(
-                if (copied) Icons.Filled.Check else Icons.Outlined.ContentCopy,
-                contentDescription = if (copied) "Copied" else "Copy",
-                tint = if (copied) p.live else p.inkFaint,
-                modifier = Modifier.size(16.dp),
-            )
+        // A word, not an icon: the app ships only the core icon set, which has no copy icon.
+        TextButton(onClick = copy, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(if (copied) "Copied" else "Copy", fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
         }
     }
 }
