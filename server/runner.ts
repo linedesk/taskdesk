@@ -67,7 +67,7 @@ import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSample
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
-import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, agyRun, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
 import { looksReady } from './modelready.ts';
 import {
@@ -2206,7 +2206,7 @@ const agyAcp = (child: AgyChild, updates: Updates) => new Acp(child, (u) => upda
  * The part of an agy turn from its prompt on, also for a reattach: waits for the prompt's answer, maps errors, and
  * ends the process and its unit. A detach (the service stops) leaves the prompt open: this never returns then.
  */
-async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: () => AgyChild; acp: () => Acp; updates: Updates; sessionId: () => string | null }, body: () => Promise<{ stopReason?: string }>) {
+async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: () => AgyChild; acp: () => Acp; updates: Updates; sessionId: () => string | null; compactBefore?: number }, body: () => Promise<{ stopReason?: string }>) {
   const stop = () => {
     const sessionId = t.sessionId();
     if (sessionId) t.acp().notify('session/cancel', { sessionId });
@@ -2223,6 +2223,12 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
     run.outcome.lastText = t.updates.last;
     if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = true;
     else if (r.stopReason === 'refusal') run.outcome.error = 'Antigravity refused to go on with this request.';
+    else if (t.compactBefore !== undefined && r.stopReason === 'end_turn') {
+      // ACP reports the tokens used to generate the summary. The next normal turn reports the compacted context.
+      const row = addEvent(task.id, { kind: 'compact', before: t.compactBefore, trigger: 'manual' });
+      run.compact = { before: t.compactBefore, manual: true, row: row.id };
+      updateTask(task.id, { reportedContext: undefined });
+    }
   } catch (e) {
     t.updates.flush();
     run.outcome.lastText = t.updates.last;
@@ -2253,6 +2259,25 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
  */
 async function agyTurn(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
+  const compact = message.trim() === '/compact';
+  if (compact && !task.sessionId) {
+    run.outcome.error = 'Send a message to Antigravity before compacting this conversation.';
+    return;
+  }
+  if (compact) {
+    // Resumed ACP sessions only advertise commands after a prompt. Check the installed version before
+    // sending /compact, so older versions don't process it as an ordinary model prompt.
+    const version = await agyRun(['--version'], task.owner, 5000);
+    const parsed = version.out.match(/^(\d+)\.(\d+)\.(\d+)\b/);
+    const [major, minor, patch] = (parsed?.slice(1) ?? []).map(Number);
+    if (!version.ok || !(major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= 21))))) {
+      run.outcome.error = 'Update Antigravity to 1.5.21 or later to compact this conversation.';
+      return;
+    }
+  }
+  const compactBefore = compact
+    ? task.reportedContext?.provider === provider.id ? task.reportedContext.used : 0
+    : undefined;
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
   const names = await engineServers(task, run);
   let child = agyProcess(task, run);
@@ -2263,8 +2288,8 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
-  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names }) };
-  await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId }, async () => {
+  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore }) };
+  await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     try {
       await init();
@@ -2290,6 +2315,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
         sessionId = task.sessionId;
         resumed = true;
       } catch (e) {
+        if (compact) throw e;
         // Gone from agy's store (another machine, cleaned up): a new session that hears the conversation so far.
         console.error(`antigravity resume ${task.id}: ${(e as Error).message}`);
         message = `[Taskdesk: the earlier Antigravity session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
@@ -2335,7 +2361,7 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
   const prompt = acp.adopt<{ stopReason?: string }>(eng.promptId, eng.nextId);
   run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
   try {
-    await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId }, () => prompt);
+    await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
     endEngineTurn(task);
   }
@@ -3813,7 +3839,7 @@ type RunSnap = {
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
 type EngineSnap =
   | { kind: 'codex'; lines: number }
-  | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[] };
+  | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[]; compactBefore?: number };
 type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
 /** The state of a run for after the restart (all plain data). */
