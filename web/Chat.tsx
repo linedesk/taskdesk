@@ -1278,7 +1278,7 @@ export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) 
 type UserEv = Ev<"user">;
 const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
 /** A message I can rewind to: Claude Code knows it (it has a uuid and the agent read it), and the task is mine. */
-export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !!e.uuid && !e.queued && isMine(task);
+export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !e.hidden && !e.queued && isMine(task) && (!!e.uuid || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
 
 /** The text of a person's message without the attachment list. */
 const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
