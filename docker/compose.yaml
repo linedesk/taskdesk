@@ -1,0 +1,49 @@
+# Taskdesk in containers (docs/deploy.md, "Run with Docker"). Put a one-off Tailscale auth key into ./ts-authkey (or
+# leave the file empty and open the sign-in link from `docker compose logs tailnet`), then `docker compose up -d`.
+#
+# Two containers from one image: `taskdesk` (the app and its agents) and `tailnet` (Tailscale). They share only the
+# app's unix socket and a small file with the node's name. There is no `ports:` on purpose: Taskdesk has no password of
+# its own, so it is never published. Open https://taskdesk.<your tailnet>.ts.net/ (HTTPS certificates must be on in
+# your tailnet's DNS settings).
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    restart: unless-stopped
+    environment:
+      # Who may use Taskdesk (comma list of Tailscale logins). Empty: the login that owns the node.
+      # Required when the auth key has tags.
+      TASKDESK_ALLOWED_LOGINS: ${TASKDESK_ALLOWED_LOGINS:-}
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+      - taskdesk-sock:/run/taskdesk
+      - taskdesk-tailnet:/run/taskdesk-tailnet:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  tailnet:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    command: tailnet
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: ${TS_HOSTNAME:-taskdesk}
+      TS_AUTHKEY_FILE: /run/secrets/ts_authkey
+    secrets:
+      - ts_authkey
+    volumes:
+      - tailscale-state:/var/lib/taskdesk-tailscale
+      - taskdesk-sock:/run/taskdesk
+      - taskdesk-tailnet:/run/taskdesk-tailnet
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+secrets:
+  ts_authkey:
+    file: ./ts-authkey
+
+volumes:
+  taskdesk-data:
+  taskdesk-home:
+  taskdesk-sock:
+  taskdesk-tailnet:
+  tailscale-state:

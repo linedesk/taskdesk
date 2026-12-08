@@ -49,15 +49,51 @@ export function localRefused(req: http.IncomingMessage): boolean {
   return isServer() && viaUnixSocket(req) && fromThisMachine(req);
 }
 
+/**
+ * TASKDESK_ALLOWED_LOGINS (comma list of Tailscale logins), single-user server only: a request through serve must name
+ * one of them, else it is nobody. Without it a single-user server lets every device that can reach it on the tailnet
+ * act as its person (shared nodes, other members of a team tailnet). The container image (docker/entrypoint.sh) sets
+ * it from the start; a server set up by scripts/server/tailnet.sh is multiplayer and checks people.json instead.
+ * Read on every request (a test or the entrypoint may set it after the import). Empty or unset: no check, as before.
+ */
+export function allowedLogins(env = process.env): string[] {
+  return (env.TASKDESK_ALLOWED_LOGINS ?? '')
+    .split(',')
+    .map((l) => l.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function resolveCtx(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): Ctx | 'forbidden' {
   if (!opts.allowLocal && localRefused(req)) return 'forbidden';
-  if (!isMultiplayer()) return LOCAL_CTX;
+  if (!isMultiplayer()) {
+    const allowed = isServer() && viaUnixSocket(req) ? allowedLogins() : [];
+    if (allowed.length) {
+      const login = loginHeader(req)?.toLowerCase();
+      if (!login || !allowed.includes(login)) return 'forbidden';
+    }
+    return LOCAL_CTX;
+  }
   if (!viaUnixSocket(req)) return 'forbidden';
   const login = loginHeader(req);
   if (!login) return 'forbidden';
   const person = personByLogin(login);
   if (!person) return 'forbidden';
   return { person: person.id, actor: { kind: 'person', person: person.id } };
+}
+
+/**
+ * TASKDESK_TCP=mcp (server mode; the container image sets it): the 127.0.0.1 TCP port serves only what processes on
+ * this machine need, the tasks' MCP endpoints (/mcp/, /vaultmcp/, each with its task token) and /healthz. People come
+ * in through the unix socket only. The web UI, the API and WebSocket upgrades on the TCP port are refused: anything
+ * that forwards a connection to 127.0.0.1 (a network proxy, a port forward) arrives there as a local request.
+ */
+export function tcpLimited(env = process.env): boolean {
+  return isServer() && (env.TASKDESK_TCP ?? '').trim().toLowerCase() === 'mcp';
+}
+
+export function tcpRefused(req: http.IncomingMessage, pathname: string, env = process.env): boolean {
+  if (!tcpLimited(env) || viaUnixSocket(req)) return false;
+  return !(pathname.startsWith('/mcp/') || pathname.startsWith('/vaultmcp/') || pathname === '/healthz');
 }
 
 /** The host the browser used: over the unix socket Host is always `localhost`, so the real one is X-Forwarded-Host
