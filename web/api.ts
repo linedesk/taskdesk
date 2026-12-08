@@ -46,6 +46,8 @@ export type Task = {
   contextWindow?: number;
   /** A priority task (web/priority.ts): pinned at the top, its cards pop up over other tasks (Peek.tsx). */
   priority?: Priority | null;
+  /** Pinned in the sidebar (web/pins.ts): when it was pinned. */
+  pinned?: number | null;
   /** What the session's last request sent to the model (tokens): the panel shows it next to the window. */
   contextUsed?: number;
   /** When contextUsed was measured. */
@@ -260,6 +262,8 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** Something done to the task without a chat message (server/activity.ts): a quiet one-line row. */
   | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean }
   | { kind: 'error'; text: string }
+  /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
+  | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents. Not rendered yet: the chat skips kinds it does not know. */
   | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
 );
@@ -357,9 +361,11 @@ const rawApi = {
   /** How this server updates itself (server mode; server/serverupdate.ts). */
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
-  setServerUpdate: (r: { now?: true; channel?: 'stable' | 'trunk'; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
+  setServerUpdate: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
-  version: () => call<VersionInfo & { mode: 'mac' | 'server' }>('GET', '/api/version'),
+  version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
+  /** This computer's own update channel (Mac mode; a server uses setServerUpdate). */
+  setUpdateChannel: (channel: UpdateChannel) => call<VersionInfo & { mode: 'mac'; channel: UpdateChannel }>('POST', '/api/update-channel', { channel }),
   events: (id: string) => list<ChatEvent>(`/api/tasks/${id}/events`, 'chat events'),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
@@ -398,11 +404,14 @@ const rawApi = {
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
+  setPinned: (id: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/pin`, { on }),
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
   compact: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/compact`, {}),
   /** A new conversation in this task (Claude Code's /clear): the next message starts a new session; the chat stays. */
+  /** /context, /status, /usage, /todos, /agents: their result goes into the chat (server/slashout.ts). */
+  slashOut: (id: string, name: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/slash`, { name }),
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
@@ -470,7 +479,8 @@ const rawApi = {
   editCardTodo: (id: string, index: number, fields: Omit<TodoFields, 'notes' | 'taskId' | 'done'>) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, ...fields }),
   /** The to-do list: own to-dos (with due date, reminders, group) and the groups. */
   // The Inbox (server/inbox.ts, docs/inbox.md): the person's page and the conversations' sessions use the same calls.
-  inbox: () => call<{ sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto }>('GET', '/api/inbox'),
+  inbox: () => call<{ sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto; rules?: string }>('GET', '/api/inbox'),
+  inboxSetRules: (rules: string) => call<{ rules: string }>('POST', '/api/inbox/rules', { rules }),
   inboxSetAuto: (fields: { on?: boolean; provider?: string; model?: string }) => call<InboxAuto>('POST', '/api/inbox/auto', fields),
   inboxResearch: (threadId: string) => call<{ task: string | null }>('POST', `/api/inbox/threads/${threadId}/research`),
   inboxSession: (threadId: string) => call<{ task: string }>('POST', `/api/inbox/threads/${threadId}/session`),
@@ -601,7 +611,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language; fullContext?: boolean; sidebar?: Sidebar }) => call<Settings>('POST', '/api/settings', body),
   /** Taskdesk memory (server/memory.ts, docs/memory.md): the person's one store every engine shares. */
   memory: () => call<MemoryState>('GET', '/api/memory'),
   memoryNote: (name: string) => call<MemoryNote>('GET', `/api/memory/notes/${encodeURIComponent(name)}`),
@@ -726,12 +736,14 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string };
 export type UsageShare = { id: string; label: string; cost: number; share: number; calls: number };
+/** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
+export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
 export type ServerUpdate = {
   installed: boolean;
   admin?: boolean;
   running?: string;
-  channel?: 'stable' | 'trunk';
+  channel?: UpdateChannel;
   auto?: boolean;
   state?: 'current' | 'updated' | 'waiting' | 'updating' | 'failed' | 'off';
   message?: string;
@@ -855,7 +867,9 @@ export type MemoryHit = { name: string; description: string; type: string | null
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
 export type Language = 'en' | 'de';
-export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language };
+export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar };
+/** How the sidebar lists tasks (server/settings.ts Sidebar). */
+export type Sidebar = { sort: 'list' | 'groups' | 'folders'; folders: string[]; taskFolders: Record<string, string> };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 /** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */

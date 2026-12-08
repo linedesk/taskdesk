@@ -52,7 +52,7 @@ export function computerLine(n: string, devices: AgentDevices): string {
 export function whereToWork(n: string, devices: AgentDevices = {}): string {
   if (!devices.computer) return '';
   if (devices.computer !== 'mac') return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)} (\`run_on_mac\`). Never jump ahead without a reason you can name.`;
-  return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)}. 3) There, work in the browser through the browser connection (\`browser_mac\`, in the background; other agents may work in the same browser at once, so only touch the tabs your task needs and never close or navigate a tab you did not open or were not asked to use). 4) Only when the browser connection does not work, or the work is not in Chrome, use Cua Driver (\`cua_mac\`) computer use. Never jump ahead to a later step without a reason you can name.`;
+  return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)}. 3) There, work in the browser through the browser connection (\`browser_mac\`, in the background; other agents may work in the same browser at once, so only touch the tabs your task needs and never close or navigate a tab you did not open or were not asked to use; it shows only the tabs you open. Need one of ${n}'s own tabs: list them with \`api\` \`GET /api/chromebridge/tabs\`, share only that one with \`POST /api/chromebridge/tabs/<id>/share\`, and \`DELETE\` the same path when done). 4) Only when the browser connection does not work, or the work is not in Chrome, use Cua Driver (\`cua_mac\`) computer use. Never jump ahead to a later step without a reason you can name.`;
 }
 
 /** Plain chat text is a normal reply; cards only for Needs you (ask_user) and Done (report_done). */
@@ -275,6 +275,7 @@ export function inboxThreadNote(
   n: string,
   t: { id: string; subject?: string; people: string[] },
   s: { id: string; channel: string; account: string; connector?: string; level: number; styleState: string; style?: { text: string } } | undefined,
+  rules?: string,
 ): string {
   const where = s ? `${s.channel} · ${s.account}${s.connector ? `, connector ${s.connector}` : ''}` : 'a removed channel';
   const lines = [
@@ -282,7 +283,9 @@ export function inboxThreadNote(
     `## You are the agent of one conversation in ${n}'s Inbox`,
     `Thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} with ${t.people.join(', ') || 'someone'} (${where}). ${n} reads it in the Inbox page: the whole conversation in the middle, your draft under it, and this chat beside it.`,
     `- When a new message comes in: read the whole thread (api GET /api/inbox/threads/${t.id}), then research everything you need to answer it well: more history with the channel's connector, the other connectors (calendar, mail, CRM, docs), memory, and the repositories and docs in ~/Source. Check facts; never guess prices, dates or promises.`,
-    `- Then either write the reply draft: api POST /api/inbox/threads/${t.id} with {"draft": {"text": "<exactly as it would be sent, no subject line, no placeholders>", "note": "<what you used, one line>"}, "summary": "<one line: what they want>"}; or, when you cannot answer alone (a decision, something only ${n} knows, a price, contract or legal promise, missing access): {"waits": "<what you need from ${n}, one or two short lines>"}. Nothing to answer (a thank-you, information): {"state": "fyi", "researching": false}.`,
+    `- Then either write the reply draft: api POST /api/inbox/threads/${t.id} with {"draft": {"text": "<exactly as it would be sent, no subject line, no placeholders>", "note": "<what you used, one line>"}, "summary": "<one line: what they want>"}; or, when you cannot answer alone (a decision, something only ${n} knows, a price, contract or legal promise, missing access): {"waits": "<what you need from ${n}, one or two short lines>"}. Nothing to answer: see Sorting below.`,
+    `- Sorting: you decide where the conversation belongs, every time you work on it, from the conversation, ${n}'s sorting rules (below), your memory and what ${n} corrected before. Set it with "state" on the same call: "needs" (${n} must act or decide; say what in "waits"), "draft" (your draft answers it; set by the draft itself), "handled" (answered or done already, by ${n} or someone else), "fyi" (only to know, nothing to do), "done" (nothing to do and not worth keeping: newsletters, notifications, codes, noise; Taskdesk then archives it in the channel, e.g. out of the Gmail inbox; ${n} finds it under Done). Add "researching": false when you only sort. In doubt between "fyi" and "done": "fyi"; never "done" for a real person who waits for an answer.`,
+    `- When ${n} moves a conversation you sorted (back from Done, a draft discarded) or writes a correction here, remember it as a lesson (your memory) so the next conversation is sorted right.`,
     `- End every turn with your reasoning in this chat, short and plain: what you checked, what you found, why the draft says what it says (or what you need). ${n} reads it next to the draft. No cards, no report_done: the Inbox shows the state.`,
     `- ${n} may write here (change the draft, ask about the conversation): answer, and update the draft in the thread. A draft ${n} edited stays unless ${n} asks you to rewrite it.`,
     (s && s.connector && (s.channel === 'email' || s.channel === 'slack')
@@ -290,6 +293,9 @@ export function inboxThreadNote(
       : `- Send: only when Taskdesk says ${n} pressed Send (then send exactly that text in this conversation and report it with /sent)`) + (s && s.level >= 2 ? `. This channel's level ${s.level} lets you send ${s.level === 2 ? 'routine replies (confirmations, scheduling, thanks)' : 'replies you are sure of'} yourself; then add your message to the thread with fromMe and "state": "handled".` : '. Never send on your own.'),
     ...(s?.channel === 'slack' ? [`- Slack: every message you send here is a thread reply (thread_ts of the message you answer, or of its thread), never a new top-level message.`] : []),
     `- Never write to anyone else, never reveal that an assistant writes.`,
+    '',
+    `### ${n}'s sorting rules`,
+    rules?.trim() ? rules.trim().slice(0, 20000) : `None written yet (${n} can add them in Inbox › Channels and style). Use your judgement and your memory.`,
     '',
     '### Writing style of this channel',
   ];

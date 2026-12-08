@@ -53,9 +53,16 @@ private fun SubHead(text: String) {
 @Composable
 private fun BotRow(b: BotStats, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).background(p.surfaceStrong, CircleShape), contentAlignment = Alignment.Center) {
-            Text(b.bot.face.ifBlank { b.bot.name.take(1).uppercase() }, style = MaterialTheme.typography.titleMedium)
+    Row(
+        Modifier.fillMaxWidth().background(if (LocalOpenTask.current == b.id) p.bubble else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // A drawn glyph face (the web's BotFace.tsx) shows as the name's initial in its color, without a tile.
+        val text = dev.taskdesk.mobile.BotRules.faceText(b.bot.face)
+        val tint = dev.taskdesk.mobile.BotRules.glyphColor(b.bot.face)
+        Box(Modifier.size(36.dp).then(if (text.isEmpty() && b.bot.face.isNotBlank()) Modifier else Modifier.background(p.surfaceStrong, CircleShape)), contentAlignment = Alignment.Center) {
+            Text(text.ifBlank { b.bot.name.take(1).uppercase() }, style = MaterialTheme.typography.titleMedium, fontWeight = if (text.isEmpty()) FontWeight.Bold else null, color = tint?.let { androidx.compose.ui.graphics.Color(it) } ?: androidx.compose.ui.graphics.Color.Unspecified)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {

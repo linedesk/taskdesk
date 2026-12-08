@@ -78,6 +78,52 @@ export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) 
   );
 }
 
+/** "+ tag" in a to-do's details: type to filter the tags, ↑ ↓ and Enter or a click pick one; a new name makes the tag.
+ *  Our own list (no browser datalist), each tag with its colour. */
+function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; onPick: (t: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const q = value.trim().toLowerCase();
+  const shown = tags.filter((t) => t.name.toLowerCase().includes(q)).slice(0, 12);
+  const fresh = q && !tags.some((t) => t.name.toLowerCase() === q) ? value.trim() : null;
+  const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
+  const pick = (n: string) => {
+    onPick(n);
+    setHi(0);
+  };
+  return (
+    <span className={`select tag-pick ${open && rows.length ? "open" : ""}`}>
+      <input
+        className="is-inline-input small"
+        value={value}
+        placeholder="+ tag"
+        role="combobox"
+        aria-expanded={open && rows.length > 0}
+        aria-label="Add a tag"
+        onFocus={() => setOpen(true)}
+        onBlur={() => (setOpen(false), value.trim() && pick(value.trim()))}
+        onChange={(e) => (onChange(e.target.value), setHi(0), setOpen(true))}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
+          else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
+          else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
+          else if (e.key === "Escape") (e.stopPropagation(), onChange(""), (e.target as HTMLInputElement).blur());
+        }}
+      />
+      {open && rows.length > 0 && (
+        <ul className="select-list" role="listbox" aria-label="Tags">
+          {rows.map((r, k) => (
+            <li key={r.name + (r.fresh ? "+" : "")} role="option" aria-selected={k === hi} className={k === hi ? "hi" : ""} onMouseEnter={() => setHi(k)} onMouseDown={(e) => (e.preventDefault(), pick(r.name))}>
+              <span className="select-ico">{r.fresh ? <I.plus /> : <i className="tag-dot" style={{ background: r.color }} />}</span>
+              {r.fresh ? `Make the tag “${r.name}”` : r.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+}
+
 export function PriorityIcon({ p }: { p: number }) {
   if (p === 1)
     return (
@@ -432,10 +478,56 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<{ lane: LaneId; before: string | null } | null>(null);
+  // A to-do of a task's done card ("From a task") drags too: its drag id is `card:<task>#<index>`.
+  const cardKey = (c: CardTodo) => `card:${c.task.id}#${c.i}`;
+  const dropCard = (lane: LaneId, c: CardTodo) => {
+    if (lane === "people") return; // It already shows there.
+    if (lane === "done") {
+      onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
+      return;
+    }
+    if (lane === "agents") {
+      undoable(`Handed “${c.text.slice(0, 40)}” to an agent`, () => api.todoTask({ task: c.task.id, index: c.i }), async (t) => {
+        await api.action(t.id, "stop").catch(() => {});
+        await api.action(t.id, "delete");
+        reloadTodos();
+      }).then(
+        () => {
+          flash(`An agent started on "${c.text.slice(0, 40)}"`, { undo: true });
+          load();
+        },
+        (e: Error) => flash(e.message),
+      );
+      return;
+    }
+    // Into the backlog: it becomes an issue of its own, and the card's to-do is ticked off.
+    const fields: IssueFields & { title: string } = { title: c.text, status: "backlog", assignee: null, ...(c.group ? { group: c.group } : {}), ...(c.due ? { due: c.due } : {}) };
+    undoable(
+      `Moved “${c.text.slice(0, 40)}” to Todo`,
+      async () => {
+        const i = await api.addIssue(fields);
+        await onTick(c.task, c.i, true);
+        return i;
+      },
+      async (i) => {
+        await api.deleteIssue(i.id);
+        await onTick(c.task, c.i, false);
+        reloadTodos();
+      },
+    ).then(
+      (i) => {
+        setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
+        flash(`Moved to Todo`, { undo: true });
+      },
+      (e: Error) => flash(e.message),
+    );
+  };
   const drop = (lane: LaneId, before: string | null) => {
+    const c = drag?.startsWith("card:") ? cards.find((x) => cardKey(x) === drag) : undefined;
     const i = byId(drag);
     setDrag(null);
     setOver(null);
+    if (c) return dropCard(lane, c);
     if (!i) return;
     const list = (lane === "done" ? doneShown : lanes[lane]).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
@@ -529,7 +621,22 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     return l[k + 1]?.id ?? null;
   };
   const cardTodo = (c: CardTodo) => (
-    <div key={`${c.task.id}#${c.i}`} className="is-card from-card" onClick={() => onOpenTask(c.task)} data-tip="Open its task">
+    <div
+      key={`${c.task.id}#${c.i}`}
+      className={`is-card from-card ${drag === cardKey(c) ? "dragging" : ""}`}
+      onClick={() => onOpenTask(c.task)}
+      data-tip="Open its task"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", c.text);
+        e.dataTransfer.effectAllowed = "move";
+        setDrag(cardKey(c));
+      }}
+      onDragEnd={() => {
+        setDrag(null);
+        setOver(null);
+      }}
+    >
       <div className="is-card-top">
         {groupOf(c.group) && <span className="is-gdot" style={{ background: groupOf(c.group)!.color }} />}
         <span className="is-key">From a task</span>
@@ -556,7 +663,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const laneTitle: Record<LaneId, ReactNode> = {
     backlog: (
       <>
-        <StatusIcon s="backlog" /> Inbox
+        <StatusIcon s="backlog" /> Todo
       </>
     ),
     people: (
@@ -647,7 +754,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               )}
               {items.map(card)}
               {l.id === "people" && cards.map(cardTodo)}
-              {l.id === "agents" && <div className={`is-drophint ${drag && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
+              {l.id === "agents" && <div className={`is-drophint ${drag && (drag.startsWith("card:") || (byId(drag) && laneOf(byId(drag)!) !== "agents")) ? "on" : ""}`}>Drop here: an agent starts on it</div>}
               {l.id === "done" && lanes.done.length > doneShown.length && (
                 <button type="button" className="is-more" onClick={() => setShowOldDone(true)}>
                   Show {lanes.done.length - doneShown.length} older
@@ -1010,8 +1117,8 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
       />
       {v.trim() ? (
         <span className="is-add-acts">
-          <button type="button" onClick={() => go("backlog")} data-tip="To the inbox · ↵">
-            Inbox <kbd>↵</kbd>
+          <button type="button" onClick={() => go("backlog")} data-tip="To Todo · ↵">
+            Todo <kbd>↵</kbd>
           </button>
           <button type="button" onClick={() => go("me")} data-tip="I do it · ⇧↵">
             I do it <kbd>⇧↵</kbd>
@@ -1156,11 +1263,6 @@ function Detail({
     if (!t) return setTitle(i.text);
     if (t !== i.text) void onEdit({ title: t });
   };
-  const addLabel = () => {
-    const l = label.trim();
-    setLabel("");
-    if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
-  };
   const live = task && task.status !== "archived";
   return (
     <aside className="is-detail" aria-label="To-do">
@@ -1202,7 +1304,7 @@ function Detail({
           <Prop label="Status">
             <span className="is-pick">
             <StatusIcon s={i.status} />
-            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />
+            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s], icon: <StatusIcon s={s} /> }))} />
             </span>
           </Prop>
           <Prop label="Who">
@@ -1215,14 +1317,14 @@ function Detail({
                 void onEdit({ assignee: v || null, ...(v && i.status === "backlog" ? { status: "todo" as const } : {}) });
               }}
               ariaLabel="Who does it"
-              options={[{ value: "", label: "Nobody yet" }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name })), { value: "agent", label: "An agent" }]}
+              options={[{ value: "", label: "Nobody yet", icon: <Avatar who={null} people={data.people} /> }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name, icon: <Avatar who={p.id} people={data.people} /> })), { value: "agent", label: "An agent", icon: <Avatar who="agent" people={data.people} /> }]}
             />
             </span>
           </Prop>
           <Prop label="Priority">
             <span className="is-pick">
             <PriorityIcon p={i.priority} />
-            <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p] }))} />
+            <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p], icon: <PriorityIcon p={p} /> }))} />
             </span>
           </Prop>
           <Prop label="Group">
@@ -1261,7 +1363,7 @@ function Detail({
                   void onEdit({ group: v || null });
                 }}
                 ariaLabel="Group"
-                options={[{ value: "", label: "No group" }, ...data.groups.map((x) => ({ value: x.id, label: x.name })), { value: "+new", label: "New group…" }]}
+                options={[{ value: "", label: "No group", icon: <span className="is-gdot none" /> }, ...data.groups.map((x) => ({ value: x.id, label: x.name, icon: <span className="is-gdot" style={{ background: x.color }} /> })), { value: "+new", label: "New group…", icon: <I.plus /> }]}
               />
             )}
             </span>
@@ -1276,28 +1378,15 @@ function Detail({
                 </button>
               </span>
             ))}
-            <input
-              className="is-inline-input small"
-              list="is-labels"
+            <TagPick
               value={label}
-              placeholder="+ tag"
-              onChange={(e) => setLabel(e.target.value)}
-              onBlur={addLabel}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") addLabel();
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setLabel("");
-                  (e.target as HTMLInputElement).blur();
-                }
+              onChange={setLabel}
+              tags={data.labels.filter((l) => !i.labels.includes(l.name))}
+              onPick={(l) => {
+                setLabel("");
+                if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
               }}
-              aria-label="Add a tag"
             />
-            <datalist id="is-labels">
-              {data.labels.filter((l) => !i.labels.includes(l.name)).map((l) => (
-                <option key={l.name} value={l.name} />
-              ))}
-            </datalist>
           </Prop>
           <Prop label="Due">
             <input type="date" className="is-inline-input" value={dueDay} onChange={(e) => setDue(e.target.value, dueTime)} aria-label="Due day" />

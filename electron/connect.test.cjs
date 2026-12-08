@@ -103,3 +103,31 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
   // The network is down: the Mac's own Taskdesk is still there.
   assert.equal(c.pageState({ url, reason: { kind: 'unreachable' }, mesh, privateSide: true }).useMac, true);
 });
+
+test('a server that cannot be reached offers Change server on the page itself', () => {
+  const server = 'https://taskdesk.tailxxxx.ts.net';
+  for (const kind of ['unreachable', 'offline', 'error']) assert.equal(c.pageState({ url: server, reason: { kind } }).change, true, kind);
+  // The Taskdesk network: the proxy is on this computer, the server is not.
+  const mesh = { control: 'https://192-0-2-1.sslip.io', target: 'taskdesk.mesh.internal:80', port: 40000 };
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:40000', reason: { kind: 'unreachable' }, mesh }).change, true);
+  // Not while it connects or joins, not for this Mac's own service, and not where the address field already shows.
+  assert.equal(c.pageState({ url: server, reason: { kind: 'connecting' } }).change, false);
+  assert.equal(c.pageState({ url: server, reason: { kind: 'joining' } }).change, false);
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' } }).change, false);
+  assert.equal(c.pageState({ url: server, reason: { kind: 'unreachable' }, mac: false }).change, false);
+  assert.equal(c.pageState({ url: server, reason: { kind: 'starting' }, changing: true }).change, false);
+  // The page has the button and its key, and it leads to the address field.
+  const html = decodeURIComponent(c.offlinePage(c.pageState({ url: server, reason: { kind: 'unreachable' } })));
+  assert.match(html, /Change server<kbd>S<\/kbd>/);
+  assert.ok(html.includes(c.CHANGE_URL));
+});
+
+test('the network check turns a Wi-Fi without internet into offline, and names the checks', () => {
+  const net = require('./netcheck.cjs').reportOf({ network: true, dns: false, internet: false, ping: false, server: false });
+  const s = c.pageState({ url: 'https://myserver.tailxxxx.ts.net', reason: { kind: 'unreachable', net } });
+  assert.equal(s.kind, 'offline');
+  assert.equal(s.title, 'No internet');
+  assert.equal(s.checks.length, 5);
+  const up = require('./netcheck.cjs').reportOf({ network: true, dns: true, internet: true, ping: true, server: false });
+  assert.equal(c.pageState({ url: 'https://x.example.com', reason: { kind: 'offline', net: up } }).kind, 'unreachable');
+});

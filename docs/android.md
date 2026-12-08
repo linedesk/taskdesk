@@ -20,14 +20,20 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | Keychain token (`Pairing.writeToken`) | Android Keystore AES key + an encrypted file | Token never in plain preferences or backups. |
 | `taskdesk://pair?host&port&token` (QR from ⇧I) | Same link: the pairing screen scans it (CameraX + ZXing, `ui/QrScanner.kt`), intent filter on `taskdesk://pair`, "Enter the details instead" (fields or pasted link) | Scanned in the app first; the camera app can open it too. Only tailnet hosts (`isTailnet`). |
 | `Store.swift` (poll every 4 s, optimistic) | `Store` (ViewModel + StateFlow, poll every 4 s while in front) | Same rules; the optimistic changes live in `Store.kt` (no file of their own), sends in order (`Store.inOrder`, like web/sendorder.ts). |
-| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser (only when the server has a server browser) · Settings, segmented buttons | Material 3; one pane at a time, no two-pane layout yet. |
+| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser (only when the server has a server browser) · Settings, segmented buttons | Material 3. A wide window (600 dp and up: a tablet, an opened foldable, a phone turned) gets the split view: a `NavigationRail`, the list (320–400 dp) and the chat or New task beside it, the open row shaded, "No task open" when none is; the chat's top-left button (Ctrl+Shift+S) is "Chat full width" / "Show the list" (Settings › Behavior "Chat full width by default", this device). The chat keeps a readable width (820 dp). `Wide.kt` (rules, tested in `WideTest`) and `ui/WideFrame.kt`. |
 | `TaskDetailView.swift` (chat), `Markdown.swift` | `ChatScreen`, a small Markdown renderer | Same events as `slimEvents`. |
+| iPad keyboard shortcuts (`keyboardShortcut`, ⌘ and ⌃⌘) | `Shortcuts` in `Wide.kt`, handled in `MainActivity.dispatchKeyEvent`: Ctrl+1…4 tabs, Ctrl+N new task, Ctrl+R refresh (in a chat also the reply box), Ctrl+[ back, Ctrl+Shift+S list, Ctrl+Shift+A archive; Ctrl+Enter sends in the reply box | Listed in Android's shortcut helper (Meta+/). |
 | `Dock.swift` (question card, done card, "?", remind chips, commands) | `Dock.kt` | docs/cards.md is the spec for both. |
 | `Todos.swift` | `TodosScreen` | `/api/todos`. |
-| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; later sends wait for it (`Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
+| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; a voice reply or voice task goes through `VoiceOutbox.kt` (kept on the phone until Taskdesk has it: Retry and Delete in the chat, Send and Delete in New task; a voice task's id is picked on the phone, so a retry never starts it twice); later sends wait for it (`SendOrder`, `Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
+| `Drafts`, `QuoteDrafts` | `Drafts.kt`: the reply box's text and quote per task, kept across leaving the task and app restarts; a reply that did not go out (also from a notification) comes back into it | Unpairing forgets them. |
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
-| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
-| `UsageView.swift`, `BotSheet.swift`, Behavior settings | Same screens | Read only, as on the iPhone. |
+| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target; images and files pasted into the reply box (keyboard image insert, clipboard; `ui/Paste.kt`, copied into `cache/paste`) and the attach menu's Paste | `/media`, `/api/upload`. |
+| `UsageView.swift`, `SettingsView.swift`, `BehaviorView`, `NotificationsView` | Same screens (`ui/SettingsScreen.kt`, `ui/SettingsPages.kt`, `SettingsRules.kt`) | Links in the app open as a Custom Tab instead of SFSafariViewController. |
+| `BotSheet.swift` | `ui/BotSheet.kt` (`BotRules.kt`) | Edits the Bot, routines with Run now / Pause / Resume, the work list read only. |
+| `AccountSwitchView` (in `UsageView.swift`), the chat's limit row | `ui/AccountSwitchScreen.kt`, rules in `AccountRules` (`ConnectorRules.kt`) | From the chat's "Switch account" / "Sign in again" row and from Settings › Usage; `/api/accounts/switch`, `/api/accounts/:id/relogin`. |
+| `LoginsView.swift` (Settings › Access › Connectors), tab badges | `ui/ConnectorsScreen.kt`, rules in `ConnectorRules`; "!" on the Settings tab, a count on To-dos | "Sign in again" opens a Custom Tab (a plain `ACTION_VIEW` with the custom-tabs session extra, no library) that comes back through `taskdesk://logins`; Replace key in a password field. |
+| Owner names (`Store.swift` people) | `PeopleRules` + `OwnerBadge` in the task list, the chat header and quotes | `/api/people`, only on a server with several people. |
 | `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
 | Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
 | TestFlight (`.github/workflows/testflight.yml`) | GitHub Actions: build + tests on every PR; signed APK as a release asset, later Play internal testing | |
@@ -83,9 +89,18 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Reminders: an option's or step's own `at` is resolved by the server (`step` / `askId`+`option`); the ⋮ menu's
   presets (in 1 h, in 3 h, tomorrow 9:00, Monday 9:00, `RemindTimes.kt`, tested) send `until`.
 - The toast shows what happened for 6 s with Undo (where the action has one) and Next task (the oldest in Needs you).
-- Notification actions: a question's push gets a button for its recommended option (`td-ask-option`, the push's
-  `answer` and `askId`), a done card's push gets Archive (`td-done`); `NotificationActions` sends them without opening
-  the app.
+- Notification actions, the iPhone's categories: a question's push gets a button for its recommended option
+  (`td-ask-option`, the push's `answer` and `askId`), every task's push gets Reply (typed in the notification,
+  `RemoteInput`, answers the open card) and Remind in 1 hour, a done card's push gets Archive (`td-done`);
+  `NotificationActions` sends them without opening the app. A reply that fails waits in the task's reply box.
+- Task list: Active splits into "Needs you · n" and "Working · n" while something works; swipe left archives (To
+  Workflows for a workflow, Unarchive in Archive), swipe right reminds in 1 hour (Unremind in Later), both with Undo
+  in the toast, and a long press shows the same as a menu (owner's tasks only); pull to refresh; shadow rows on the
+  first load and an "Updating…" line while the list is read after coming to the front.
+- Chat menu: Later › At… (date, then time), Unremind, Compact session (a Claude session while idle), Runs on (the
+  places but Auto, when there is a choice; never incognito). A queued message shows Queued · Send now · Cancel. A Bot's
+  chat starts with its tiles (Outcome, Shipped, Spend, Next; a tap opens its Bot sheet). Rules in `ui/ChatExtras.kt`
+  (`ChatMenu`), tested in `ListChatTest`.
 - Commands with `secret` are not run from the phone ("run it from the web"), as on the iPhone (`card-command` refuses them).
 
 ## Decisions taken in phase 3
@@ -96,8 +111,14 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   task's ⋮ menu has Model…, which posts the `model` action (`provider: "auto"` for Automatic). The phone listener allows
   both (`server/mobile.ts`, tested in `mobileallow.test.ts`).
 - To-dos: own to-dos and the open to-dos of done cards in one list by due day (Overdue, Today, Next 7 days, Later, No
-  date), group chips to filter, an editor for text, notes, group and due day (`TodoRules.kt`, the rules of
-  `web/todos.ts` and `ios/Taskdesk/Todos.swift`, tested). A done card's to-do opens its task.
+  date), group chips to filter (+ makes a group, a long press removes one; "New group…" in the editor too), bucket
+  heads that fold (kept on this phone), a folded "Done n" section where a tap makes a to-do open again, an editor for
+  text, notes, group and due day (`TodoRules.kt`, the rules of `web/todos.ts` and `ios/Taskdesk/Todos.swift`,
+  tested). A done card's to-do opens its task.
+- New task: the Automatic folder by default, Incognito when the server has it (`/api/me` `incognito`), and the task
+  opens at once: the app picks its id (`NewTaskRules.kt`) and shows it while it uploads and starts; a failure takes it
+  out again and says "Not started" with "Open New task" (the text and files wait there). A voice task goes through
+  the voice outbox.
 - Voice: the mic records 16 kHz mono WAV (`Recorder`, `Wav` in `Voice.kt`); the recording bar sends it as a voice
   message (`/api/voice`, then the reply or new task with `voice`) or turns it into text in the box (`/api/dictate`).
   The mic shows only while the person's Voice input is on. RECORD_AUDIO is asked on the first tap.
@@ -113,6 +134,24 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Settings › Behavior: "Open the next task after a decision" (this phone), "Working as its own chip" and Voice input
   (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
   five segments (Needs you, Working, Later, Archive, Flows).
+- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages Usage, Behavior
+  and Reported bugs in `ui/SettingsPages.kt`, Notifications in `ui/NotificationsScreen.kt`; each with a summary on its row; the pure rules in
+  `SettingsRules.kt`, tested). Behavior is its own page: the switches above, Offer bug reports on errors, Links and the
+  Quick link.
+- Notifications: the main switch (registers with `muted`), the status, the system's notification settings, Send a
+  test notification (`/api/push/test`) and one switch per kind of `NOTIFY_KINDS`, sent as `off` (`Push.kt`, `NotifyKinds.kt`; the
+  switches are this phone's, in its own preferences). The row reads All, 5 of 7, Off or Off in Android settings.
+- Links: in your browser (default) or in the app, as a Custom Tab (an `ACTION_VIEW` intent with the Custom Tabs session
+  extra, no androidx.browser dependency; `LinkOpening.kt`). Markdown links go through it too (a root
+  `LocalUriHandler`), and a long press on a card's link opens it the other way once. Quick link: a page one tap away,
+  the building button in the task list's bar.
+- Dictation: the text from `/api/dictate` goes through `/api/dictate/cleanup` (the raw text wins when that fails).
+  Live text (Android 13 and later): while recording, the phone's own speech recognizer gets the same audio through a
+  pipe (`EXTRA_AUDIO_SOURCE`, on-device when the phone has it) and shows what it hears above the recording bar; only a
+  preview, the text that goes in still comes from the server. Language: German + English (the phone's language, German
+  or English), German or English. Older phones show no preview.
+- Usage: Claude accounts in their order with badges (In use, Limited, Skipped, Token rejected), "N tasks running",
+  when checked, pull to check now, "+" to add one; the other providers grouped by vendor with their model groups.
 - Offline: when the Taskdesk does not answer, the app shows what it has and sends nothing ("Offline · view only").
   The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
   up), so the app opens on them at once; Unpair deletes them.
@@ -128,6 +167,10 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   to-do call (`POST /api/tasks` with `todo: {id}`) and opens it; an Agents row shows that task's live state.
 - A new issue without group and labels goes with `tidy`, like the web's quick add. The rules are a port of
   `web/issues.ts` (`IssueRules.kt`, tested in `IssueRulesTest`): change them together.
+
+## Previews
+
+The pages an agent opens with `ui` open_artifact (`Task.previews`) show like on the iPhone: the chat's Preview button lists them (tinted while the newest is not shown yet), a page the agent opens while the chat is open is offered by a banner under the bar, and on a foldable or a two-screen phone the preview stands beside the chat. `Panes.kt` (pure, `PanesTest`) decides the split: a separating vertical fold or hinge from Jetpack WindowManager (`androidx.window`) puts the chat on one side and the preview on the other, else a window from 600 dp wide goes side by side, else the preview is full screen. A task's files load on the WebView's own origin `https://preview.taskdesk.invalid`, which never goes to the network: `shouldInterceptRequest` (`ui/PreviewScreen.kt`) answers each request through `Api.previewFile` with the bearer token and, on the Taskdesk network, the node's secret; a redirect becomes a page that goes on (a WebView takes no 3xx there). Rules in `Previews.kt` (`PreviewsTest`).
 
 ## Decisions taken in phase 4 (Protected)
 
@@ -169,7 +212,9 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 
 - Taskdesk's own vaults (docs/passwords.md, "On the phone"): Settings › Protected › Passwords lists them; a vault
   opens with one approval (its `keep` box, then the fields on the phone), shows logins, cards, notes and one-time
-  codes, and changes its level (less protection hands the key over once). Taskdesk is also the phone's autofill
+  codes, and changes its level (less protection hands the key over once). While a vault is open, New login, Edit
+  ("Generate a strong password") and Delete work on the phone: only changed fields go, each sealed here to the
+  vault's key (`PwEdit` in `vault/Passwords.kt`, tested in `PwEditTest`). Taskdesk is also the phone's autofill
   service and, from Android 14, a Credential Manager provider (`autofill/`): locked suggestions from the cached vaults,
   each fill behind the approval in `FillActivity`. Tests `PasswordsTest` (a vault the real `pwstore.ts` made,
   `server/pwstore.cases.json` from `scripts/pwstore-cases.ts`).
@@ -225,7 +270,7 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
 
 ## The Taskdesk network (no Tailscale on the phone)
 
-A server that runs its own network (docs/mesh.md) pairs the phone with the code of Settings › Taskdesk network › Add a
+A server that runs its own network (docs/mesh.md) pairs the phone with the code of Settings › Places › Taskdesk network › Add a
 phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
 as a link). The app then needs neither the Tailscale app nor a VPN.
 
@@ -284,17 +329,24 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
 - `app/build.gradle.kts` signs `release` only when `TASKDESK_UPLOAD_KEYSTORE` (path), `TASKDESK_UPLOAD_KEYSTORE_PASSWORD`,
   `TASKDESK_UPLOAD_KEY_ALIAS` and `TASKDESK_UPLOAD_KEY_PASSWORD` are set; forks and debug builds build unsigned.
   `-Ptaskdesk.versionCode=` / `-Ptaskdesk.versionName=` set the version.
-- `.github/workflows/android-release.yml` releases regularly: every night (02:17 UTC) when something in `android/`
-  changed since the last release tag, by hand (track, default `internal`; status `completed`, or `draft` while the
+- `.github/workflows/android-release.yml` releases to internal testing (the `edge` channel, docs/RELEASING.md
+  "Channels and promotion") on every merge to `master` that changes `android/` or `mesh/`, every night (02:17 UTC) as
+  a fallback when something in `android/` or `mesh/` changed since the last release tag, by hand (track, default `internal`; status `completed`, or `draft` while the
   app itself is still a draft in Play), or on a tag `android-v<version>` (versionName from the tag). versionCode =
   100 + the run number (1 was the first bundle, uploaded by hand); versionName = `android/VERSION` (major.minor) +
   `.` + the versionCode, e.g. `1.0.143`. Raise `android/VERSION` for a bigger step. Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
   Play (`r0adkll/upload-google-play`) with "What's new": the subjects of the `android/` commits since the last tag
   (at most 500 characters). Every completed upload is tagged `android-v<versionName>` on its commit, so the next run
   knows what is new.
-- Production: once the app works in internal testing, promote a tested internal release in the Play Console (Testing ›
-  Internal › Promote), or give the service account "Release to production" and dispatch with track `production`.
-- Secrets in the GitHub environment `play`: `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
+- Channels: internal testing is `edge` (the maintainers), open testing (track `beta`, opt in at
+  https://play.google.com/apps/testing/dev.taskdesk.mobile) is `beta`, production is `stable`. A build moves on only
+  through `.github/workflows/promote.yml` (`gh workflow run promote.yml -f to=beta` / `-f to=stable`), which makes the
+  newest `android-v*` build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
+  Developer API edits, status completed, the release notes it had on internal). The service account may only
+  release to testing tracks: production gets a 403 until it also has "Release to production, exclude devices, and use
+  Play App Signing" (Play Console › Users and permissions); the step then says so and the other platforms go on. By
+  hand: Testing › Open testing › Promote release › Production in the Play Console.
+- Secrets in the GitHub environment `play` (used by `android-release.yml` and the Android job of `promote.yml`): `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
   `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`. The Play upload uses no key at all: Workload Identity
   Federation (`google-github-actions/auth`) lets only this repository's `play` environment act as a Google Cloud
   service account that is invited in Play Console › Users and permissions with "Release apps to testing tracks" for

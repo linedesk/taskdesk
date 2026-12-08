@@ -11,16 +11,55 @@ Taskdesk is developed here, in the public repository (`taskdeskdev/taskdesk`): e
 
 ## Update channels
 
-Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5 minutes; server: `update-server.sh`). The channel decides to what:
+Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5 minutes; server: `update-server.sh`). The channel decides to what. The same three names on every platform:
 
-| Channel | Installs | Default for |
+| Channel | Installs | For |
 | --- | --- | --- |
-| `stable` | the newest release tag `vX.Y.Z` that is on `master` | new installs from the public repository |
-| `trunk` | the newest commit of `master`: every merge within minutes | the maintainers' installs (their channel file says `trunk`; a local, untracked `scripts/update-channel.default` with `trunk` does the same for a new install) and every install made before channels existed |
+| `stable` | the newest release tag `vX.Y.Z` that is on `master` | everyone; the default for new installs from the public repository |
+| `beta` | the newest tag `vX.Y.Z-beta.N` on `master`, or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
+| `edge` | the newest commit of `master`: every merge within minutes | the people who build Taskdesk (their channel file says `edge`; a local, untracked `scripts/update-channel.default` with `edge` does the same for a new install) and every install made before channels existed |
 
-The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file, so a later change of the repository does not switch an install. Neither channel goes back to an older commit: an install that moves from `trunk` to `stable` stays on its commit until a release is newer. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
+`trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Taskdesk writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
+
+The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file, so a later change of the repository does not switch an install. Switch it in Settings › Care: Channel (a server: Server updates, admins only; it leaves a request the update timer applies; a Mac: the service writes its channel file, `POST /api/update-channel`), or write the word into the file. No channel goes back to an older commit: an install that moves from `edge` to `beta` or `stable`, or from `beta` to `stable`, stays on its commit until a tag of its new channel is newer. How far an install is behind (`server/serverversion.ts`) compares with the same target: the trunk on edge, the newest beta or release on beta, the newest release on stable. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
+
+## Channels and promotion
+
+Three release channels with the same names on every platform. A build starts on `edge` and only moves on when it is promoted; promotion is never automatic.
+
+| Channel | Service (Mac, server) | iPhone | Android | Desktop app (Windows, Linux) |
+| --- | --- | --- | --- | --- |
+| `edge` | every merge to `master` | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-v<versionName>`) on Play internal testing | every change (`desktop-release.yml`), for now |
+| `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.taskdesk.mobile), after Google's review | every change, for now |
+| `stable` | tag `vX.Y.Z` | the App Store | Play production | every change, for now (channels for the desktop app are a later step) |
+
+Who is on which channel: `edge` is the maintainers (their installs follow every merge; the Apple team members are in "Team", the Play internal testers list holds the maintainers). `beta` is a small group of people who use Taskdesk every day plus anyone who opts in (the public TestFlight link, Play's opt-in page, an install set to the beta channel). `stable` is everyone else and every new install.
+
+**What a channel has now:** `node scripts/release-status.mjs` (GitHub only, through `gh`; no Apple or Google key) prints JSON and a short text: per channel the commit, tag, date and the iPhone build and Android versionCode on it (read from the `ios-b*` and `android-v*` tags), the commits between edge → beta and beta → stable, the beta candidate and its CI state, the hours since the last beta and stable, and the open issues labelled `bug` opened since the last beta. A commit's CI state is its own required checks, or, when `master`'s run was cancelled by the next merge, the required checks of the pull request it came from.
+
+**When to promote.** An agent watches the status and proposes a promotion to the owner (a card with the plan); on his OK it runs the workflow. It proposes:
+
+- edge → beta: there are user-visible changes since the last beta, the candidate has been on `edge` for at least 24 hours, its checks are green, and no open bug came with it. At most twice a week.
+- beta → stable: the beta is at least 3 days old and nobody on the beta reported a regression. About once a week.
+- Hotfix: with the owner's OK a fix can go to beta and on to stable the same day.
+
+**How to promote:** `.github/workflows/promote.yml` (Actions › Promote, or `gh`):
+
+```
+gh workflow run promote.yml -f to=beta -f dry_run=true     # only the plan, in the run's summary
+gh workflow run promote.yml -f to=beta                     # newest master commit with green checks that holds the newest edge builds
+gh workflow run promote.yml -f to=beta -f commit=<sha>     # a commit of your choice
+gh workflow run promote.yml -f to=stable                   # the newest beta becomes vX.Y.Z
+gh workflow run promote.yml -f to=stable -f commit=<sha>   # the beta on that commit
+```
+
+- `beta`: tags `v<version>-beta.<N>` (version: `package.json`'s, or the next patch when that is already released; N counts up per version) with a GitHub pre-release whose notes are the commits since the last beta; puts the newest iPhone build whose `ios-b*` tag is on or before the commit into "Public Beta" and submits it to Apple's beta review (`scripts/testflight-public.mjs <build>`); makes the newest Android build on or before it the Play `beta` track's release (`scripts/play-promote.mjs`, Play Developer API edits, the same keyless sign-in as `android-release.yml`).
+- `stable`: only a commit that was a beta. Tags `vX.Y.Z` on the beta's commit with a GitHub release (Latest) whose notes are the CHANGELOG entries that were under "Unreleased" at that commit. iPhone: the App Store (`scripts/appstore-release.mjs`), which says "not on the App Store yet" and skips until the first App Store release was made by hand. Android: Play production; the Play service account may only release to testing tracks unless it was given "Release to production", and the step then says which right is missing. Last, the job pushes a branch `changelog-v<version>` that moves those entries into `## X.Y.Z (date)` and sets `package.json` to the next patch; the agent opens its pull request (one opened by the workflow would get no CI) and merges it like any other.
+- Each platform is a job of its own (service, iPhone in the environment `testflight`, Android in `play`): one failing does not stop the others, but the run ends red. Every job reports in the run's summary. Logic: `scripts/promote.mjs`, `scripts/release-gh.mjs`, the pure rules in `scripts/release-lib.mjs` (tested in `release-lib.test.mjs`).
 
 ## A release
+
+A stable release is made by promotion (above). By hand, without the workflow:
 
 1. On a branch: update `version` in `package.json` (and `ios/project.yml` if needed), move "Unreleased" in `CHANGELOG.md` to a new section `## X.Y.Z (date)`.
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
@@ -44,10 +83,10 @@ without a change.
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
 (`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;
 its `Filename:` lines point into `desktop-v<version>`. dnf's repodata goes there as `rpm-repodata.tar.gz` (every
-package's location has `desktop-v<version>` as its base), and the publish job starts the Website workflow, which puts
-it on GitHub Pages under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
+package's location has `desktop-v<version>` as its base); the website (repository `taskdeskdev/website`, its deploy
+checks every 10 minutes) puts it on https://taskdesk.dev under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
 and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
-"Package repositories (apt, dnf)" then waits for Pages and installs from both on clean Ubuntu and Fedora containers,
+"Package repositories (apt, dnf)" then waits for the website and installs from both on clean Ubuntu and Fedora containers,
 updating the previous release's package (`scripts/linux-repo-check.sh live`).
 
 The key: the armored private key without passphrase is the secret `LINUX_SIGNING_KEY` of the environment
@@ -102,7 +141,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
 - From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
-- iPhone app: a merge that changes `ios/` starts `.github/workflows/testflight.yml`, which uploads the build to TestFlight.
+- iPhone app: a merge that changes `ios/` starts `.github/workflows/testflight.yml`, which uploads the build to TestFlight (the `edge` channel). Android: a merge that changes `android/` or `mesh/` starts `.github/workflows/android-release.yml` (Play internal testing).
 
 ## Licenses
 

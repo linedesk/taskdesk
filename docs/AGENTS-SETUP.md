@@ -83,17 +83,21 @@ ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
 ```
 
 Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 10–15 minutes.
-[scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, installs Tailscale and
-joins the tailnet (it prints a sign-in link: **Person** opens it and signs in; `-t` gives it the terminal), runs
-`install-server.sh` with the hardening and several-people mode, puts the web UI on `https://<machine>.<tailnet>.ts.net/`
-with `tailscale serve`, and makes the signed-in Tailscale user the first person (admin). Its last line is the address.
-No server yet: [deploy.md](deploy.md) creates one with the person's cloud account and a Tailscale auth key (cloud-init,
-nothing to type on the server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=1` with
+[scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, runs `install-server.sh`
+with the hardening and several-people mode, sets up the Taskdesk network ([mesh.md](mesh.md): Headscale on 443/tcp and
+3478/udp of `<ip>.sslip.io`, no Tailscale account), makes the first person (admin, id `admin`) and prints a join code
+(`taskdesk://join?…`) with a QR code: **Person** pastes it into the desktop app's start page or scans it with the phone
+app (one device, 30 minutes; `sudo taskdesk-join` makes a new one). A person who wants their tailnet instead: run it with
+`TASKDESK_NETWORK=tailscale` (`-t` gives Tailscale's sign-in link the terminal); then the web UI is on
+`https://<machine>.<tailnet>.ts.net/` and the signed-in Tailscale user is the first person.
+No server yet: [deploy.md](deploy.md) creates one with the person's cloud account (cloud-init, nothing to type on the
+server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=1` with
 `install-server.sh` (every piece in `scripts/server/` also runs alone, with `--dry-run` first).
 
 ### 3b. Person only, one at a time
 
-1. Tailscale on the Mac and the phone, the same account as the sign-in above.
+1. The desktop app and the phone app joined with a code each (the first from the install, the next from Settings ›
+   Taskdesk network); with Tailscale instead: Tailscale on the Mac and the phone, the same account as the sign-in.
 2. The model account: in the welcome tour at the address above, or by hand: Claude:
    `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then `sudoedit /etc/taskdesk/env` and add
    `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`). Other providers in the app (⇧A).
@@ -102,9 +106,10 @@ nothing to type on the server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMI
 
 ### 3c. Again, by hand (only when 3a stopped half way)
 
-`sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh` repeats the tailnet part alone (join, `TASKDESK_PUBLIC_HOSTS`,
-`tailscale serve` to `unix:/run/taskdesk/http.sock`, the first person); every step is skipped when done. Running the
-one-liner again is safe too.
+`sudo /opt/taskdesk-deploy/scripts/server/mesh-first.sh` repeats the network part alone (Headscale, the server's node,
+the first person, the join code); with Tailscale `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh` (join,
+`TASKDESK_PUBLIC_HOSTS`, `tailscale serve` to `unix:/run/taskdesk/http.sock`, the first person). Every step is skipped
+when done. Running the one-liner again is safe too.
 
 ### 3d. Check until green (agent)
 
@@ -112,8 +117,9 @@ one-liner again is safe too.
 sudo /srv/taskdesk/app/scripts/doctor-server.sh   # ✓ / ! / ✗ per check; tries each Claude token once
 ```
 
-Fix every `✗` and run it again; list the `!` lines for the person. Logs: `journalctl -u taskdesk -n 100`. The address
-`https://<machine>.<tailnet>.ts.net/` opens only from a device in the tailnet (on the server itself it answers 403).
+Fix every `✗` and run it again; list the `!` lines for the person. Logs: `journalctl -u taskdesk -n 100`. The web UI
+opens only from a device on the server's network: the desktop or phone app joined with a code, or a device in the
+tailnet at `https://<machine>.<tailnet>.ts.net/` (on the server itself it answers 403).
 
 ### 3e. The desktop app, connected to the server (agent, on the Mac)
 
@@ -121,10 +127,12 @@ Tools as in section 2 (Node, pnpm, git), then:
 
 ```bash
 git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk
-cd ~/Source/taskdesk && TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh
+cd ~/Source/taskdesk && ./scripts/install.sh
 ```
 
-The desktop app now opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
+On the app's start page **Person** pastes a join code (`sudo taskdesk-join` on the server; File › Change Server… later).
+With Tailscale instead: `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh`. The desktop app now
+opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
 on both sides). From then on, server agents run Mac steps (Xcode builds, the 1Password CLI, Cua Driver) through
 `run_on_mac`, after the person's OK.
 
@@ -153,9 +161,9 @@ Recommend all of these. Each line: what it gives, then what to do.
 | **Dictation** (Mac, optional) | Hold fn and speak; the text is typed where the cursor is. Runs on the Mac. | `install.sh` sets it up (whisper.cpp, clean-up model); check `GET /api/dictate`. **Person:** 🌐 key → Do Nothing in System Settings › Keyboard (SETUP.md section 5). |
 | **Pair your computer** (server) | Server agents run things on your computer after an OK. | Section 3e. |
 | **Phone app** | Answer cards, approve sign-ins, payments and computer jobs with the phone's face or fingerprint unlock, push when a task needs you. | Android: Google Play (or the APK, [android.md](android.md)); pair with `⇧I`, scanned on the app's pairing screen. iPhone: TestFlight first (public beta, the link is at the top of [iphone.md](iphone.md); push works through the relay). Only to use the person's own Apple team and push key, build it on the Mac with their Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
-| **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › WhatsApp (⇧H): link the number with its QR code. The allowlist (`POST /api/whatsapp/allow`) is the person's choice: ask which numbers, then set it. See [whatsapp.md](whatsapp.md). |
+| **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › Personal assistant › WhatsApp (⇧H): link the number with its QR code. The allowlist (`POST /api/whatsapp/allow`) is the person's choice: ask which numbers, then set it. See [whatsapp.md](whatsapp.md). |
 | **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |
-| **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or desktop app); on the iPhone, allow when the app asks. |
+| **Notifications** | A notification when a task needs you. | Person: Settings › General › Notifications › Allow (browser); on the iPhone, allow when the app asks. |
 
 
 ## 5. Hand over

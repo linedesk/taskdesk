@@ -3,7 +3,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -33,7 +33,8 @@ import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.
 import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { I, TaskMark } from "./icons.tsx";
+import { I } from "./icons.tsx";
+import { ROW_WORD_TEXT, rowKind, rowWord } from "./rowstatus.ts";
 import { ago, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
@@ -45,7 +46,7 @@ import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } fr
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
-import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
@@ -56,6 +57,7 @@ import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
+import { isPinned, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
@@ -70,8 +72,8 @@ import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
-import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
-import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
+import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
+import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
@@ -84,6 +86,8 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { FolderPick, SideSort } from "./SideSort.tsx";
+import { DEFAULT_SIDEBAR, NO_FOLDER, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
@@ -92,6 +96,7 @@ import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
+import { BotFace } from "./BotFace.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -190,15 +195,15 @@ const nextRun = (t: Task) =>
   t.workflow?.jobs.length
     ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
     : null;
-const PENDING_LABEL: Record<string, string> = {
-  ask: "Question",
-  done: "Done",
-  reply: "Reply",
-  stopped: "Stopped",
-  error: "Error",
-  limit: "Usage limit",
-};
-
+/** One word for a row's state (the sidebar's status dot, chip or edge bar). */
+/** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
+function rowStatus(t: Task, v: View, run: number | null | undefined): string {
+  const word = rowWord(t, v, needsYou(t), !!run);
+  if (word === "now") return nowLine(t)?.text ?? tr("Working");
+  if (word === "back") return tr("Back {when}", { when: whenText(t.remindAt!) });
+  if (word === "nextRun") return tr("Next run {when}", { when: whenText(run!) });
+  return word ? tr(ROW_WORD_TEXT[word]) : "";
+}
 const isTyping = () => {
   const el = document.activeElement as HTMLElement | null;
   return (
@@ -343,7 +348,7 @@ export function App() {
   }, []);
   const [bugOffers, setBugOffers] = useState<boolean | null>(null);
   const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
-  // Settings › Bug reports: the sent reports sit on their own view behind "Show all reported bugs".
+  // Settings › Care › Bug reports: the sent reports sit on their own view behind "Show all reported bugs".
   const [allBugs, setAllBugs] = useState(false);
   const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [starOnSignIn, setStarOnSignIn] = useState(true);
@@ -522,6 +527,8 @@ export function App() {
   const [sameTask, setSameTask] = useState(false);
   // Task names in the app's language (the person's own; off: the language the task is written in).
   const [namesInAppLang, setNamesInAppLang] = useState(false);
+  // Compact at (Settings › Behavior): the person's tasks compact at 400k (default) or only near Claude's 1M.
+  const [fullContext, setFullContext] = useState(false);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -596,8 +603,10 @@ export function App() {
         setKeepAwake(s.keepAwake);
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
+        setSidebarSort(s.sidebar ?? DEFAULT_SIDEBAR);
         setSameTask(!!s.sameTask);
         setNamesInAppLang(!!s.namesInAppLanguage);
+        setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
@@ -904,7 +913,7 @@ export function App() {
   }, [server, loadSrvUpdate]);
   /** An admin's change of the server's updates; the timer picks it up within seconds, so look again soon. */
   const askSrvUpdate = useCallback(
-    (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => {
+    (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => {
       api
         .setServerUpdate(r)
         .then((s) => {
@@ -920,7 +929,7 @@ export function App() {
   const srvUpdater = server && !!srvUpdate?.installed;
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
-  const [localVersion, setLocalVersion] = useState<VersionInfo | null>(null);
+  const [localVersion, setLocalVersion] = useState<(VersionInfo & { channel?: UpdateChannel }) | null>(null);
   useEffect(() => {
     if (server) return;
     const load = () => api.version().then(setLocalVersion).catch(() => {});
@@ -1276,7 +1285,7 @@ export function App() {
     }
   }, [bugOffers, flash]);
   useEffect(() => {
-    if (settings === "reports" || bugOffers === null) loadBugReports();
+    if (settings === "care" || settings === "reports" || bugOffers === null) loadBugReports();
     setAllBugs(false);
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
   // Settings › Care (docs/care.md): one status call, loaded while the section is open (every 30 s).
@@ -1337,6 +1346,21 @@ export function App() {
         flash((e as Error).message);
       });
   }, [sameTask, flash]);
+
+  const pickFullContext = useCallback(
+    (on: boolean) => {
+      if (on === fullContext) return;
+      setFullContext(on);
+      api
+        .saveSettings({ fullContext: on })
+        .then(() => flash(on ? "Tasks compact only near 1M from their next message: more context, uses more of the limits." : "Tasks compact at 400k again from their next message."))
+        .catch((e) => {
+          setFullContext(!on);
+          flash((e as Error).message);
+        });
+    },
+    [fullContext, flash],
+  );
 
   const toggleBringToFront = useCallback(() => {
     const on = !bringToFront;
@@ -1416,13 +1440,13 @@ export function App() {
   const toggleContext = useCallback(
     (t: Task) => {
       if (t.incognito || (t.provider ?? "claude") !== "claude" || denied(t, "model")) return Promise.resolve();
-      const full = !t.contextWindow;
+      const full = !(t.contextWindow ? t.contextWindow >= 1_000_000 : fullContext);
       return api
         .setContext(t.id, full ? "full" : "default")
         .then(() => flash(full ? `Context window 1M${t.busy ? " from the next message" : ""}: compacts only near 1M, uses more of the limits.` : "Context window back to 400k."))
         .catch((e) => flash((e as Error).message));
     },
-    [flash, denied],
+    [flash, denied, fullContext],
   );
   // ⇧X: priority on or off (web/priority.ts): pinned at the top, its questions pop up over other tasks (Peek.tsx), its
   // pushes get through Focus. ⌘K has the timed choices.
@@ -1432,6 +1456,17 @@ export function App() {
       return api
         .setPriority(t.id, on, minutes)
         .then(() => flash(on ? `Priority${minutes ? ` for ${priorityLeft({ priority: { at: 0, until: minutes * 60_000 } }, 0)}` : ""}: pinned at the top, its questions pop up over other tasks.` : "Priority off."))
+        .catch((e) => flash((e as Error).message));
+    },
+    [flash, denied],
+  );
+  // I: pin or unpin the task (web/pins.ts): a Pinned group on top of the lists, like Claude desktop's pinned sessions.
+  const setPinned = useCallback(
+    (t: Task, on: boolean) => {
+      if (denied(t, "remind")) return Promise.resolve();
+      return api
+        .setPinned(t.id, on)
+        .then(() => flash(on ? tr("Pinned: on top of the list. I to unpin.") : tr("Unpinned.")))
         .catch((e) => flash((e as Error).message));
     },
     [flash, denied],
@@ -1846,9 +1881,9 @@ export function App() {
   const botEdit = route.page === "bot" ? route.id : null;
   const setBotEdit = useCallback((id: string | null) => (id ? go({ page: "bot", id }) : closePage("bot")), [go, closePage]);
   const botsShown = srvCaps.bots;
-  // Read again when a Bot's state changes (not on every update of a working turn), a few seconds later; the WhatsApp
+  // Read again when a Bot's state, face or name changes (not on every update of a working turn), a few seconds later; the WhatsApp
   // chat counts too (a person with only the Personal Assistant).
-  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}`).join(",");
+  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}:${t.bot?.face ?? ""}:${t.bot?.name ?? ""}`).join(",");
   useEffect(() => {
     if (!botKey) return setBots([]);
     let live = true;
@@ -1989,8 +2024,39 @@ export function App() {
     () => [...byTab.workflows, ...byTab.input, ...byTab.working].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
     [byTab],
   );
+  // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
+  // task by the group of its issue; a task without either ("" here) gets its own "No group" section at the end.
+  const [issueGroups, setIssueGroups] = useState<{ names: string[]; byTask: Record<string, string> }>({ names: [], byTask: {} });
+  useEffect(() => {
+    const load = () =>
+      api.issues().then(
+        (d) => {
+          const name = new Map(d.groups.map((g) => [g.id, g.name]));
+          const byTask: Record<string, string> = {};
+          for (const i of d.issues) if (i.agentTask && i.group && name.get(i.group)) byTask[i.agentTask] = name.get(i.group)!;
+          setIssueGroups({ names: d.groups.map((g) => g.name), byTask });
+        },
+        () => {},
+      );
+    load();
+    const timer = setInterval(load, 60_000);
+    window.addEventListener(TODOS_EVENT, load);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(TODOS_EVENT, load);
+    };
+  }, []);
+  const groupOfTask = useCallback(
+    (t: Task) => {
+      const names = issueGroups.names;
+      const own = t.bot?.company && names.includes(t.bot.company) ? t.bot.company : issueGroups.byTask[t.id];
+      return own ?? "";
+    },
+    [issueGroups],
+  );
   const list = useMemo(() => {
-    const base = byTab[tab];
+    // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list they are in.
+    const base = withPins(byTab[tab], [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders], tab === "archived");
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
     // The WhatsApp chat opens from Bots only: it never gets a row.
@@ -1998,6 +2064,20 @@ export function App() {
     const at = Math.min(lastIndex.current, base.length);
     return [...base.slice(0, at), task, ...base.slice(at)];
   }, [byTab, tab, task, query, leftId]);
+  // How the sidebar sorts (the filter next to the views, web/SideSort.tsx): one list by default; the person's own setting.
+  const [sidebarSort, setSidebarSort] = useState<Sidebar>(DEFAULT_SIDEBAR);
+  const saveSidebar = useCallback(
+    (s: Sidebar) => {
+      setSidebarSort(s);
+      api.saveSettings({ sidebar: s }).catch(() => flash("Could not save how the sidebar sorts."));
+    },
+    [flash],
+  );
+  const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  // Pinned tasks (web/pins.ts) head the list in a group of their own; the rest is sorted as the setting says.
+  const sections = useMemo(() => pinSections(list, tab === "archived", (rest) => sectionize(rest, sidebarSort, groupOfTask, issueGroups.names)), [list, tab, sidebarSort, groupOfTask, issueGroups]);
+  const folderSort = sidebarSort.sort === "folders" && sidebarSort.folders.length > 0;
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
@@ -2511,6 +2591,8 @@ export function App() {
   }, [showPreview, browserDocked, preview, closedPreview, task, events, flash, setPreviewFor]);
 
   const commands = useMemo(() => {
+    // The open task's window: its own (⇧K), else the person's Compact at.
+    const taskFull = task?.contextWindow ? task.contextWindow >= 1_000_000 : fullContext;
     const c: (PaletteCommand & { run: () => void; when?: boolean })[] = [
       {
         id: "new",
@@ -2656,12 +2738,21 @@ export function App() {
       },
       {
         id: "context",
-        label: task?.contextWindow ? "Context window: back to 400k" : "Context window: 1M for this task",
+        label: taskFull ? "Context window: 400k for this task" : "Context window: 1M for this task",
         group: "This task",
         keys: "⇧ K",
-        hint: task?.contextWindow ? "Compacts at 400k again, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
+        hint: taskFull ? "Compacts at 400k, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
+      },
+      {
+        id: "pin",
+        label: task?.pinned ? "Unpin the task" : "Pin the task",
+        group: "This task",
+        keys: "I",
+        hint: "Pinned tasks stay on top of the list",
+        when: !!task && task.status !== "archived" && !task.channel,
+        run: () => task && void setPinned(task, !task.pinned),
       },
       ...(task && isPriority(task)
         ? [
@@ -3270,7 +3361,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         when: !!caps.mesh,
-        hint: "This server's own network: your computers and iPhones reach it without Tailscale (Settings › Taskdesk network, C or P there)",
+        hint: "This server's own network: your computers and iPhones reach it without Tailscale (Settings › Places › Taskdesk network, C or P there)",
         run: () => setSettings("network"),
       },
       {
@@ -3432,6 +3523,7 @@ export function App() {
     ];
     return c.filter((x) => x.when !== false);
   }, [
+    fullContext,
     sideOff,
     toggleSide,
     navGo,
@@ -3809,6 +3901,7 @@ export function App() {
         act(() => !denied(task, "remind") && setRemind(true));
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
+      else if (k === "i" && task && task.status !== "archived" && !task.channel) act(() => void setPinned(task, !task.pinned));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
       else if (k === "x" && task && canResume(task))
@@ -3941,35 +4034,47 @@ export function App() {
   );
   // Settings (⌘,): the sections in the order of the iPhone's Settings, plus what only the Mac app or the web has.
   const macState = macPage?.side === "server" ? (macPage.paired ? (macPage.online ? "Connected" : "Offline") : "Not set up") : undefined;
+  // Settings (⌘,), grouped by topic: the app itself, the AI, what agents may reach, and your devices. Pages that belong
+  // to another one (a messenger in Personal assistant, Per folder in Connectors) are its children: not in the list, but their
+  // keys, links and search hits still open them. Old section ids land where their rows went (MOVED).
+  const chatApps = [
+    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
+    ...(tg ? [{ id: "telegram" as const, label: "Telegram", state: tg.linked ? "Linked" : undefined }] : []),
+    ...(sl ? [{ id: "slack" as const, label: "Slack", state: sl.linked ? "Linked" : undefined }] : []),
+    ...(dc ? [{ id: "discord" as const, label: "Discord", state: dc.linked ? "Linked" : undefined }] : []),
+    ...(em ? [{ id: "email" as const, label: "Email", state: em.linked ? "Linked" : undefined }] : []),
+  ];
+  const chatsLinked = chatApps.filter((c) => c.state === "Linked").length;
+  const chatsWarn = chatApps.some((c) => c.warn);
   const settingsSections: SettingsSection[] = [
-    { id: "general", label: "General", group: "Taskdesk" },
-    { id: "behavior", label: "Behavior", group: "Taskdesk" },
-    { id: "notifications", label: "Notifications", group: "Taskdesk" },
-    { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
-    { id: "care", label: "Care", group: "Taskdesk" },
-    { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "Accounts", keys: "⇧A" },
-    ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
-    { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
-    { id: "memory", label: "Memory", group: "Taskdesk", keys: "⇧J" },
+    { id: "general", label: "General", group: "App" },
+    { id: "behavior", label: "Behavior", group: "App" },
+    { id: "care", label: "Care", group: "App" },
+    { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "AI", keys: "⇧A" },
+    { id: "usage", label: "Usage", group: "AI", keys: "⇧Y" },
+    { id: "memory", label: "Memory", group: "AI", keys: "⇧J" },
+    ...(chatApps.length
+      ? [
+          { id: "chats" as const, label: "Personal assistant", group: "AI", state: chatsWarn ? "Needs you" : chatsLinked ? `${chatsLinked} linked` : undefined, warn: chatsWarn },
+          ...chatApps.map((c) => ({ ...c, group: "AI", parent: "chats" as const })),
+        ]
+      : []),
     ...(mp
       ? [
           { id: "logins" as const, label: "Connectors", group: "Access", keys: "⇧M", state: brokenLogins ? `${brokenLogins} need you` : undefined, warn: brokenLogins > 0 },
-          { id: "folders" as const, label: "Per folder", group: "Access" },
+          { id: "folders" as const, label: "Per folder", group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
     ...(server ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
+    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
-    ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
-    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
-    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Personal assistant", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
-    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Personal assistant", state: tg.linked ? "Linked" : undefined }] : []),
-    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Personal assistant", state: sl.linked ? "Linked" : undefined }] : []),
-    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Personal assistant", state: dc.linked ? "Linked" : undefined }] : []),
-    ...(em ? [{ id: "email" as const, label: "Email", group: "Personal assistant", state: em.linked ? "Linked" : undefined }] : []),
+    ...(placesShown || caps.mesh ? [{ id: "places" as const, label: "Places", group: "Devices", keys: "⇧P" }] : []),
   ];
-  // Multiplayer has one connector page (as on the iPhone): ⇧M and ⇧L both open it.
-  const settingsWant = mp && settings === "connectors" ? "logins" : settings;
+  // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
+  // one open that one.
+  const MOVED: Partial<Record<SettingsId, SettingsId>> = { notifications: "general", reports: "care", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
+  const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "general";
   const closeSettings = () => setSettings(null);
   const settingsPane = (() => {
@@ -4009,7 +4114,7 @@ export function App() {
                   />
                 </>
               )}
-              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
+              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself: it looks for a new version of its channel every 5 minutes" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
@@ -4018,7 +4123,11 @@ export function App() {
                 )}
               </SetRow>
             </SetGroup>
-            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+            {!inElectron && (
+              <SetGroup title="Notifications">
+                <BrowserNotify onChange={setNotifyOn} />
+              </SetGroup>
+            )}
             {inElectron && changeServerApp() && (
               <SetGroup title="Connection">
                 <SetRow label="Server" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
@@ -4065,6 +4174,15 @@ export function App() {
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
+              <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
+                <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
+                  {([false, true] as const).map((on) => (
+                    <button key={String(on)} type="button" role="radio" aria-checked={on === fullContext} className={on === fullContext ? "on" : ""} onClick={() => pickFullContext(on)}>
+                      {on ? "1M" : "400k"}
+                    </button>
+                  ))}
+                </span>
+              </SetRow>
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
@@ -4078,77 +4196,11 @@ export function App() {
       case "care": {
         // Settings › Care (docs/care.md): one place for how Taskdesk keeps itself healthy.
         const up = care ? updateLine(care.update) : null;
-        return (
-          <>
-            <SetTitle title="Care" />
-            {care === null && (
-              <SetGroup>
-                <SetRow label="Loading…" />
-              </SetGroup>
-            )}
-            {care && (
-              <>
-                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
-                  <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer updates itself within 5 minutes of a change; the nightly care run checks it"}>
-                    <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
-                    {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
-                      <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
-                        Update now <kbd>⇧U</kbd>
-                      </button>
-                    )}
-                  </SetRow>
-                  {server && srvUpdate?.admin && srvUpdate.installed && <SetSwitch label="Automatic updates" tip="Admins only: the server follows its channel by itself" on={srvUpdate.auto !== false} onChange={(on) => askSrvUpdate({ auto: on }, on ? "Automatic updates on" : "Automatic updates off")} />}
-                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
-                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
-                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
-                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
-                      {REPORT_CHOICES.map((c) => (
-                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
-                          {c.label}
-                        </button>
-                      ))}
-                    </span>
-                  </SetRow>
-                  <SetRow label="Last nightly run" tip="What the nightly care run did last">
-                    <span className="muted">{nightlyLine(care.nightly)}</span>
-                    {care.nightly.taskId && (
-                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
-                        Open
-                      </button>
-                    )}
-                  </SetRow>
-                </SetGroup>
-                <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
-                  {care.failures.length === 0 && <SetRow label="None" />}
-                  {care.failures.slice(0, 20).map((f) => {
-                    const st = failureState(f);
-                    return (
-                      <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
-                        {f.report?.url ? (
-                          <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
-                            {st.text}
-                          </a>
-                        ) : (
-                          <span className={`badge ${st.tone}`}>{st.text}</span>
-                        )}
-                        <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
-                          Open
-                        </button>
-                      </SetRow>
-                    );
-                  })}
-                </SetGroup>
-              </>
-            )}
-          </>
-        );
-      }
-      case "reports":
         if (allBugs)
           return (
             <>
               <SetTitle title="Reported bugs">
-                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Bug reports">
+                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Care">
                   Back
                 </button>
               </SetTitle>
@@ -4171,8 +4223,63 @@ export function App() {
           );
         return (
           <>
-            <SetTitle title="Bug reports" />
-            <SetGroup>
+            <SetTitle title="Care" />
+            {care === null && (
+              <SetGroup>
+                <SetRow label="Loading…" />
+              </SetGroup>
+            )}
+            {care && (
+              <>
+                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
+                  {!(server && srvUpdate) && (
+                    <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer looks for a new version of its channel every 5 minutes; the nightly care run checks it"}>
+                      <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
+                      {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
+                        <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
+                          Update now <kbd>⇧U</kbd>
+                        </button>
+                      )}
+                    </SetRow>
+                  )}
+                  {!server && localVersion?.channel && (
+                    <ChannelPicker
+                      value={localVersion.channel}
+                      onPick={(c) =>
+                        api
+                          .setUpdateChannel(c)
+                          .then((v) => {
+                            setLocalVersion(v);
+                            flash(`Channel: ${channelName(c)}. This computer follows it from its next update, within 5 minutes (never back to an older version)`);
+                          })
+                          .catch((e) => flash((e as Error).message))
+                      }
+                    />
+                  )}
+                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
+                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
+                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
+                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
+                      {REPORT_CHOICES.map((c) => (
+                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
+                          {c.label}
+                        </button>
+                      ))}
+                    </span>
+                  </SetRow>
+                  <SetRow label="Last nightly run" tip={care.nightly.summary ? nightlyLine(care.nightly) : "What the nightly care run did last"}>
+                    <span className="muted nightly-line">{care.nightly.summary ? nightlyLine(care.nightly).split(": ")[0] : nightlyLine(care.nightly)}</span>
+                    {care.nightly.taskId && (
+                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
+                        Open
+                      </button>
+                    )}
+                  </SetRow>
+                </SetGroup>
+                {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+              </>
+            )}
+            <SetGroup title="Bug reports">
               <SetRow label="Report a bug or share an idea" tip="Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked">
                 <button type="button" className="btn sm" onClick={() => void openReport({})}>
                   Report a bug <kbd>⇧Q</kbd>
@@ -4191,38 +4298,39 @@ export function App() {
                 )}
               </SetRow>
               <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
-            </SetGroup>
-            {!!bugRows?.length && (
-              <SetGroup>
+              {!!bugRows?.length && (
                 <SetRow label="Show all reported bugs" tip="Your sent bugs and ideas with their state">
                   <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
                     {bugRows.length} ›
                   </button>
                 </SetRow>
+              )}
+            </SetGroup>
+            {care && (
+              <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
+                {care.failures.length === 0 && <SetRow label="None" />}
+                {care.failures.slice(0, 20).map((f) => {
+                  const st = failureState(f);
+                  return (
+                    <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
+                      {f.report?.url ? (
+                        <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
+                          {st.text}
+                        </a>
+                      ) : (
+                        <span className={`badge ${st.tone}`}>{st.text}</span>
+                      )}
+                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
+                        Open
+                      </button>
+                    </SetRow>
+                  );
+                })}
               </SetGroup>
             )}
           </>
         );
-      case "notifications":
-        return (
-          <>
-            <SetTitle title="Notifications" />
-            <SetGroup>
-              {inElectron ? (
-                <SetRow label="This desktop app" tip="Tasks that need you show in the list and the Dock">
-                  <span className="muted">In the list and the Dock</span>
-                </SetRow>
-              ) : (
-                <BrowserNotify onChange={setNotifyOn} />
-              )}
-              {caps.push && (
-                <SetRow label="Phone app" tip="Push notifications go to the phone app; it has its own switch">
-                  <span className="muted">Switch it on in the phone app: Settings › Notifications</span>
-                </SetRow>
-              )}
-            </SetGroup>
-          </>
-        );
+      }
       case "memory":
         return <MemoryPage flash={(t) => flash(t)} />;
       case "usage":
@@ -4263,7 +4371,12 @@ export function App() {
           cloneElement(accountSwitch, { providersOnly: true })
         );
       case "places":
-        return <PlacesDialog onClose={closeSettings} onDone={flash} />;
+        return (
+          <>
+            {placesShown && <PlacesDialog onClose={closeSettings} onDone={flash} />}
+            {caps.mesh && <NetworkPage flash={flash} />}
+          </>
+        );
       case "logins":
       case "connectors":
         if (settings === "connectors" && !mp) return folderConnectors;
@@ -4288,17 +4401,25 @@ export function App() {
         return <PasswordsPage flash={flash} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
-      case "network":
-        return <NetworkPage flash={flash} />;
       case "phone":
         return (
           <>
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
-            <SetGroup title="Set on the phone" tip="These belong to the phone itself (its fingerprint or face unlock, its push, its screen)">
-              {caps.push && <SetRow label="Notifications">Settings › Notifications</SetRow>}
-              {(caps.vault || caps.logins) && <SetRow label="Protected accounts and website logins">Settings › Protected</SetRow>}
-              {server && <SetRow label="How long a computer approval lasts">Settings › Your computer</SetRow>}
-              <SetRow label="Language, next task, links, Quick link">Settings › Behavior</SetRow>
+          </>
+        );
+      case "chats":
+        return (
+          <>
+            <SetTitle title="Personal assistant" sub="Its own accounts on your messengers. It answers where you wrote last." />
+            <SetGroup>
+              {chatApps.map((c) => (
+                <SetRow key={c.id} label={c.label}>
+                  {c.state && c.state !== "Not linked" && <span className={`badge ${c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}`}>{tr(c.state)}</span>}
+                  <button type="button" className="btn sm" onClick={() => setSettings(c.id)} data-tip={c.keys ? `Open · ${c.keys}` : undefined}>
+                    {tr(c.state === "Linked" || c.warn ? "Open" : "Set up")} ›
+                  </button>
+                </SetRow>
+              ))}
             </SetGroup>
           </>
         );
@@ -4504,7 +4625,10 @@ export function App() {
       const { slash } = (e as CustomEvent<SlashRunDetail>).detail;
       const { commands: cmds, task: t, flash: say } = slashCtx.current;
       const run = slash.run;
-      if (run.kind === "details") return setPanel(true);
+      if (run.kind === "output") {
+        if (!t) return;
+        return void api.slashOut(t.id, slash.name).catch((err: Error) => say(err.message));
+      }
       if (run.kind === "clear") {
         if (!t) return;
         return void api
@@ -4664,6 +4788,7 @@ export function App() {
             }}
           />
         )}
+        <div className="seg-row">
         <nav className="seg" aria-label="Views">
           {TABS.map((t, i) =>
             t.icon ? null : (
@@ -4689,31 +4814,21 @@ export function App() {
             ),
           )}
         </nav>
-        {(TABS.find((t) => t.id === tab)?.icon || (mp && !onlyMine)) && (
+          <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />
+        </div>
+        {TABS.find((t) => t.id === tab)?.icon && (
           <div className="list-head">
-            <span>{TABS.find((t) => t.id === tab)?.icon ? tr(TAB_NAME[tab]) : ""}</span>
-            {mp && !onlyMine && (
-              <nav className="who" role="radiogroup" aria-label="Whose tasks">
-                {(["mine", "all"] as const).map((w) => {
-                  const Icon = w === "all" ? I.people : I.user;
-                  return (
-                    <button
-                      type="button"
-                      key={w}
-                      role="radio"
-                      aria-checked={who === w}
-                      className={who === w ? "on" : ""}
-                      onClick={() => setWho(w)}
-                      data-tip={w === "all" ? "Tasks of everyone, also the Bots a teammate works with · O" : "Your tasks and the Bots that ask you · O"}
-                    >
-                      <Icon />
-                      {w === "all" ? "Everyone" : "Mine"}
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
+            <span>{tr(TAB_NAME[tab])}</span>
           </div>
+        )}
+        {folderPick && (
+          <FolderPick
+            at={folderPick}
+            sidebar={sidebarSort}
+            taskId={folderPick.taskId}
+            onMove={(f) => saveSidebar(moveToFolder(sidebarSort, folderPick.taskId, f))}
+            onClose={() => setFolderPick(null)}
+          />
         )}
         <div className="side-list">
           {!loaded ? (
@@ -4727,19 +4842,51 @@ export function App() {
               {query ? tr("No task here matches “{q}”.", { q: query.trim() }) : tr(EMPTY[tab][0])}
             </div>
           ) : (
-            list.map((t) => {
+            sections.map(({ t, head }) => {
               const v = viewOf(t, now);
               const run = nextRun(t);
               const theirs = mp && !isMine(t);
               const shown = splitIssueKey(t.title);
               // A Bot's task: its face in a tile instead of in the title, its name in the second line, a tinted row.
               const face = t.bot?.face?.trim();
-              const title = face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title;
+              // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
+              const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
               return (
+                <Fragment key={t.id}>
+                {head && (head === PINNED_HEAD || head === REST_HEAD) && <div className="side-group">{tr(head === PINNED_HEAD ? "Pinned" : "Tasks")}</div>}
+                {head && head !== PINNED_HEAD && head !== REST_HEAD && (
+                  <div
+                    className={`side-group ${dropOn === head ? "drop" : ""}`}
+                    onDragOver={folderSort ? (e) => (e.preventDefault(), setDropOn(head)) : undefined}
+                    onDragLeave={folderSort ? () => setDropOn(null) : undefined}
+                    onDrop={
+                      folderSort
+                        ? (e) => {
+                            e.preventDefault();
+                            setDropOn(null);
+                            const id = e.dataTransfer.getData("text/x-taskdesk-task");
+                            if (id) saveSidebar(moveToFolder(sidebarSort, id, head === NO_FOLDER ? null : head));
+                          }
+                        : undefined
+                    }
+                  >
+                    {head}
+                  </div>
+                )}
                 <button
                   type="button"
-                  key={t.id}
-                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  draggable={folderSort || undefined}
+                  onDragStart={folderSort ? (e) => e.dataTransfer.setData("text/x-taskdesk-task", t.id) : undefined}
+                  onContextMenu={
+                    folderSort
+                      ? (e) => {
+                          e.preventDefault();
+                          setFolderPick({ x: e.clientX, y: e.clientY, taskId: t.id });
+                        }
+                      : undefined
+                  }
+                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t) ? "moved" : ""}`}
+                  data-k={rowKind(t, v, needsYou(t))}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
@@ -4748,16 +4895,9 @@ export function App() {
                     setPhoneChat(true);
                   }}
                 >
-                  <TaskMark
-                    busy={t.busy}
-                    pending={t.pending}
-                    status={t.status}
-                    view={v}
-                    loginExpired={t.limitLogin}
-                  />
                   <span className="srow-text">
                     <span className="srow-title">
-                      {t.bot && <span className="srow-face" aria-hidden="true">{face || "🤖"}</span>}
+                      {t.bot && <span className="srow-face" aria-hidden="true"><BotFace face={face || "🤖"} /></span>}
                       {isPriority(t, now) && (
                         <span className="srow-prio" title={`Priority${priorityLeft(t, now) ? `, ${priorityLeft(t, now)} left` : ""} · ⇧X to change`} aria-label="Priority">
                           ⚡
@@ -4766,64 +4906,35 @@ export function App() {
                       {title}
                       {isPriority(t, now) && priorityLeft(t, now) && <span className="srow-prio-left">{priorityLeft(t, now)}</span>}
                     </span>
-                    {/* A working task's second line is what it does right now (the Now line). */}
-                    {nowLine(t) ? null : <span className="srow-meta">
-                      {v === "workflows" && needsYou(t) && (
-                        <span className="srow-need">Needs you</span>
-                      )}
-                      {t.approval && (
-                        <span className="srow-passkey" title={`Waits for your passkey: ${t.approval}`}>
-                          Passkey
-                        </span>
-                      )}
-                      {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
-                      {t.bot ? <span className="srow-botname">{t.bot.name}</span> : t.incognito ? "Incognito" : folderName(t.cwd)}
-                      {shown.key && <span className="srow-issue" title={`Linear issue ${shown.key}`}>{shown.key}</span>}
-                      {t.place && t.place !== "mac" && <span className="srow-place" title={`Runs on ${placeLabel(hosts, t.place)}`}> · on {placeLabel(hosts, t.place)}</span>}
-                      {t.placeWait && <span className="srow-wait" title={t.placeWait.reason}> · Waiting for room</span>}
-                      {v !== tab && <> · {tr(TAB_NAME[v])}</>}
-                      {v === "reminders" && t.remindAt && (
-                        <> · back {whenText(t.remindAt)}</>
-                      )}
-                      {v === "workflows" && run && (
-                        <> · next run {whenText(run)}</>
-                      )}
-                      {t.status === "input" &&
-                        t.pending &&
-                        t.pending !== "reply" &&
-                        !(t.approval && t.pending === "ask") && (
-                          <> · {t.pending === "limit" && t.limitLogin ? "Login expired" : PENDING_LABEL[t.pending]}</>
-                        )}
-                      {t.asking && t.status === "working" && <> · Question</>}
-                      {t.busy && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          {t.status === "working"
-                            ? "working"
-                            : t.pending === "ask" || t.pending === "done"
-                              ? "still running"
-                              : "answering"}
-                        </>
-                      )}
-                    </span>}
                     {(() => {
-                      const nl = nowLine(t);
-                      return nl && (
-                        <span className={`srow-now ${t.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
-                          <i className="now-dot" />
-                          {t.bot && <span className="srow-botname">{t.bot.name} · </span>}
-                          {nl.text}
-                          {nl.of ? ` · step ${nl.step} of ${nl.of}` : ""}
+                      const st = rowStatus(t, v, run);
+                      return st || theirs ? (
+                        <span className="srow-st" title={st}>
+                          {st && <i aria-hidden="true" />}
+                          {theirs && <span className="srow-owner">{personName(t.owner)}{st ? " · " : ""}</span>}
+                          <span className="srow-st-text">{st}</span>
                         </span>
-                      );
+                      ) : null;
                     })()}
                   </span>
-                  <span className="srow-time">
-                    {theirs && <Avatar person={t.owner} size={16} />}
-                    {ago(t.status === "archived" ? archivedTime(t) : t.updatedAt)}
-                  </span>
+                  {t.status !== "archived" && !t.channel && (
+                    // Pin or unpin (web/pins.ts, I): shows on hover, stays visible on a pinned row.
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      className={`srow-pin ${t.pinned ? "on" : ""}`}
+                      aria-label={t.pinned ? tr("Unpin") : tr("Pin")}
+                      data-tip={`${t.pinned ? tr("Unpin") : tr("Pin")} · I`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void setPinned(t, !t.pinned);
+                      }}
+                    >
+                      <I.pin />
+                    </span>
+                  )}
                 </button>
+                </Fragment>
               );
             })
           )}
@@ -5097,6 +5208,7 @@ export function App() {
         <Panel
           task={task}
           events={events[task.id]}
+          fullContext={fullContext}
           info={info[task.id] ?? null}
           onConnectors={() => setConnectors(true)}
           onPreview={(l) => {
@@ -5356,7 +5468,23 @@ const tasksWorking = (n: number) => `${n} ${n === 1 ? "task" : "tasks"} working`
 /** A time within the next minutes, as 14:32. */
 const clockAt = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
+/** The update channel: Stable, Beta or Edge, the chosen one explained under the label, each in its tooltip. */
+function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: UpdateChannel) => void }) {
+  const cur = CHANNEL_CHOICES.find((c) => c.id === (value ?? "stable")) ?? CHANNEL_CHOICES[0];
+  return (
+    <SetRow label="Channel" sub={tr(cur.tip)}>
+      <span className="seg" role="radiogroup" aria-label={tr("Channel")}>
+        {CHANNEL_CHOICES.map((c) => (
+          <button key={c.id} type="button" role="radio" aria-checked={cur.id === c.id} className={cur.id === c.id ? "on" : ""} data-tip={tr(c.tip)} onClick={() => cur.id !== c.id && onPick(c.id)}>
+            {c.label}
+          </button>
+        ))}
+      </span>
+    </SetRow>
+  );
+}
+
+function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
   if (!s.installed) {
     return (
       <SetGroup title="Server updates">
@@ -5411,22 +5539,11 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
             on={s.auto !== false}
             onChange={(on) => onAsk({ auto: on }, on ? "Automatic updates on" : "Automatic updates paused (Update now still works)")}
           />
-          <SetRow label="Channel" tip="Stable: the newest release. Trunk: every merged change within minutes">
-            {(["stable", "trunk"] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`btn sm ${s.channel === c ? "primary" : ""}`}
-                onClick={() => s.channel !== c && onAsk({ channel: c }, `Channel: ${c}. The server follows it from the next check (never back to an older version)`)}
-              >
-                {c === "stable" ? "Stable" : "Trunk"}
-              </button>
-            ))}
-          </SetRow>
+          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, `Channel: ${channelName(c)}. The server follows it from the next check (never back to an older version)`)} />
         </>
       ) : (
         <SetRow label="Updates" tip={s.admins?.length ? `${s.admins.join(", ")} can change the channel and automatic updates` : "An admin of this server can change this"}>
-          {s.auto === false ? "Paused" : "Automatic"} · {s.channel ?? "stable"}
+          {s.auto === false ? "Paused" : "Automatic"} · {channelName(s.channel)}
           {s.admins?.length ? <span className="muted">· set by {s.admins.join(", ")}</span> : null}
         </SetRow>
       )}
@@ -5495,33 +5612,112 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
   );
 }
 
-/** Lost the service for more than 3 s: a small pill at the bottom right with the next try and Reconnect (R while it
- *  shows is the reply key, so the button has no key of its own; Enter on it works). × hides it until the next outage;
- *  the sidebar still shows the server as offline (click it to reconnect). */
+/** What the desktop app's network check found (electron/netcheck.cjs): offline, or only the server. */
+type NetReport = { verdict: string; title: string; hint: string; at: number; checks: { id: string; label: string; state: "ok" | "fail" | "skip" }[] };
+
+/** Lost the service for more than 3 s: a thin bar along the bottom of the window (like Superhuman's), saying whether
+ *  this computer is offline or only the server is gone. The desktop app checks for real (network, DNS, internet,
+ *  ping, server; electron/netcheck.cjs) every 10 s while it shows; a browser only has navigator.onLine. Reconnect
+ *  (R while it shows is the reply key, so the button has no key of its own; Enter on it works). × hides it until the
+ *  next outage; the sidebar still shows the server as offline (click it to reconnect). */
 function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: number | null; attempt: number }; onRetry: () => void }) {
   const [now, setNow] = useState(Date.now());
   const [hidden, setHidden] = useState(false);
+  const [net, setNet] = useState<NetReport | null>(null);
+  const [browserOffline, setBrowserOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
+  const [serverAnswer, setServerAnswer] = useState<number | "none" | null>(null);
+  const shown = !hidden && now - state.since >= 3000;
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, []);
-  if (hidden || now - state.since < 3000) return null;
-  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  useEffect(() => {
+    const update = () => setBrowserOffline(navigator.onLine === false);
+    addEventListener("online", update);
+    addEventListener("offline", update);
+    return () => (removeEventListener("online", update), removeEventListener("offline", update));
+  }, []);
+  useEffect(() => {
+    const check = (window as Window & { taskdeskApp?: { netCheck?: () => Promise<NetReport | null> } }).taskdeskApp?.netCheck;
+    if (!shown || !check) return;
+    let stop = false;
+    const run = () => void check().then((r) => !stop && r && setNet(r)).catch(() => {});
+    run();
+    const t = setInterval(run, 10_000);
+    addEventListener("online", run);
+    addEventListener("offline", run);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      removeEventListener("online", run);
+      removeEventListener("offline", run);
+    };
+  }, [shown]);
+  // A browser cannot run DNS or ping, but it can ask the server itself: an HTTP status says the server answered
+  // (restarting, 5xx), no answer at all says the connection to it fails.
+  useEffect(() => {
+    const desktop = (window as Window & { taskdeskApp?: { netCheck?: unknown } }).taskdeskApp?.netCheck;
+    if (!shown || desktop) return;
+    let stop = false;
+    const run = () =>
+      void fetch("/api/version", { cache: "no-store", signal: AbortSignal.timeout(4000) })
+        .then((r) => !stop && setServerAnswer(r.status))
+        .catch(() => !stop && setServerAnswer("none"));
+    run();
+    const t = setInterval(run, 10_000);
+    return () => ((stop = true), clearInterval(t));
+  }, [shown]);
+  useEffect(() => {
+    document.body.classList.toggle("has-netbar", shown);
+    return () => document.body.classList.remove("has-netbar");
+  }, [shown]);
+  if (!shown) return null;
+  const browserNet: NetReport | null = net
+    ? null
+    : browserOffline
+      ? { verdict: "offline", title: "You are offline", hint: "This device has no network.", at: now, checks: [] }
+      : typeof serverAnswer === "number" && serverAnswer >= 500
+        ? { verdict: "server", title: `The server has a problem (HTTP ${serverAnswer})`, hint: "It answered with an error; it is probably restarting after an update.", at: now, checks: [] }
+        : typeof serverAnswer === "number"
+          ? { verdict: "ok", title: "Live connection lost", hint: "The server answers; the live connection comes back by itself.", at: now, checks: [] }
+          : serverAnswer === "none"
+            ? { verdict: "server", title: "No connection to the server", hint: "Your internet or the server's network (Tailscale, VPN) is down. The desktop app tells which.", at: now, checks: [] }
+            : null;
+  // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
+  // a browser has only its online flag and the server's own answer (browserNet).
+  const shownNet = net ?? browserNet;
+  const verdict = shownNet ? shownNet.verdict : "server";
+  const offline = !["server", "ok"].includes(verdict);
+  const title = shownNet ? shownNet.title : "Can’t reach the Taskdesk server";
+  const hint = shownNet ? shownNet.hint : "";
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (
-    <div className={`reconnect ${offline ? "off" : ""}`} role="status" aria-live="polite">
-      <span className="reconnect-orb" aria-hidden="true"><i /><i /><b /></span>
-      <span className="reconnect-text">
-        <strong>{offline ? "You are offline" : "Taskdesk offline"} · view only</strong>
-        <span className="reconnect-sub">
-          {offline ? "Reconnects when your network is back" : left > 0 ? `Trying again in ${left} s` : "Connecting…"}
-          {state.attempt > 1 ? ` · attempt ${state.attempt}` : ""}
+    <div className={`netbar ${offline ? "off" : ""}`} role="status" aria-live="polite" data-verdict={verdict}>
+      <span className="netbar-dot" aria-hidden="true" />
+      <strong>{title}</strong>
+      {hint && <span className="netbar-hint">{hint}</span>}
+      {net && net.checks.length > 0 && (
+        <span className="netbar-checks" aria-label="Network checks">
+          {net.checks.map((c) => (
+            <span key={c.id} className={c.state} data-tip={`${c.label}: ${c.state === "ok" ? "works" : c.state === "fail" ? "fails" : "not checked"}`}>
+              {c.label}
+            </span>
+          ))}
         </span>
+      )}
+      <span className="netbar-sub">
+        View only · {left > 0 ? `trying again in ${left} s` : "connecting…"}
       </span>
-      <button type="button" className="reconnect-btn" onClick={onRetry} data-tip="Try to connect now">
+      <button type="button" className="netbar-btn" onClick={onRetry} data-tip="Try to connect now">
         Reconnect
       </button>
-      <button type="button" className="reconnect-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
+      {/* The desktop app, after a couple of failed tries: another server is one click away (File › Change Server…). */}
+      {state.attempt > 1 && changeServerApp() && (
+        <button type="button" className="netbar-btn" onClick={changeServer} data-tip="Connect to another server, or join one with a code">
+          Change server
+        </button>
+      )}
+      <button type="button" className="netbar-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
         ×
       </button>
     </div>

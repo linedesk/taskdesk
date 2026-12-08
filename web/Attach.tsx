@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
-import { dropSpot, fileLine, imageRef, moveRef, refParts, snapSelection } from './imagerefs.ts';
+import { dropSpot, fileLine, moveRef, plainRefs, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
 
 /** `pick`: an element picked in the preview (picker.ts); the image is its screenshot. */
@@ -78,6 +78,20 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     }
   }, []);
 
+  /** Files already uploaded come back into the box (a queued message taken back to edit). The text already names its
+   *  images, so no "[image #n]" goes in; returns how many images were there before, to number the new ones after. */
+  const restore = useCallback((files: { path: string; image: boolean }[]) => {
+    const before = imageCount.current;
+    const now = Date.now();
+    const back: Item[] = files.map((f, i) => {
+      const name = f.path.split('/').pop() || f.path;
+      return { key: `back-${now}-${i}`, name, size: 0, upload: { path: f.path, name, size: 0 }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
+    });
+    imageCount.current += back.filter((it) => it.preview).length;
+    setItems((list) => [...list, ...back]);
+    return before;
+  }, []);
+
   /** An element picked without a screenshot (out of view, or a page Taskdesk cannot take a picture of): a chip only. */
   const addPick = useCallback((pick: Picked) => {
     const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -136,7 +150,8 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const picksOf = (list: Item[], uploaded: (it: Item) => boolean) =>
     pickBlock(list.filter((it) => it.pick).map((it) => ({ pick: it.pick!, n: uploaded(it) ? (numberOf(it) ?? 0) : 0 })));
   const withPicks = (text: string, block: string) => (block ? `${text}\n\n${block}`.trim() : text);
-  const compose = (text: string) => {
+  const compose = (typed: string) => {
+    const text = plainRefs(typed);
     const withBlock = withPicks(text, picksOf(items, (it) => !!it.upload));
     if (!ready.length) return withBlock;
     const list = ready.map((it) => fileLine(it.upload!.path, numberOf(it))).join('\n');
@@ -151,7 +166,8 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     const live = items.filter((it) => !it.error && !it.pickOnly);
     const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null));
     const snapshot = items;
-    return async (text: string) => {
+    return async (typed: string) => {
+      const text = plainRefs(typed);
       const got = await Promise.all(pending);
       const up = new Map(live.map((it, i) => [it.key, got[i]] as const));
       const withBlock = withPicks(text, picksOf(snapshot, (it) => !!up.get(it.key)));
@@ -200,7 +216,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
-        const status = it.error ?? (it.upload ? kb(it.size) : 'Uploading…');
+        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : 'Uploading…');
         if (it.preview && it.pick) {
           // An element picked in the preview reads as an element (its name), with its screenshot as the thumbnail.
           const n = images.indexOf(it);
@@ -278,7 +294,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const previews = images.map((it) => it.preview!);
   // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
   const pickNames = images.map((it) => (it.pick ? (it.pick.area ? "area" : pickName(it.pick.selector, 12)) : undefined));
-  return { add, addPick, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
+  return { add, addPick, restore, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
 /**
@@ -291,7 +307,7 @@ export function deferSend(files: ReturnType<typeof useAttachments>, typed: strin
   const now = uploading ? "" : files.compose(typed);
   files.clear();
   if (!uploading) return send(now);
-  if (typed) return send(typed, () => full(typed));
+  if (typed) return send(plainRefs(typed), () => full(typed));
   void full("").then((t) => t && send(t));
 }
 
@@ -405,7 +421,7 @@ export function RefChips({ target, text, images, picks = [], onMove }: { target:
           pos += p.length;
           return p;
         }
-        const label = imageRef(p.n);
+        const label = p.raw;
         pos += label.length;
         const src = images[p.n - 1];
         if (!src) return label;

@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { macFocusFilter } from './macfocus.ts';
-import { attachBridgeClient, chromeBridgeOnline } from './chromebridge.ts';
+import { attachBridgeClient, bridgeTaskSig, chromeBridgeOnline, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -24,7 +24,6 @@ import { CdpMux, PipeTransport, SocketTransport, type CdpCaller, type MuxClient 
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
-import { cleanupProtonLive, cleanupProtonOnDisk } from './protoncleanup.ts';
 import { LiveVideo, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
@@ -571,6 +570,9 @@ export async function startEndpoint(name: string, getMux: () => CdpMux | null, d
     } else if (parts[0] === 'mac' && (macSock || person !== undefined) && tokenOk(parts[1])) {
       const taskId = u.searchParams.get('task') ?? undefined;
       const label = u.searchParams.get('label') ?? undefined;
+      // A task's connection proves its task with the service's signature (macTaskConfigFile): the tabs shared with a
+      // task reach only that task, never an agent that names another task.
+      if (taskId !== undefined && !verifyBridgeTaskSig(person ?? null, taskId, u.searchParams.get('sig') ?? '')) return socket.destroy();
       wss.handleUpgrade(req, socket, head, (ws) => {
         if (person !== undefined && chromeBridgeOnline(person).online) {
           attachBridgeClient(person, ws, { taskId, label });
@@ -2405,12 +2407,6 @@ export async function startBrowsers() {
   });
   const sandbox = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_BROWSER_SANDBOX?.trim() ?? '');
   const names = activeProfileNames();
-  // Proton Pass is gone (protoncleanup.ts): its package, extensions.json and folders go before Chrome starts.
-  try {
-    cleanupProtonOnDisk(BROWSER_DIR);
-  } catch (e) {
-    console.error(`[browser] Proton Pass cleanup: ${(e as Error).message}`);
-  }
   if (isMultiplayer()) {
     const admin = listPeople().find((p) => p.admin);
     try {
@@ -2524,8 +2520,6 @@ export async function startBrowsers() {
           sweepAllSoon(60_000);
         })
         .catch((e) => console.error(`[browser ${name}] watching tabs: ${(e as Error).message}`));
-      // Once per profile: a Chrome kept through the deploy may still have Proton Pass loaded (protoncleanup.ts).
-      void cleanupProtonLive(BROWSER_DIR, name, m).catch((e) => console.error(`[browser ${name}] Proton Pass cleanup: ${(e as Error).message}`));
       void m
         .caller()
         .then(({ cdp }) =>
@@ -2617,7 +2611,8 @@ function writeMcpConfig(p: Profile, mac: boolean) {
 function macTaskConfigFile(p: Profile, task: { id: string; label?: string }): string {
   const safeId = task.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'task';
   const file = `mcp-mac-t-${safeId}.json`;
-  const qs = new URLSearchParams({ task: task.id, ...(task.label ? { label: task.label.slice(0, 80) } : {}) }).toString();
+  // The endpoint's person (multiplayer: the profile's name), as startEndpoint has it, signs the task.
+  const qs = new URLSearchParams({ task: task.id, sig: bridgeTaskSig(isMultiplayer() ? p.name : null, task.id), ...(task.label ? { label: task.label.slice(0, 80) } : {}) }).toString();
   const macCfg = { wsEndpoint: `ws://127.0.0.1:${p.endpoint!.port}/mac/${p.endpoint!.token}?${qs}`, usageStatistics: false, performanceCrux: false };
   writePrivate(path.join(BROWSER_DIR, file), JSON.stringify(macCfg));
   return file;

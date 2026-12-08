@@ -28,6 +28,9 @@ class ApiException(val code: Int, message: String) : Exception(message)
  * plain HTTP on the tailnet, the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
+    /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
+    val demo: Boolean get() = pairing.isDemo
+
     companion object {
         private val client = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -39,6 +42,8 @@ class Api(private val pairing: Pairing) {
         val http: OkHttpClient get() = client
         /** The Mac guard pairing waits for the person's click on the computer (up to 5 minutes). */
         private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
+        /** A preview's files: redirects stay with the WebView, bigger files take longer. */
+        private val previewClient = client.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
     /**
@@ -52,6 +57,19 @@ class Api(private val pairing: Pairing) {
     suspend fun mediaRequest(query: String, value: String): Request =
         Request.Builder().url(base().toHttpUrl().newBuilder().addPathSegment("media").addQueryParameter(query, value).build())
             .authorized().build()
+
+    /**
+     * One file of a task's preview (`/preview/<token>/…`, server/preview.ts), for the WebView's own requests
+     * (ui/PreviewScreen.kt): with the bearer token (the server checks that the person may read the task) and on the
+     * Taskdesk network the node's secret. Redirects come back as they are (the preview turns them into a page).
+     * Blocking: the WebView asks on a thread of its own. The caller closes the response.
+     */
+    fun previewFile(path: String, headers: Map<String, String>): okhttp3.Response {
+        require(path.startsWith("/preview/"))
+        val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
+        for ((k, v) in headers) b.header(k, v)
+        return previewClient.newCall(b.build()).execute()
+    }
 
     /**
      * Where the phone listener is: its tailnet address, or on the Taskdesk network the node's local proxy
@@ -127,9 +145,12 @@ class Api(private val pairing: Pairing) {
 
     /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
-    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null): String =
+    /** `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote; the iPhone's
+     *  reply(note:)). The apps send none today: a pick never takes the reply box's text along (docs/cards.md). */
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null, note: String? = null): String =
         send("/api/tasks/$id/reply", "POST", buildMap {
             put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice)
+            if (!note.isNullOrEmpty()) put("note", note)
             // A bug offer's Send report: the phone's versions go into the report.
             if (client != null) put("client", client)
         })
@@ -162,6 +183,10 @@ class Api(private val pairing: Pairing) {
     suspend fun addTodo(body: Map<String, Any?>) { send("/api/todos", "POST", body) }
     suspend fun editTodo(id: String, body: Map<String, Any?>) { send("/api/todos/$id", "POST", body) }
     suspend fun deleteTodo(id: String) { send("/api/todos/$id", "DELETE") }
+    /** A new to-do group (an existing one of that name comes back if there is one). */
+    suspend fun addTodoGroup(name: String): TodoGroup = json.decodeFromString(TodoGroup.serializer(), send("/api/todos/groups", "POST", mapOf("name" to name)))
+    /** Removes a group; its to-dos stay, without a group. */
+    suspend fun deleteTodoGroup(id: String) { send("/api/todos/groups/$id", "DELETE") }
     /** "Let an agent do it": a new task does the to-do and ticks it. `todo`: `id` for an own to-do, `task` + `index`
      *  for one of a done card. `note`: the person's own text along with it. */
     suspend fun todoTask(todo: Map<String, Any?>, note: String? = null): TaskItem =
@@ -212,11 +237,15 @@ class Api(private val pairing: Pairing) {
         send("/api/tasks/$id/$name", "POST", body)
     }
 
-    /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task. */
-    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null): TaskItem =
+    /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
+     *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).
+     *  `incognito`: the agent runs in a box of its own (no folder, place or model). */
+    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
-            put("prompt", prompt); put("cwd", cwd)
-            if (place != null) put("place", place)
+            put("prompt", prompt); put("cwd", if (incognito) "" else cwd)
+            if (id != null) put("id", id)
+            if (incognito) put("incognito", true)
+            if (place != null && !incognito) put("place", place)
             if (provider != null) put("provider", provider)
             if (model != null) put("model", model)
             if (voice != null) put("voice", voice)
@@ -257,6 +286,12 @@ class Api(private val pairing: Pairing) {
     suspend fun pushTest(): Pair<Int, Boolean?> {
         val o = json.parseToJsonElement(send("/api/push/test", "POST", emptyMap())).jsonObject
         return (o["sent"]?.jsonPrimitive?.intOrNull ?: 0) to o["configured"]?.jsonPrimitive?.booleanOrNull
+    }
+
+    /** Taskdesk's AI clean-up of dictated text (filler words, self-corrections, punctuation), like the iPhone's. */
+    suspend fun cleanup(text: String): String {
+        val o = json.parseToJsonElement(send("/api/dictate/cleanup", "POST", mapOf("text" to text))).jsonObject
+        return (o["text"]?.jsonPrimitive?.content ?: text).trim()
     }
 
     suspend fun removePush(token: String) {

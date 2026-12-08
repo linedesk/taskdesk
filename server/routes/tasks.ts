@@ -11,6 +11,7 @@ import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
+import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
@@ -38,8 +39,11 @@ import { MAC_PLACE } from '../macplace.ts';
 import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
+import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
+import { costOf, flushUsage, loadRows } from '../usagelog.ts';
+import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
-import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
@@ -127,7 +131,44 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   return { newTaskId: next.id };
 }
 
+/** What a slash command's result needs to know of a task (slashout.ts). */
+async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
+  const window = task.contextWindow ?? (task.channel === 'whatsapp' ? CHAT_WINDOW : getSettings(task.owner ?? currentPerson()).fullContext ? FULL_WINDOW : (compactWindow() ?? 400_000));
+  const evs = getEvents(task.id);
+  const d: SlashData = {
+    title: task.title,
+    provider: task.provider ?? 'claude',
+    model: task.model || 'default',
+    place: getPlace(task.place, task.owner ?? currentPerson()).name,
+    folder: task.cwd,
+    sessionId: task.sessionId ?? null,
+    account: task.account ?? null,
+    contextUsed: task.contextUsed,
+    window,
+    compactions: evs.filter((e) => e.kind === 'compact' && !e.hidden).map((e) => ({ at: e.at, before: (e as { before: number }).before, after: (e as { after?: number }).after })),
+  };
+  if (name === 'status' && !task.incognito) {
+    const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).catch(() => null);
+    if (g?.branch) d.branch = { name: g.branch, changed: g.changed, ahead: g.ahead };
+  }
+  if (name === 'usage') {
+    if ((task.provider ?? 'claude') === 'claude') {
+      const list = await listAccounts().catch(() => []);
+      const a = list.find((x) => task.account && (x.email === task.account || String(x.n) === task.account)) ?? list.find((x) => x.active) ?? null;
+      d.limits = a ? { email: a.email, plan: a.plan || undefined, fiveHour: a.usage?.fiveHour ?? null, sevenDay: a.usage?.sevenDay ?? null, noFiveHour: a.usage?.noFiveHour } : null;
+    }
+    flushUsage(false);
+    const mine = loadRows(task.createdAt).filter((r) => r.task === task.id);
+    d.spend = mine.reduce((s, r) => ({ cost: s.cost + costOf(r), input: s.input + r.i, output: s.output + r.o, cacheRead: s.cacheRead + r.cr, cacheWrite: s.cacheWrite + r.cw, calls: s.calls + 1 }), { cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 });
+  }
+  if (name === 'todos') d.steps = planOf(evs as never) ?? null;
+  if (name === 'agents') d.subagents = task.subagents ?? [];
+  return d;
+}
+
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
+  // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
+  if (action === 'slash') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
@@ -157,6 +198,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'terminal':
     case 'open-claude':
       return action;
+    case 'pin': // pinned in the sidebar: like a reminder (where the task shows)
+      return 'remind';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
     case 'context': // the task's context window: like a model change
@@ -352,7 +395,7 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
   if (open) return 'Not asked again: a card about the budget is still open. Wait for the person.';
   addEvent(task.id, {
     kind: 'ask',
-    question: `Raise the budget of ${bot.face} ${bot.name} to $${usd}/month?`,
+    question: `Raise the budget of ${botTitle(bot)} to $${usd}/month?`,
     context: `Now $${bot.budget}/month of company spend.${why ? ` The Bot says: ${why}` : ''}`,
     options: [
       { label: `Approve $${usd}/month`, reply: 'budget-yes' },
@@ -883,14 +926,34 @@ export function register(router: Router) {
           activity(task.id, 'priority', on ? `Priority${left}: pinned at the top, its questions pop up` : 'Priority off', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true, priority: value });
         }
+        if (action === 'pin') {
+          // Pinned on or off: a Pinned group on top of the sidebar's lists (web/pins.ts), like Claude desktop. A view setting,
+          // so no activity row in the chat.
+          const on = body.on !== false;
+          updateTask(task.id, { pinned: on ? Date.now() : null });
+          return json(res, 200, { ok: true });
+        }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
+          // The person's own default (Settings › Behavior › Compact at, fullContext) holds when the task has none.
           const full = body.window === 'full' || body.window === FULL_WINDOW;
-          if (full === !!task.contextWindow) return json(res, 200, { ok: true, contextWindow: task.contextWindow ?? null });
-          updateTask(task.id, { contextWindow: full ? FULL_WINDOW : undefined });
+          const personFull = task.channel !== 'whatsapp' && getSettings(task.owner ?? currentPerson()).fullContext;
+          const isFull = task.contextWindow ? task.contextWindow >= FULL_WINDOW : personFull;
+          if (full === isFull) return json(res, 200, { ok: true, contextWindow: task.contextWindow ?? null });
+          // Back to the default: no window of its own, unless the person's default is 1M (then 400k for this task).
+          const own = full ? (personFull ? undefined : FULL_WINDOW) : personFull ? (compactWindow() ?? 400_000) : undefined;
+          updateTask(task.id, { contextWindow: own });
           const when = isRunning(task.id) ? ' from the next message' : '';
-          activity(task.id, 'provider', full ? `Context window: 1M, compacts only near it${when}` : `Context window: default (${Math.round((task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000)) / 1000)}k)${when}`, { by: byOf(ctx, task.id) });
-          return json(res, 200, { ok: true, contextWindow: full ? FULL_WINDOW : null });
+          activity(task.id, 'provider', full ? `Context window: 1M, compacts only near it${when}` : `Context window: ${Math.round((task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000)) / 1000)}k${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, contextWindow: own ?? null });
+        }
+        if (action === 'slash') {
+          // /context, /status, /usage, /todos, /agents: the result goes into the chat as a block (slashout.ts).
+          const name = SLASH_OUT[String(body.name ?? '').replace(/^\//, '')];
+          if (!name) return json(res, 400, { error: 'Not a command Taskdesk prints.' });
+          const text = slashOutput(name, await slashData(task, name));
+          addEvent(task.id, { kind: 'slash', name: `/${String(body.name).replace(/^\//, '')}`, text });
+          return json(res, 200, { ok: true });
         }
         if (action === 'clear') {
           // Claude Code's /clear: the next message starts a new session; the chat stays as it is.
@@ -1048,13 +1111,13 @@ export function register(router: Router) {
           dropStaleGrants({ ...task, bot });
           updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
           if (!was) {
-            updateTask(task.id, { title: `${bot.face} ${bot.name}` });
-            activity(task.id, 'schedule', `Now the Bot ${bot.face} ${bot.name}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
+            updateTask(task.id, { title: botTitle(bot) });
+            activity(task.id, 'schedule', `Now the Bot ${botTitle(bot)}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
           } else {
             const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
-            if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
+            if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
           if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.

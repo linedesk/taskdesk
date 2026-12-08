@@ -32,6 +32,8 @@ data class TaskItem(
     val route: Route? = null,
     /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
     val openTodos: List<OpenTodo>? = null,
+    /** The done card's ticked to-dos (server Task.doneTodos): To-dos › Done, where a tap brings one back. */
+    val doneTodos: List<DoneTodo>? = null,
     override val owner: String? = null,
     /** Multiplayer: the people who follow a task a Bot started (server store.ts `followersOf`): its cards reach them. */
     override val followers: List<String>? = null,
@@ -44,6 +46,12 @@ data class TaskItem(
     val previews: List<PreviewRef>? = null,
     /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
     val placeWait: PlaceWait? = null,
+    /** Where it runs (a GET /api/places id; null: this machine, "mac"). The chat menu's "Runs on" ticks it. */
+    val place: String? = null,
+    /** The label of an open approval card (a passkey OK): the row says "Passkey". */
+    val approval: String? = null,
+    /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
+    val limitLogin: Boolean? = null,
 ) : ViewTask, PeopleTask {
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
@@ -51,6 +59,7 @@ data class TaskItem(
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
+    @Serializable data class DoneTodo(val i: Int = 0, val text: String = "", val at: Double = 0.0)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null, val remind: List<Int>? = null)
     @Serializable data class Route(val pick: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
@@ -198,6 +207,8 @@ data class ChatEvent(
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
     val caps: Caps? = null,
+    /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
+    val incognito: Boolean? = null,
 ) {
     @Serializable data class Caps(val bots: Boolean? = null)
 }
@@ -241,10 +252,20 @@ data class ChatEvent(
     val limitedUntil: Double? = null,
     val state: String? = null,
     val problem: String? = null,
+    /** Settings › Usage (UsageView.swift): whether this person's tasks may use it, its place in their order, when it was
+     *  checked and the tasks running on it now. */
+    val mayUse: Boolean? = null,
+    val rank: Int? = null,
+    val checkedAt: Double? = null,
+    val tasks: List<TaskRef>? = null,
 ) {
-    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null)
+    @Serializable data class TaskRef(val id: String = "", val title: String = "")
+    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null)
     @Serializable data class Win(val pct: Double = 0.0, val resetsAt: Double? = null)
     val title: String get() = name ?: email
+    /** ok | limited | problem | rejected | no-token: as a shared server says it, else from the other fields (a single computer). */
+    fun effectiveState(now: Double = System.currentTimeMillis().toDouble()): String =
+        state ?: if (expired == true) "rejected" else if ((limitedUntil ?: 0.0) > now) "limited" else "ok"
 }
 
 /** The person's own to-dos and groups (GET /api/todos, server/todos.ts). */
@@ -320,8 +341,12 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
+    /** Claude use this week, information only. */
+    val aiCost: Double? = null,
 ) {
-    @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null)
+    @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null, val metric: Metric? = null)
+    /** The Bot's outcome in a few words (the first of its tiles). */
+    @Serializable data class Metric(val text: String = "", val at: Double = 0.0)
     @Serializable data class Stuck(val why: String = "", val since: Double = 0.0)
 }
 

@@ -10,6 +10,12 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 }
 
 export const I = {
+  // The sidebar's filter (web/SideSort.tsx): three lines, shorter each.
+  filter: () => (
+    <Svg size={15}>
+      <path d="M3 6h18M6 12h12M10 18h4" />
+    </Svg>
+  ),
   // The ⋯ of row and header menus: drawn, so it sits in the middle of its button (a text glyph sits on the baseline).
   more: () => (
     <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -17,6 +23,13 @@ export const I = {
       <circle cx="12" cy="12" r="1.9" />
       <circle cx="19" cy="12" r="1.9" />
     </svg>
+  ),
+  // Pin a task (web/pins.ts): the row's hover button.
+  pin: ({ size = 14 }: { size?: number } = {}) => (
+    <Svg size={size}>
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </Svg>
   ),
   // The GitHub star prompt (StarPrompt.tsx).
   star: () => (

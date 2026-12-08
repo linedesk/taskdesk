@@ -8,6 +8,8 @@ import android.provider.OpenableColumns
 import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ApiException
+import dev.taskdesk.mobile.api.loginsBroken
+import dev.taskdesk.mobile.api.people as listPeople
 import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.BugReportsPage
 import dev.taskdesk.mobile.api.ChatEvent
@@ -71,6 +73,12 @@ class Store(app: Application) : AndroidViewModel(app) {
     ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
+    /** Shared server: the people (GET /api/people), for owner names on rows and in quotes. Empty on a single computer. */
+    val people = MutableStateFlow<Map<String, dev.taskdesk.mobile.api.PersonItem>>(emptyMap())
+    /** Shared server: how many connector logins or keys are broken (the Settings tab's "!", Access › Connectors). */
+    val brokenLogins = MutableStateFlow(0)
+    /** A connector's sign-in page sent the browser back (taskdesk://logins): the Connectors page shows how it went. */
+    val loginReturn = MutableStateFlow<LoginReturn?>(null)
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
     /** What another app shared to Taskdesk (the share sheet): it starts a new task with it. */
     val shared = MutableStateFlow<Shared?>(null)
@@ -105,6 +113,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val viewer: Viewer get() = Viewer.of(me.value)
 
     enum class Tab { TASKS, TODOS, ISSUES, BROWSER, SETTINGS }
+    data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
     data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who)
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
@@ -117,7 +126,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         when (t) {
             Tab.TODOS -> loadTodos()
             Tab.ISSUES -> loadIssues()
-            Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports() }
+            Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports(); loadTeam() }
             Tab.TASKS, Tab.BROWSER -> Unit
         }
     }
@@ -210,6 +219,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         forgetMesh(p)
         Pairing.clear(ctx)
         cache.clear()
+        Drafts.clear(ctx); VoiceOutbox.clear()
         pairing.value = null
         tasks.value = emptyList()
         resetHeadsUp()
@@ -225,8 +235,10 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Polls while the app is in front (MainActivity onStart / onStop). */
     fun start() {
-        if (pairing.value?.isDemo != true) vault.start()
+        // The demo answers /api/vault itself (its card payment asks for an approval).
+        vault.start()
         if (poller?.isActive == true) return
+        updating.value = true
         poller = viewModelScope.launch {
             while (isActive) {
                 refreshNow()
@@ -244,16 +256,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         val api = Api(p)
         try {
             val list = api.tasks()
-            tasks.value = list
+            tasks.value = withStarting(list)
             val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
             headsUpKeys = hu.keys
             headsUp.value = hu.show
             loaded.value = true
             cache.saveTasks(list)
-            openTask.value?.let { id -> val ev = api.events(id); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
+            openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id -> val ev = api.events(id); VoiceOutbox.settle(id, ev); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
             if (offline.value) error.value = null
             offline.value = false
-            if (me.value == null) runCatching { me.value = api.me() }
+            if (me.value == null) runCatching { me.value = api.me(); readTeam(api); todos.value = api.todos() }
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
@@ -271,6 +283,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
+        } finally {
+            updating.value = false
         }
     }
 
@@ -280,6 +294,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         val id = openTask.value ?: return
         if (text.isBlank() && files.isEmpty() && voice == null) return
+        // A voice message goes through the outbox: kept until Taskdesk has it, also while offline or across a restart.
+        if (voice != null && files.isEmpty()) { VoiceOutbox.send(ctx, id, voice, text, askId); return }
         if (offline.value) { failed(text); return }
         sending.value = true
         viewModelScope.launch {
@@ -303,10 +319,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** One task's sends, one after the other (a fair Mutex: in the order they were sent). */
-    private val sendOrder = mutableMapOf<String, kotlinx.coroutines.sync.Mutex>()
-    private suspend fun <T> inOrder(taskId: String, block: suspend () -> T): T =
-        sendOrder.getOrPut(taskId) { kotlinx.coroutines.sync.Mutex() }.withLock { block() }
+    /** One task's sends, one after the other (a fair Mutex: in the order they were sent), voice messages too (VoiceOutbox). */
+    private suspend fun <T> inOrder(taskId: String, block: suspend () -> T): T = SendOrder.run(taskId, block)
 
     /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {
@@ -324,7 +338,12 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun dictate(wav: ByteArray, done: (String) -> Unit) {
         val p = pairing.value ?: return
         viewModelScope.launch {
-            try { done(Api(p).dictate(wav)) } catch (e: Exception) { error.value = e.message }
+            try {
+                val api = Api(p)
+                val raw = api.dictate(wav)
+                // Then Taskdesk's AI clean-up, like the iPhone's Dictation.swift; the raw text wins when it fails.
+                done(if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw)
+            } catch (e: Exception) { error.value = e.message }
         }
     }
 
@@ -341,6 +360,18 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Their names for the picker's headings.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+    }
+
+    /** Shared server: the people and the broken logins (read with /api/me and when Settings opens). */
+    fun loadTeam() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { readTeam(Api(p)) }
+    }
+
+    private suspend fun readTeam(api: Api) {
+        if (me.value?.multiplayer != true && pairing.value?.isDemo != true) { people.value = emptyMap(); brokenLogins.value = 0; return }
+        runCatching { people.value = api.listPeople().associateBy { it.id } }
+        runCatching { brokenLogins.value = api.loginsBroken() }
     }
 
     fun loadMe() {
@@ -380,9 +411,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { try { todos.value = Api(p).todos() } catch (e: Exception) { error.value = e.message } }
     }
 
-    private fun todoCall(block: suspend (Api) -> Unit) {
-        val p = pairing.value ?: return
-        viewModelScope.launch {
+    private fun todoCall(block: suspend (Api) -> Unit): kotlinx.coroutines.Job {
+        val p = pairing.value ?: return kotlinx.coroutines.Job().apply { complete() }
+        return viewModelScope.launch {
             try { val api = Api(p); block(api); todos.value = api.todos() } catch (e: Exception) { error.value = e.message }
         }
     }
@@ -398,6 +429,13 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setTodoDone(id: String, done: Boolean) = todoCall { it.editTodo(id, mapOf("done" to done)) }
     fun deleteTodo(id: String) = todoCall { it.deleteTodo(id) }
+    /** A new group; `done` gets it (null when it failed), e.g. to filter by it or put the to-do in it. */
+    fun addTodoGroup(name: String, done: (dev.taskdesk.mobile.api.TodoGroup?) -> Unit = {}) {
+        if (name.isBlank()) return
+        var made: dev.taskdesk.mobile.api.TodoGroup? = null
+        todoCall { made = it.addTodoGroup(name.trim()) }.invokeOnCompletion { viewModelScope.launch { done(made) } }
+    }
+    fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
 
     /** The to-do being handed to an agent right now (its row's key; one at a time). */
     val handingTodo = MutableStateFlow<String?>(null)
@@ -564,6 +602,23 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun action(id: String, name: String, body: Map<String, Any?> = emptyMap(), then: (() -> Unit)? = null) {
         viewModelScope.launch { if (call { it.action(id, name, body) }) then?.invoke() }
+    }
+
+    /** A Bot's sheet: one task action (`bot`, `rename`, `run-job`, `pause-job`, `resume-job`); `done` says whether it
+     *  worked. The Bots are read again after it, so the sheet shows the change. */
+    fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = call { it.action(id, name, body) }
+            if (ok) readBots()
+            done(ok)
+        }
+    }
+
+    /** The Bots now (a Bot's sheet opens; the list reads them every 20 s on its own). */
+    fun loadBots() { viewModelScope.launch { readBots() } }
+    private suspend fun readBots() {
+        val p = pairing.value ?: return
+        runCatching { bots.value = Api(p).bots(); botsAt = System.currentTimeMillis() }
     }
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
@@ -799,6 +854,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The folders, places and models for a new task. */
     fun loadNewTask() {
         val p = pairing.value ?: return
+        keptDraft?.let { if (shared.value == null) shared.value = it; keptDraft = null }
         loadModels()
         viewModelScope.launch {
             runCatching { folders.value = Api(p).folders() }.onFailure { error.value = it.message }
@@ -806,25 +862,118 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Starts a task and opens it. `provider`/`model`: the picked model ("auto": Automatic; null: the default).
-     *  `files`: attachments; `voice`: a recording as the task. */
-    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, done: () -> Unit) {
+    /** A new task whose start failed (the iPhone's "Not started" alert): why, and its text and files for New task. */
+    data class NotStarted(val why: String, val draft: Shared)
+    val notStarted = MutableStateFlow<NotStarted?>(null)
+    /** "Later" on Not started: the text waits until New task opens next. */
+    var keptDraft: Shared? = null
+    /** Tasks shown before Taskdesk has them (New task opens at once): they stay in the list until it answers. */
+    private val starting = mutableMapOf<String, TaskItem>()
+
+    private fun withStarting(list: List<TaskItem>): List<TaskItem> =
+        starting.values.filter { s -> list.none { it.id == s.id } } + list
+
+    /**
+     * Starts a task and opens it at once, like the iPhone and the web: the app picks the task's id, shows the task and
+     * its message, and uploads the files and creates it in the background. A failure takes it out again, gives the
+     * text and files back to New task and says "Not started". A voice task goes through the voice outbox
+     * (`newVoiceTask`). `provider`/`model`: the picked model ("auto": Automatic; null: the default).
+     */
+    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, incognito: Boolean = false, done: () -> Unit) {
         val p = pairing.value ?: return
-        if ((prompt.isBlank() && voice == null && files.isEmpty()) || cwd.isBlank()) return
-        sending.value = true
+        if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
+        if (voice != null) { newVoiceTask(prompt, cwd, place, provider, model, files, voice, done); return }
+        val id = NewTaskRules.newId()
+        val now = System.currentTimeMillis().toDouble()
+        val text = prompt.trim()
+        starting[id] = TaskItem(id = id, title = NewTaskRules.title(text), cwd = if (cwd == "auto" || incognito) "~" else cwd, status = "working", busy = true, updatedAt = now, incognito = incognito.takeIf { it })
+        tasks.value = withStarting(tasks.value)
+        shared.value = null
+        done()
+        open(id)
+        events.value = listOf(ChatEvent(id = "u-$id", at = now, kind = "user", text = text, by = "person", mode = "continue"))
         viewModelScope.launch {
             try {
                 val api = Api(p)
                 val paths = files.map { upload(api, it) }
-                val v = voice?.let { api.voice(it).id }
-                val t = api.newTask(Attachments.compose(prompt, paths), cwd, place, provider = provider, model = model, voice = v)
-                shared.value = null
-                done()
-                open(t.id)
+                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito)
+                starting.remove(id)
+                refreshNow()
             } catch (e: Exception) {
-                error.value = e.message
-            } finally {
+                starting.remove(id)
+                tasks.value = tasks.value.filter { it.id != id }
+                if (openTask.value == id) open(null)
+                notStarted.value = NotStarted("The task did not start: " + (e.message ?: "no answer."), Shared(prompt, files))
+            }
+        }
+    }
+
+    // ---- The task list's swipes and pull to refresh, the chat's own actions, voice messages in the outbox ----
+
+    /** Rows a swipe or the row menu took out at once (the iPhone's Optimistic); they come back when the call failed. */
+    val hidden = MutableStateFlow<Set<String>>(emptySet())
+    /** Pull to refresh is reading. */
+    val refreshing = MutableStateFlow(false)
+    /** From the app coming to the front until the first read of the list is through: the list's "Updating…" line. */
+    val updating = MutableStateFlow(false)
+
+    init {
+        VoiceOutbox.init(app)
+        VoiceOutbox.onSent = { refresh() }
+    }
+
+    fun pullRefresh() {
+        if (refreshing.value) return
+        refreshing.value = true
+        botsAt = 0
+        viewModelScope.launch { try { refreshNow() } finally { refreshing.value = false } }
+    }
+
+    /** A row's swipe or long-press menu: archive, unarchive, remind (in 1 hour) or unremind. The row leaves at once;
+     *  Archive and the reminder say so in the toast, with Undo. */
+    fun listAction(t: TaskItem, name: String) {
+        val id = t.id
+        val until = System.currentTimeMillis() + 3_600_000
+        hidden.value = hidden.value + id
+        viewModelScope.launch {
+            val ok = call { it.action(id, name, if (name == "remind") mapOf("until" to until) else emptyMap()) }
+            hidden.value = hidden.value - id
+            if (!ok) return@launch
+            when (name) {
+                "archive" -> toast.value = Toast(if (t.hasWorkflow) "Back in Workflows" else "Archived", undo = { action(id, "unarchive") })
+                "remind" -> toast.value = Toast("Reminder set · back ${RemindTimes.text(until)}", undo = { action(id, "unremind") })
+            }
+        }
+    }
+
+    /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */
+    fun act(id: String, name: String, body: Map<String, Any?> = emptyMap(), done: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = call { it.action(id, name, body) }
+            done(ok)
+            if (ok) refresh()
+        }
+    }
+
+    fun loadPlaces() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { runCatching { places.value = Api(p).places() } }
+    }
+
+    /** New task with a voice message: the app picks the task id, the outbox uploads and starts it; a failure keeps the
+     *  recording in New task (Send or Delete there). */
+    private fun newVoiceTask(prompt: String, cwd: String, place: String?, provider: String?, model: String?, files: List<Uri>, voice: ByteArray, done: () -> Unit) {
+        val p = pairing.value ?: return
+        val id = "%08x".format(kotlin.random.Random.nextInt())
+        sending.value = true
+        viewModelScope.launch {
+            val paths = try { val api = Api(p); files.map { upload(api, it) } } catch (e: Exception) {
+                error.value = e.message; sending.value = false; return@launch
+            }
+            VoiceOutbox.send(ctx, id, voice, Attachments.compose(prompt, paths), null, VoiceOutbox.NewTask(cwd, place, provider, model)) { err ->
                 sending.value = false
+                if (err == null) { shared.value = null; done(); openNew(id) }
+                else error.value = "The task did not start: $err Your recording is kept in New task."
             }
         }
     }

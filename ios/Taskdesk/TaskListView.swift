@@ -49,8 +49,13 @@ struct TaskListView: View {
     /// this follows the same size class for what changes with it (the browser next to the chat).
     private var split: Bool { sizeClass == .regular }
     /// The column the split view shows while it is collapsed to one page (the closed iPhone Duo, an iPhone, a narrow
-    /// iPad window): the list, or the open task's chat pushed over it.
-    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+    /// iPad window): the list, or the open task's chat pushed over it. Always read from the open task, never kept:
+    /// the system writes `.sidebar` into it when the Duo unfolds, and a kept value then showed the list on the next
+    /// fold, whose list selection closed the task. Only a back on one page (the swipe) closes the task.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(get: { selected == nil ? .sidebar : .detail },
+                set: { c in if c == .sidebar && !split { selected = nil } })
+    }
     /// The priority heads-up: the task whose new card shows in the banner at the top (PriorityHeadsUp), nil: none.
     @State private var headsUp: String?
     /// The priority cards already seen (nil until the first list from the server: what waited then gets no banner;
@@ -68,6 +73,8 @@ struct TaskListView: View {
         var url: String?
         /// Opened from the chat: the chat shows on the left page while the browser is open (else the list stays there).
         var fromTask: Bool
+        /// The open task's previews (Previews.swift) instead of the server browser; `url` is the page to show.
+        var preview = false
         var id = UUID()
     }
 
@@ -142,14 +149,12 @@ struct TaskListView: View {
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
         .onChange(of: split) { _, on in if !on { beside = nil } }
+        // A task's previews belong to it: another task picked closes them.
+        .onChange(of: selected) { _, _ in if beside?.preview == true { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
-        // On one page an open task is the chat pushed over the list, no open task the list.
         .onChange(of: selected) { old, new in
             if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
-            compactColumn = new == nil ? .sidebar : .detail
         }
-        // Back from the chat on one page (the back button, the swipe): no open task.
-        .onChange(of: compactColumn) { _, c in if c == .sidebar && !split { selected = nil } }
         .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
@@ -247,7 +252,7 @@ struct TaskListView: View {
     /// Never two different navigation views swapped by width: every swap threw away the bars that own the chat's
     /// buttons, and on the Duo those buttons were left behind as empty glass circles (docs/cards.md).
     private var tasksPage: some View {
-        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: compactColumn) {
             leftPage
                 // The list is hidden and shown by our own button in the chat's top bar.
                 .toolbar(removing: .sidebarToggle)
@@ -282,6 +287,7 @@ struct TaskListView: View {
         if let b = beside, b.fromTask, let id = selected {
             detail(id)
                 .environment(\.browserBeside, { url in beside = Beside(url: url, fromTask: true) })
+                .environment(\.previewBeside, { url in beside = Beside(url: url, fromTask: true, preview: true) })
                 .transition(.move(edge: .trailing))
         } else {
             decorated(ScrollViewReader { proxy in
@@ -299,7 +305,10 @@ struct TaskListView: View {
 
     /// The right page: the open task's chat, or the server browser.
     @ViewBuilder private var rightPage: some View {
-        if let b = beside, let api = store.api {
+        if let b = beside, b.preview, let id = selected {
+            PreviewPane(taskId: id, start: b.url, onClose: { beside = nil })
+                .transition(.move(edge: .trailing))
+        } else if let b = beside, !b.preview, let api = store.api {
             LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
                 .id(b.id)
                 .transition(.move(edge: .trailing))
@@ -339,6 +348,7 @@ struct TaskListView: View {
                 }
             }
             .environment(\.browserBeside, split ? { url in beside = Beside(url: url, fromTask: true) } : nil)
+            .environment(\.previewBeside, split ? { url in beside = Beside(url: url, fromTask: true, preview: true) } : nil)
             .transition(.move(edge: .leading))
         }
     }
@@ -648,7 +658,8 @@ struct TaskListView: View {
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
         // `-demoCloseWatch 1`: the open task closes when the file `demoCloseNow` turns up in the app's tmp folder, as back,
-        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes).
+        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes); the file
+        // `demoTabNow` switches the tab.
         if d.bool(forKey: "demoCloseWatch"), !Self.demoWatching {
             Self.demoWatching = true
             Task {
@@ -658,6 +669,16 @@ struct TaskListView: View {
                     if FileManager.default.fileExists(atPath: f.path) {
                         try? FileManager.default.removeItem(at: f)
                         selected = nil; beside = nil
+                    }
+                    // `demoTabNow` with a tab's name (tasks, todos, settings): that tab, as a tap on the tab bar.
+                    let t = FileManager.default.temporaryDirectory.appendingPathComponent("demoTabNow")
+                    if let name = try? String(contentsOf: t, encoding: .utf8) {
+                        try? FileManager.default.removeItem(at: t)
+                        switch name.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        case "todos": tab = todosTab
+                        case "settings": tab = .settings
+                        default: tab = .tasks
+                        }
                     }
                 }
             }
@@ -845,69 +866,52 @@ struct TaskRow: View {
     /// A teammate's task on a shared server: whose it is.
     var owner: PersonItem?
 
-    private var live: Bool { task.busy || task.status == "working" }
-    private var shown: (title: String, key: String?) { IssueKey.split(task.title) }
-
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            StatusMark(kind: kind)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if task.isPriority {
-                        Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
-                            .padding(.trailing, -4).accessibilityHidden(true)
-                    }
-                    Text(shown.title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
-                    Spacer(minLength: 4)
-                    if task.priority?.until != nil { PriorityLeft(task: task) }
-                    Text(timeText).font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize()
+        let kind = RowStatus.kind(task.rowInput)
+        let text = task.rowText
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if task.isPriority {
+                    Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
+                        .padding(.trailing, -4).accessibilityHidden(true)
                 }
+                Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                Spacer(minLength: 4)
+                if task.priority?.until != nil { PriorityLeft(task: task) }
+            }
+            // One short status in its colour (web/rowstatus.ts): Your turn, Error, Limit, Done, or what it does now.
+            if !text.isEmpty || owner != nil {
                 HStack(spacing: 6) {
                     if let owner { OwnerBadge(person: owner, showName: false) }
-                    Text(line).font(.subheadline).foregroundStyle(lineIsNow ? Palette.live : Palette.inkMuted).lineLimit(1)
+                    if !text.isEmpty {
+                        RowDot(color: RowStatus.color(kind), pulse: kind == .work)
+                        Text(text).font(.footnote.weight(kind == .work ? .regular : .medium))
+                            .foregroundStyle(kind == .work ? Palette.inkFaint : RowStatus.color(kind)).lineLimit(1)
+                    }
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(shown.title), \(kind.label), \(line)")
+        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(task.rowTitle), \(text)")
     }
+}
 
-    /// What the mark says: the one status that matters most for this row.
-    private var kind: StatusMark.Kind {
-        if task.approval != nil { return .passkey }
-        if task.asking == true || (task.status == "input" && task.pending == "ask") { return .question }
-        if task.status == "input" && (task.pending == "error" || task.pending == "limit" || task.pending == "stopped") { return .problem(task.pendingLabel ?? "Error") }
-        if live { return .working }
-        if task.isReminded { return .later }
-        if task.isWorkflow { return task.needsYou ? .question : .workflow }
-        if task.status == "archived" { return .archived }
-        if task.status == "input" && task.pending == "done" { return .done }
-        if task.status == "input" && task.pending == "reply" { return .reply }
-        return .idle
-    }
+/// The small dot before a row's status; it pulses while the agent works.
+struct RowDot: View {
+    let color: Color
+    var pulse = false
+    @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var lineIsNow: Bool { live && task.now != nil && task.placeWait == nil }
-
-    /// The second line: what the agent does now, else the open question or the summary, else the status in words.
-    private var line: String {
-        // Waiting for room (server/placement.ts), as the web's row; Start now is in the chat's header.
-        if task.placeWait != nil { return "Waiting for room" }
-        if live, let now = task.now { return now.stepText.map { "\(now.text) · \($0)" } ?? now.text }
-        if task.isReminded, let r = task.remindAt { return "Back \(RemindTime.text(r))" }
-        if let p = task.preview, !p.isEmpty { return p }
-        if task.isWorkflow, task.view == .workflows { return "Waits for its next run" }
-        return kind.label
-    }
-
-    /// Short and fixed-width: now, 5m, 3h, 2d, then the date.
-    private var timeText: String {
-        let at = task.status == "archived" ? Date(timeIntervalSince1970: task.archivedTime / 1000) : task.updated
-        let s = max(0, Date().timeIntervalSince(at))
-        if s < 60 { return "now" }
-        if s < 3600 { return "\(Int(s / 60))m" }
-        if s < 86400 { return "\(Int(s / 3600))h" }
-        if s < 7 * 86400 { return "\(Int(s / 86400))d" }
-        return at.formatted(.dateTime.day().month(.abbreviated))
+    var body: some View {
+        Circle().fill(color).frame(width: 7, height: 7)
+            .opacity(pulse && dim ? 0.35 : 1)
+            .scaleEffect(pulse && dim ? 0.8 : 1)
+            .onAppear {
+                guard pulse, !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dim = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -974,52 +978,6 @@ struct PriorityLeft: View {
                     .accessibilityLabel("Priority for \(left)")
             }
         }
-    }
-}
-
-/// The round status mark at the start of a task row.
-struct StatusMark: View {
-    enum Kind {
-        case question, passkey, problem(String), working, done, reply, later, workflow, archived, idle
-        var label: String {
-            switch self {
-            case .question: return "Needs you"
-            case .passkey: return "Waits for your passkey"
-            case .problem(let p): return p
-            case .working: return "Working"
-            case .done: return "Done"
-            case .reply: return "Answered"
-            case .later: return "Later"
-            case .workflow: return "Workflow"
-            case .archived: return "Archived"
-            case .idle: return "Idle"
-            }
-        }
-    }
-    let kind: Kind
-
-    var body: some View {
-        let (icon, fg, bg): (String, Color, Color) = {
-            switch kind {
-            case .question: return ("questionmark", Palette.onInk, Palette.ink)
-            case .passkey: return ("key.fill", Palette.onInk, Palette.ink)
-            case .problem: return ("exclamationmark", Palette.danger, Palette.dangerSoft)
-            case .working: return ("bolt.fill", Palette.live, Palette.live.opacity(0.14))
-            case .done: return ("checkmark", Palette.inkMuted, Palette.surfaceStrong)
-            case .reply: return ("text.bubble", Palette.inkMuted, Palette.surfaceStrong)
-            case .later: return ("clock", Palette.inkMuted, Palette.surfaceStrong)
-            case .workflow: return ("arrow.triangle.2.circlepath", Palette.inkMuted, Palette.surfaceStrong)
-            case .archived: return ("archivebox", Palette.inkMuted, Palette.surfaceStrong)
-            case .idle: return ("circle", Palette.inkFaint, Palette.surfaceStrong)
-            }
-        }()
-        Image(systemName: icon)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(fg)
-            .frame(width: 26, height: 26)
-            .background(bg, in: Circle())
-            .padding(.top, 1)
-            .accessibilityHidden(true)
     }
 }
 
@@ -1168,8 +1126,9 @@ struct BotRow: View {
     let b: BotStats
     private var dot: Color { b.stuck != nil ? Palette.danger : b.needsYou ? Palette.info : b.working ? Palette.live : Palette.inkFaint }
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(b.bot.face).font(.title2).frame(width: 30)
+        // The icon lines up with the name (first line), is never clipped and has no tile.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            BotFaceView(face: b.bot.face, size: 20)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Circle().fill(dot).frame(width: 7, height: 7)

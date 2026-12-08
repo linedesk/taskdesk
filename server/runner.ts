@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
-import { botChatNote, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
+import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { agentAppend, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
@@ -49,7 +49,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
 import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
-import { CHAT_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
+import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
@@ -706,7 +706,7 @@ const gating = new Set<string>();
 /** The WhatsApp chat task (whatsapp.ts), not incognito. */
 const isChat = (task: Task) => task.channel === 'whatsapp' && !task.incognito;
 /** When the compaction of a task starts: its own window, the chat's smaller one (CHAT_WINDOW), else the default. */
-const windowOf = (task: Task) => task.contextWindow ?? (isChat(task) ? CHAT_WINDOW : null);
+const windowOf = (task: Task) => task.contextWindow ?? (isChat(task) ? CHAT_WINDOW : getSettings(task.owner ?? currentPerson()).fullContext ? FULL_WINDOW : null);
 /** The home folder of a task's owner (its agents' ~/.claude). */
 const homeOf = (task: Task) => {
   const p = task.owner ? getPerson(task.owner) : null;
@@ -896,7 +896,8 @@ function inboxAppend(task: Task): string {
   if (task.incognito || task.channel !== 'inbox') return '';
   const t = threadOfTask(task.owner ?? null, task.id);
   if (!t) return '';
-  return inboxThreadNote(ownerName(task), t, readInbox(task.owner ?? null).sources.find((s) => s.id === t.source));
+  const d = readInbox(task.owner ?? null);
+  return inboxThreadNote(ownerName(task), t, d.sources.find((s) => s.id === t.source), d.rules);
 }
 
 /** Card media from another place: copied to this Mac so the app can play them. */
@@ -922,7 +923,7 @@ function botPeers(t: Task): string[] {
   const co = (b.company ?? '').trim().toLowerCase();
   return listTasks()
     .filter((o) => o.id !== t.id && o.bot && o.bot.unit?.toLowerCase() === unit && (o.bot.company ?? '').trim().toLowerCase() === co && (o.status !== 'archived' || !!o.workflow?.jobs?.length))
-    .map((o) => `${o.bot!.face} ${o.bot!.name}`)
+    .map((o) => botTitle(o.bot!))
     .sort();
 }
 
@@ -3267,7 +3268,7 @@ export async function laterTitle(taskId: string, reply?: string) {
   try {
     text = await oneShot(task, {
       system: 'You write short titles for tasks in a to-do app. Reply with the title only.',
-      prompt: `${ownerName(task)} set this task aside for later (a reminder). In the Later list its title must say why to look at it again: what is still open or what we wait for, not what the task was at the start.\n\nCurrent title: ${before}\n${reply ? `What the agent will do when the reminder is due: ${reply}\n` : ''}\nConversation (oldest first, long parts cut):\n${transcript(taskId, 8000)}\n\nWrite the title: 3-7 words, at most 60 characters, in the language ${ownerName(task)} writes in, no quotes, no date. If the current title already says why, repeat it unchanged.`,
+      prompt: `${ownerName(task)} set this task aside for later (a reminder). In the Later list its title must say why to look at it again: what is still open or what we wait for, not what the task was at the start.\n\nCurrent title: ${before}\n${reply ? `What the agent will do when the reminder is due: ${reply}\n` : ''}\nConversation (oldest first, long parts cut):\n${transcript(taskId, 8000)}\n\nWrite the title: 3-5 words, at most 38 characters (it must fit the sidebar in one line), in the language ${ownerName(task)} writes in, no quotes, no date. If the current title already says why, repeat it unchanged.`,
       small: true,
       maxTurns: 1,
     });

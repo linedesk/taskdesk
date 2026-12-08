@@ -2,9 +2,30 @@ package dev.taskdesk.mobile.ui
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -52,7 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Priority
-import dev.taskdesk.mobile.RemindTimes
+import dev.taskdesk.mobile.RowStatus
 import dev.taskdesk.mobile.Segment
 import dev.taskdesk.mobile.TeamRule
 import dev.taskdesk.mobile.View
@@ -72,6 +93,33 @@ fun listFor(tasks: List<TaskItem>, segment: Segment, now: Double = System.curren
             .thenByDescending { if (segment == Segment.ARCHIVE) it.second.archivedTime else it.second.listTime })
         .let { Priority.first(it, { p -> p.second }, now) }
 
+/** One part of Active under its head: "Needs you · n" or "Working · n" (the iPhone's nowRows). */
+data class ListSection(val head: String?, val rows: List<Pair<View, TaskItem>>)
+
+/**
+ * Active: what needs me on top, what works below it, each under a small head. With nothing working it is the plain
+ * Needs you list without a head; every other segment is one list without a head. Pure, tested.
+ */
+fun sectionsOf(rows: List<Pair<View, TaskItem>>, segment: Segment): List<ListSection> {
+    if (segment != Segment.ACTIVE) return listOf(ListSection(null, rows))
+    val needs = rows.filter { it.first != View.WORKING }
+    val working = rows.filter { it.first == View.WORKING }
+    if (working.isEmpty()) return listOf(ListSection(null, needs))
+    return listOf(ListSection("Needs you · ${needs.size}", needs), ListSection("Working · ${working.size}", working))
+}
+
+/** What a row's swipes and long-press menu do (the iPhone's swipe actions): the trailing one, the leading one. Pure, tested. */
+data class RowActions(val trailing: Pair<String, String>?, val leading: Pair<String, String>?)
+
+fun rowActionsOf(t: TaskItem, now: Double = System.currentTimeMillis().toDouble()): RowActions = RowActions(
+    trailing = if (t.status == "archived") "unarchive" to "Unarchive" else "archive" to (if (t.hasWorkflow) "To Workflows" else "Archive"),
+    leading = when {
+        (t.remindAt ?: 0.0) > now -> "unremind" to "Unremind"
+        t.status != "archived" -> "remind" to "Remind 1h"
+        else -> null
+    },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskListScreen(
@@ -88,6 +136,16 @@ fun TaskListScreen(
     viewer: Viewer = Viewer.SINGLE,
     who: Who = Who.MINE,
     onWho: (Who) -> Unit = {},
+    /** Rows a swipe just took out (Store.hidden). */
+    hidden: Set<String> = emptySet(),
+    /** The first read since the app came to the front is not through yet: "Updating…". */
+    updating: Boolean = false,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    /** A row's swipe or menu: (task, "archive" | "unarchive" | "remind" | "unremind"); null: no swipes. */
+    onRowAction: ((TaskItem, String) -> Unit)? = null,
+    /** Shared server: the people (GET /api/people), for the owner of a teammate's task on its row. */
+    people: Map<String, dev.taskdesk.mobile.api.PersonItem> = emptyMap(),
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -103,6 +161,7 @@ fun TaskListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Tasks", fontWeight = FontWeight.SemiBold) },
+                actions = { QuickLinkButton() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -137,29 +196,54 @@ fun TaskListScreen(
                     }
                 }
             }
-            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val rows = listFor(shown, segment, workingChip = workingChip)
+            // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
+            if (updating && !offline && tasks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = p.inkMuted, strokeWidth = 1.5.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Updating…", color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+            } else if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden }
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
             val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
-            if (loaded && rows.isEmpty() && botRows.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        when (segment) {
-                            Segment.ACTIVE -> if (everyone) "Nothing waits for anyone." else "Nothing needs you."
-                            Segment.WORKING -> "No agent at work."
-                            Segment.LATER -> "No reminders."
-                            Segment.ARCHIVE -> "Nothing archived."
-                            Segment.FLOWS -> "No workflows."
-                        },
-                        color = p.inkFaint,
-                    )
-                }
-            } else {
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.second.id }) { (v, t) ->
-                        TaskRow(t, v, onClick = { onOpen(t.id) })
+                    // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
+                    if (!loaded && rows.isEmpty()) items(6, key = { "skeleton-$it" }) { i ->
+                        TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                    }
+                    if (loaded && rows.isEmpty() && botRows.isEmpty()) item(key = "empty") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                when (segment) {
+                                    Segment.ACTIVE -> if (everyone) "Nothing waits for anyone." else "Nothing needs you."
+                                    Segment.WORKING -> "No agent at work."
+                                    Segment.LATER -> "No reminders."
+                                    Segment.ARCHIVE -> "Nothing archived."
+                                    Segment.FLOWS -> "No workflows."
+                                },
+                                color = p.inkFaint,
+                            )
+                        }
+                    }
+                    sectionsOf(rows, segment).forEach { s ->
+                        if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
+                            Text(s.head, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
+                                modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+                        }
+                        if (s.head?.startsWith("Needs you") == true && s.rows.isEmpty() && loaded) item(key = "needs-empty") {
+                            Text(if (everyone) "Nothing waits for anyone." else "Nothing needs you.", color = p.inkFaint, style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                        items(s.rows, key = { it.second.id }) { (v, t) ->
+                            // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
+                            val own = onRowAction != null && TeamRule.isMine(t, viewer) && !offline
+                            SwipeRow(t, if (own) onRowAction else null) { menu ->
+                                TaskRow(t, v, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
+                            }
+                            HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                        }
                     }
                     botsSection(botRows, onOpen)
                 }
@@ -168,58 +252,135 @@ fun TaskListScreen(
     }
 }
 
+/**
+ * A row with the iPhone's swipe actions: swipe left for Archive (To Workflows for a workflow, Unarchive in Archive),
+ * swipe right for Remind 1h (Unremind in Later). A long press opens the same actions as a menu. `act` null: a plain row.
+ */
 @Composable
-private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit) {
+private fun SwipeRow(t: TaskItem, act: ((TaskItem, String) -> Unit)?, content: @Composable (menu: (() -> Unit)?) -> Unit) {
+    if (act == null) { content(null); return }
     val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        // A dot: green while the agent works, ink when it needs you.
-        Box(
-            Modifier.padding(top = 7.dp).size(8.dp).background(
-                when (v) { View.WORKING -> p.live; View.INPUT -> p.ink; else -> p.surfaceStrong }, CircleShape,
-            ),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
-                val priority = t.isPriority()
-                if (priority) {
-                    Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
+    val actions = rowActionsOf(t)
+    var menu by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        val a = when (v) {
+            SwipeToDismissBoxValue.EndToStart -> actions.trailing
+            SwipeToDismissBoxValue.StartToEnd -> actions.leading
+            SwipeToDismissBoxValue.Settled -> null
+        }
+        if (a != null) act(t, a.first)
+        // The row snaps back; the Store takes it out of the list at once (hidden) until Taskdesk's list has the change.
+        false
+    })
+    Box {
+        SwipeToDismissBox(
+            state = state,
+            enableDismissFromStartToEnd = actions.leading != null,
+            enableDismissFromEndToStart = actions.trailing != null,
+            backgroundContent = {
+                val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                val a = if (toStart) actions.trailing else actions.leading
+                val strong = toStart && a?.first == "archive"
+                Box(
+                    Modifier.fillMaxSize().background(if (strong) p.ink else p.surfaceStrong).padding(horizontal = 20.dp),
+                    contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    if (a != null) Text(a.second, color = if (strong) p.onInk else p.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                 }
-                Text(t.title.ifBlank { "New task" }, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (priority) Priority.left(t)?.let { left ->
-                    Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
-                    Spacer(Modifier.width(8.dp))
-                }
-                // Later: when it comes back, the reason it is there; else how long ago it changed.
-                val back = t.remindAt?.takeIf { v == View.REMINDERS }
-                Text(
-                    back?.let { "Back " + RemindTimes.text(it.toLong()) } ?: ago(t.listTime.toLong()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (back != null) p.inkMuted else p.inkFaint,
-                )
+            },
+        ) { Box(Modifier.background(p.bg)) { content { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } } }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            actions.leading?.let { (name, _) ->
+                DropdownMenuItem(text = { Text(if (name == "remind") "Remind in 1 hour" else "Unremind") }, onClick = { menu = false; act(t, name) })
             }
-            // Working: what the agent does now. Else what the task is about (the chip below already says Question or Done).
-            // Waiting for room (server/placement.ts): the web's row says so; Start now is in its chat's header.
-            val line = if (t.placeWait != null) "Waiting for room" else if (v == View.WORKING) t.now?.text?.let { "Now: $it" } ?: "Working" else t.preview
-            if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (v == View.INPUT && t.pendingLabel != null) {
-                    Text(
-                        t.pendingLabel!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (t.pending == "error" || t.pending == "limit") p.danger else p.ink,
-                        modifier = Modifier.background(p.surfaceStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
-                Text(t.folderName, style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            actions.trailing?.let { (name, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; act(t, name) })
             }
         }
     }
+}
+
+/** A loading row: the shape of a task row (dot, title, a line, the folder), softly pulsing. */
+@Composable
+private fun TaskRowSkeleton(index: Int) {
+    val p = LocalPalette.current
+    val widths = listOf(0.72f, 0.55f, 0.84f, 0.62f, 0.78f, 0.5f)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton").animateFloat(
+        0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
+    )
+    val bar = p.surfaceStrong.copy(alpha = pulse)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = "Loading tasks" }) {
+        Box(Modifier.padding(top = 4.dp).size(8.dp).background(bar, CircleShape))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.fillMaxWidth(widths[index % widths.size]).height(14.dp).background(bar, RoundedCornerShape(5.dp)))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (index % 3 == 0) Box(Modifier.width(54.dp).height(14.dp).background(bar, RoundedCornerShape(5.dp)))
+                Box(Modifier.width(70.dp).height(11.dp).background(bar, RoundedCornerShape(5.dp)))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+    val p = LocalPalette.current
+    val kind = RowStatus.kind(RowStatus.input(t, v))
+    val text = RowStatus.text(t, v)
+    // The status's colour (web/rowstatus.ts): green working, blue your turn, red error, amber limit, grey else.
+    val tint = when (kind) {
+        RowStatus.Kind.WORK -> p.live
+        RowStatus.Kind.NEED -> Color(0xFF2F7CF6)
+        RowStatus.Kind.BAD -> p.danger
+        RowStatus.Kind.LIMIT -> p.amber
+        else -> p.inkFaint
+    }
+    // The task open beside the list on a wide screen is shaded (WideFrame.kt).
+    Column(
+        Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
+            val priority = t.isPriority()
+            if (priority) {
+                Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(RowStatus.title(t), fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (priority) Priority.left(t)?.let { left ->
+                Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+        // One short status under the title: Your turn, Error, Limit, Done, or what the agent does now.
+        // A teammate's task on a shared server: whose it is, first in the line (the web's row does the same).
+        if (text.isNotEmpty() || owner != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
+            if (text.isNotEmpty()) {
+            RowDot(tint, pulse = kind == RowStatus.Kind.WORK)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (kind == RowStatus.Kind.WORK) p.inkFaint else tint,
+                fontWeight = if (kind == RowStatus.Kind.WORK) FontWeight.Normal else FontWeight.Medium,
+            )
+        }
+        }
+    }
+}
+
+/** The small dot before a row's status; it pulses while the agent works. */
+@Composable
+private fun RowDot(color: Color, pulse: Boolean) {
+    val alpha = if (pulse) {
+        val anim = rememberInfiniteTransition(label = "row-dot")
+        anim.animateFloat(1f, 0.35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "row-dot-alpha").value
+    } else 1f
+    Box(Modifier.size(7.dp).alpha(alpha).background(color, CircleShape))
 }
 
 /** A segmented control whose segments are as wide as their labels need (weight by length), for five segments on a phone. */
@@ -247,3 +408,17 @@ fun FittedSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
 /** "Just now" under a minute (Android's own text would say "0 minutes ago"), else "5 minutes ago", "Yesterday", … */
 internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String =
     if (now - at in 0 until 60_000) "Just now" else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
+
+/** Whose task it is, on a shared server: the initial in the person's color, then the name (the iPhone's OwnerBadge). */
+@Composable
+fun OwnerBadge(person: dev.taskdesk.mobile.api.PersonItem, showName: Boolean = true) {
+    val p = LocalPalette.current
+    val color = person.color?.takeIf { it.length == 7 && it.startsWith("#") }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: p.inkMuted
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${person.name}'s task" }) {
+        Box(Modifier.size(16.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+            Text(person.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 10.sp)
+        }
+        if (showName) Text(person.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted, maxLines = 1)
+    }
+}

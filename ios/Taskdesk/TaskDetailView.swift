@@ -19,6 +19,12 @@ struct TaskDetailView: View {
     @State private var showBrowser = false
     /// The pages the agent opened in the preview (Previews.swift): the one page, or their list.
     @State private var showPreviews = false
+    /// Two pages on screen (TaskListView): the previews open on the right page, next to this chat.
+    @Environment(\.previewBeside) private var previewBeside
+    /// The newest preview this chat knows about (its time): a newer one is a page the agent just opened.
+    @State private var seenPreviewAt: Double?
+    /// A page the agent opened while the chat is open (one page on screen): the banner over the chat offers it.
+    @State private var freshPreview: TaskPreview?
     /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
     @Environment(\.browserBeside) private var browserBeside
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
@@ -244,6 +250,12 @@ struct TaskDetailView: View {
     /// Shared server: the owner of a teammate's task (nil for my own tasks).
     private var teammate: PersonItem? { task.flatMap { store.teammate($0) } }
     /// Owner-only actions (archive, remind, place) show only for my own tasks; reply, answer, next, stop and resume stay.
+    /// The previews: beside the chat on two pages (that page, or the list), else full screen.
+    private func openPreview(_ url: String?) {
+        withAnimation(.snappy) { freshPreview = nil }
+        if let previewBeside { previewBeside(url) } else { showPreviews = true }
+    }
+
     private var own: Bool { store.canOwn(task) }
 
     /// Multiplayer: the name above a message someone else typed ("Alice").
@@ -437,7 +449,17 @@ struct TaskDetailView: View {
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { topicBar; if store.me?.caps?.bots == true, let b = store.bot(taskId) { botTiles(b) } } }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                topicBar
+                // A page the agent just opened in the preview (one page on screen; on two it opens beside the chat).
+                if let p = freshPreview, previewBeside == nil {
+                    PreviewBanner(preview: p, open: { openPreview(p.url) }, dismiss: { withAnimation(.snappy) { freshPreview = nil } })
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+        }
         // The visible chat: this height less the reply box (the keyboard makes it smaller).
         .onChange(of: geo.size.height, initial: true) { _, h in viewHeight = h }
         }
@@ -445,9 +467,15 @@ struct TaskDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         // The topic bar's background covers the bar's area; no second material of the bar's own on top.
         .toolbarBackground(.hidden, for: .navigationBar)
+        // The title shows whole in the topic bar below; the bar's own title would only show a few letters. Removed,
+        // not covered by an empty title item: the iPhone Duo's side strip has no place for such an item, and the
+        // system left it at the bottom of the screen as an empty glass circle (scripts/duo-poses.sh).
+        .modifier(NoBarTitle())
         .toolbar {
-            // The title shows whole in the topic bar below; the bar's own title would only show a few letters.
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            // iOS 17: an empty title item instead (no `.toolbar(removing: .title)` there; no Duo either).
+            if #unavailable(iOS 18) {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
             // Later and Archive: small buttons in the top bar (the bottom holds only the reply box and the mic).
             if own, let t = task {
                 ToolbarItem(placement: .topBarTrailing) { laterButton(t) }
@@ -465,8 +493,10 @@ struct TaskDetailView: View {
             // The pages the agent opened in the preview (on the web: the pane next to the chat).
             if let p = task?.previews, !p.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showPreviews = true } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
+                    Button { openPreview(nil) } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
                         .keyboardShortcut("v", modifiers: [.command, .shift])
+                        // Lit while a page the agent just opened waits for a look.
+                        .tint(freshPreview == nil ? nil : Palette.info)
                 }
             }
             if store.hasBrowser {
@@ -481,6 +511,10 @@ struct TaskDetailView: View {
         }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true) }
         .sheet(isPresented: $showBot) { BotSheet(taskId: taskId).environmentObject(store) }
+        #if DEBUG
+        // Simulator shots: `-demoBotSheet 1` opens the Bot's page.
+        .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
+        #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
@@ -490,6 +524,16 @@ struct TaskDetailView: View {
         // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
+        // A page the agent opens while this chat is open (`ui` open_artifact): beside the chat on two pages, as the
+        // desktop app opens its pane; on one page a banner over the chat offers it.
+        .onChange(of: task?.previews?.first?.at, initial: true) { _, at in
+            guard let t = task else { return }
+            let newest = at ?? 0
+            guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
+            guard newest > seen, let p = t.previews?.first else { return }
+            seenPreviewAt = newest
+            if let previewBeside { previewBeside(p.url) } else { withAnimation(.snappy) { freshPreview = p } }
+        }
         .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
         .task { await load(); await store.loadPlaces() }
@@ -499,7 +543,10 @@ struct TaskDetailView: View {
             guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
             var tries = 0
             while (task?.previews ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
-            if !(task?.previews ?? []).isEmpty { showPreviews = true }
+            if let p = task?.previews, !p.isEmpty {
+                let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? "")
+                openPreview(n.flatMap { p.indices.contains($0) ? p[$0].url : nil })
+            }
         }
         #endif
         .onAppear {
@@ -1006,6 +1053,9 @@ struct TaskDetailView: View {
                 if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
                     Button("Compact session", systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
+                if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
+                    Button("Bot settings and routines", systemImage: "person.crop.circle.badge.clock") { showBot = true }
+                }
             }
             if own { ownerActions(t) }
             Section {
@@ -1191,20 +1241,6 @@ struct TaskDetailView: View {
     }
 
     /// Archives the task: the chat stays open with Undo and Next (or, with "Open the next task" on, the next task opens).
-    /// The stat tiles; a tap opens the Bot's page (settings and routines). The Personal Assistant runs in WhatsApp:
-    /// its tiles stay read only.
-    @ViewBuilder private func botTiles(_ b: BotStats) -> some View {
-        if b.isAssistant || !own {
-            BotTiles(b: b)
-        } else {
-            Button { showBot = true } label: { BotTiles(b: b, more: true) }.buttonStyle(.plain).accessibilityHint("Opens the Bot's settings and routines")
-                #if DEBUG
-                // Simulator shots: `-demoBotSheet 1` opens the Bot's page once its tiles are there.
-                .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
-                #endif
-        }
-    }
-
     private func archive() {
         let id = taskId
         let s = store
@@ -2296,5 +2332,13 @@ struct BotTiles: View {
         .padding(8)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// No title in the navigation bar (the chat's topic bar shows it whole). iOS 18 removes it; iOS 17 keeps an empty
+/// principal item in its place (TaskDetailView's toolbar).
+private struct NoBarTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) { content.toolbar(removing: .title) } else { content }
     }
 }

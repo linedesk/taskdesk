@@ -430,6 +430,7 @@ struct MeCaps: Codable, Equatable {
 /// One Bot with its stats (`GET /api/bots`, server bots.ts `BotStats`): a task with a job, a level and wake-ups.
 /// What the list needs of a Bot task's `bot`: team, manager and who it asks (the rest is in BotStats).
 struct BotRef: Codable, Equatable {
+    var name: String?
     var team: [String]?
     var manager: String?
     var notify: String?
@@ -750,6 +751,20 @@ struct API {
         return data
     }
 
+    /// A file of a task's preview (`/preview/…`, server/preview.ts) for the preview's web view (PreviewScheme): through
+    /// the app's own connection (the bearer token; on the Taskdesk network the node's proxy and secret). The answer as
+    /// it is, any status, redirects not followed (the web view must see them to keep its relative links right).
+    func previewFile(_ path: String, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
+        try await ready()
+        guard var r = request(path) else { throw APIError.notPaired }
+        r = fresh(r)
+        r.timeoutInterval = 30
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        let (data, resp) = try await API.session.data(for: r, delegate: NoRedirects.shared)
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
+    }
+
     /// A request's path for the error log (ErrorLog, bug reports): without its query.
     static func logPath(_ path: String) -> String { String(path.split(separator: "?", maxSplits: 1).first ?? Substring(path)) }
 
@@ -990,5 +1005,14 @@ struct API {
     func data(_ r: URLRequest) async throws -> Data {
         try await ready()
         return try await API.session.data(for: fresh(r)).0
+    }
+}
+
+/// Hands a redirect back as the answer instead of following it (API.previewFile).
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    static let shared = NoRedirects()
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
