@@ -599,6 +599,8 @@ const rawApi = {
   importComputer: () => call<ImportComputerState>('GET', '/api/import-computer'),
   importComputerScan: (mac?: string) => call<ImportScan>('POST', '/api/import-computer/scan', { mac }),
   importComputerRun: (parts: ImportPartId[], passwords?: { path: string; vault: string }, mac?: string) => call<{ results: ImportResult[]; summary: string; computer: ImportComputerInfo }>('POST', '/api/import-computer/run', { parts, passwords, mac }),
+  /** Opens the import list (Settings › Import from your computer) in the person's open windows. Agents may call it (the setup checklist's `import` item); the import itself stays the person's click. Server only. */
+  openImportComputer: () => call<{ ok: boolean; note: string }>('POST', '/api/import-computer/open', {}),
   passwordCopy: (from: string, to: string, sync: boolean) => call<{ added: number; updated: number; failed: number }>('POST', '/api/passwords/copy', { from, to, sync }),
   passwordStopSync: (slug: string) => call<{ ok: boolean }>('POST', '/api/passwords/stop-sync', { slug }),
   passwordGenerate: (length = 24) => call<{ password: string }>('POST', '/api/passwords/generate', { length }),

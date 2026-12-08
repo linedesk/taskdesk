@@ -2,6 +2,8 @@
 //   GET  /api/import-computer         { available, computer: { id, name, platform, online } | null, scan, result }
 //   POST /api/import-computer/scan    { mac? }: reads what the paired computer has (names and counts) → { computer, at, parts }
 //   POST /api/import-computer/run     { parts, passwords?: { path, vault }, mac? }: imports the ticked parts → { results, summary }
+//   POST /api/import-computer/open    opens the list (Settings › Import from your computer) in the person's open windows;
+//                                     agents may call this one (the setup agent's `import` item), it imports nothing
 // Who: the person's own click only. Agents (also the person's own, through `api`) get 403: the import reads keys on the
 // computer and writes the person's rules and memory, so it is never an agent's step.
 import type http from 'node:http';
@@ -184,6 +186,10 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'import-computer' || parts.length > 3) return false;
     if (!isServer()) return json(res, 404, { error: 'Import from your computer is for a Taskdesk server.' });
+    if (parts.length === 3 && parts[2] === 'open' && method === 'POST') {
+      broadcast({ type: 'import-computer-open', ...(ctx.person ? { person: ctx.person } : {}) });
+      return json(res, 200, { ok: true, note: 'The open Taskdesk windows now show Settings › Import from your computer. The person scans, ticks and presses Import there; the import marks the setup item.' });
+    }
     const w = whoOf(ctx);
     if ('error' in w) return json(res, w.status, { error: w.error });
     const person = w.person;

@@ -1844,6 +1844,9 @@ export function App() {
         } else if (msg.type === "setup-items") {
           // The setup checklist changed: a mark, a skip, or the setup agent ticked an item (routes/setup.ts).
           window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+        } else if (msg.type === "import-computer-open") {
+          // The setup agent opens the import list for the person (routes/computerimport.ts, POST /api/import-computer/open).
+          setSettings("import");
         } else if (msg.type === "site-logins") {
           // A website-login request opened or was decided, or the Mac's logins key changed (routes/sitelogins.ts).
           window.dispatchEvent(new Event(SITE_LOGINS_EVENT));

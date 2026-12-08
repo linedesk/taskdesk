@@ -44,28 +44,6 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
-    id: 'import',
-    title: 'Import from your computer',
-    optional: true,
-    recommended: true,
-    about: 'Bring your setup over from your computer in one click: connectors and their keys, memory, your rules (CLAUDE.md), your git name, a password export.',
-    only: 'server',
-    manual: {
-      open: 'import',
-      label: 'Open Import',
-      steps: [
-        'Open the desktop app on your computer (Mac, Windows or Linux) and trust it in Settings › Your computer (⇧D).',
-        'Settings › Import from your computer (⇧D, I): Scan, tick what you want, Import. Each part says done, skipped or failed.',
-        'Without the desktop app: in a terminal on your Mac or Linux computer, taskdesk export-to <this server> brings the same over SSH.',
-      ],
-    },
-    agent: {
-      how: 'This is the person\'s own click: `/api/import-computer` refuses agents. When the computer is not connected yet, help with the `mac` item first. Then ask the person (one card) to open Settings › Import from your computer, scan, tick what they want and press Import; never read their keys or CLAUDE.md from the computer yourself. Without the desktop app, `taskdesk export-to <this server>` on their Mac or Linux computer does the same over SSH.',
-      you: 'Open Settings › Import from your computer, tick what you want, press Import',
-      check: '`GET /api/setup-items`: import done (Taskdesk marks it after an import with a part done)',
-    },
-  },
-  {
     id: 'place',
     title: 'Where agents run',
     optional: true,
@@ -123,6 +101,30 @@ export const SETUP_ITEMS: SetupItem[] = [
       how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `gh auth login` in the embedded terminal if needed).',
       you: 'Name the repos; sign in to GitHub once',
       check: '`GET /api/setup`: folders ≥ 1; `git -C ~/Source/<repo> status` works',
+    },
+  },
+  // Server only, so it shows once Taskdesk runs on the server (after the place step); before connectors, since the
+  // import brings them along.
+  {
+    id: 'import',
+    title: 'Import from your computer',
+    optional: true,
+    recommended: true,
+    about: 'Bring your setup over from your computer in one click: connectors and their keys, memory, your rules (CLAUDE.md), your git name, a password export.',
+    only: 'server',
+    manual: {
+      open: 'import',
+      label: 'Open Import',
+      steps: [
+        'Open the desktop app on your computer (Mac, Windows or Linux) and trust it in Settings › Your computer (⇧D).',
+        'Settings › Import from your computer (⇧D, I): Scan, tick what you want, Import. Each part says done, skipped or failed.',
+        'Without the desktop app: in a terminal on your Mac or Linux computer, taskdesk export-to <this server> brings the same over SSH.',
+      ],
+    },
+    agent: {
+      how: 'The import itself is the person\'s own click: its scan and run refuse agents. When the computer is not connected yet, help with the `mac` item first. Then open the list for the person with the app call `openImportComputer` (`POST /api/import-computer/open`) and ask them (one card) to scan, tick what they want and press Import; never read their keys or CLAUDE.md from the computer yourself. Without the desktop app, `taskdesk export-to <this server>` on their Mac or Linux computer does the same over SSH.',
+      you: 'Open Settings › Import from your computer, tick what you want, press Import',
+      check: '`GET /api/setup-items`: import done (Taskdesk marks it after an import with a part done)',
     },
   },
   {
@@ -300,10 +302,9 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
 ];
 
-/** The order on a server: what a fresh server needs first (a model, the setup from the person's computer, GitHub, the
- *  password manager, the phone), then
+/** The order on a server: what a fresh server needs first (a model, GitHub, the password manager, the phone), then
  *  the rest in the list's order. */
-export const SERVER_FIRST: ItemId[] = ['model', 'import', 'github', 'logins', 'iphone'];
+export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
   const here = list.filter((i) => !i.only || i.only === platform);
