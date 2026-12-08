@@ -265,7 +265,17 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             </div>
           )}
           {login && (
-            <TourSignIn provider={login.provider} spec={login.spec} tab={login.tab} terminal={showTerminal} cancel={cancelLogin} onConnected={onConnected} onRetry={reset} />
+            <TourSignIn
+              provider={login.provider}
+              spec={login.spec}
+              tab={login.tab}
+              terminal={showTerminal}
+              // Claude and Codex already open the local computer's browser from their login commands.
+              openAutomatically={server || login.provider === 'antigravity' || !navigator.userAgent.includes('Electron')}
+              cancel={cancelLogin}
+              onConnected={onConnected}
+              onRetry={reset}
+            />
           )}
           <details className="tm-alternatives">
             <summary>Other ways to sign in</summary>

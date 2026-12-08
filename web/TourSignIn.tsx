@@ -4,11 +4,12 @@ import { wsUrl } from './api.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { tourSignIn, type BrowserProvider } from './tourSignIn.ts';
 
-export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected, onRetry }: {
+export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
   spec: TermSpec;
   tab: Window | null;
   terminal: boolean;
+  openAutomatically?: boolean;
   cancel: React.RefObject<(() => void) | null>;
   onConnected: () => void;
   onRetry: () => void;
@@ -44,7 +45,7 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
             deviceStarted = true;
             ws.send(JSON.stringify({ type: 'input', data: '\r' }));
           }
-          if (!opened && !preferTerminal.current && (tab || navigator.userAgent.includes('Electron'))) {
+          if (openAutomatically && !opened && !preferTerminal.current && (tab || navigator.userAgent.includes('Electron'))) {
             opened = true;
             if (tab && !tab.closed) tab.location.href = signin.url;
             else if (!tab) window.open(signin.url, '_blank', 'noopener');
@@ -69,7 +70,7 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
       cancel.current = null;
       if (!opened) tab?.close();
     };
-  }, [provider, spec.id, tab, cancel, onConnected]);
+  }, [provider, spec.id, tab, openAutomatically, cancel, onConnected]);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
