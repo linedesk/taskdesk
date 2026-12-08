@@ -146,6 +146,10 @@ data class ChatEvent(
     val voice: VoiceMeta? = null,
     /** Images and videos of a card (paths on the Taskdesk machine, read through /media?path=). */
     val media: List<String>? = null,
+    /** The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
+     *  slimEvents), so the app builds the same steps as the web (PlanRules.kt). */
+    val args: String? = null,
+    val result: String? = null,
 )
 
 /** A folder for a new task (GET /api/folders). */
@@ -163,6 +167,8 @@ data class ChatEvent(
     /** Multiplayer: an admin also owns the tasks without an owner (from before multiplayer). */
     val admin: Boolean? = null,
     val multiplayer: Boolean = false,
+    /** The app adds Claude accounts and provider keys here (a single computer or a shared server); null from an older server: shared server only. */
+    val addsAccounts: Boolean? = null,
     val workingChip: Boolean = false,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
