@@ -589,9 +589,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       { filter: z.string().optional().describe('Only calls whose name or path contains this text, e.g. "account"') },
       async (args) => {
         const f = (args.filter ?? '').toLowerCase();
-        const rows = appApiCalls().filter((c) => !f || c.name.toLowerCase().includes(f) || c.path.toLowerCase().includes(f));
+        const calls = appApiCalls();
+        if (!calls.length) return text('The app calls could not be read.', true);
+        const rows = calls.filter((c) => !f || c.name.toLowerCase().includes(f) || c.path.toLowerCase().includes(f));
         // No match for a filter is an answer, not a failure (an error result is reported as a failed tool call).
-        if (!rows.length) return f ? text(`No app call matches "${args.filter}". Try a shorter word, or no filter for the whole list.`) : text('The app calls could not be read.', true);
+        if (!rows.length) return text(`No app call matches "${args.filter}". Try a shorter word, or no filter for the whole list.`);
         return text(rows.map((c) => `${c.name}(${c.args}): ${c.method} ${c.path}`).join('\n'));
       },
     ),
