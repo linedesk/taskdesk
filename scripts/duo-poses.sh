@@ -70,8 +70,22 @@ launch() {
 }
 # The open task closes (as back, archive or "nothing else needs you" close it).
 close_task() { touch "$(xcrun simctl get_app_container "$DEV" dev.taskdesk.mobile data)/tmp/demoCloseNow"; sleep 4; }
-inner() { xcrun simctl io "$DEV" screenshot --display=primary-1 --mask=black "$OUT/$1.png" >/dev/null 2>&1; }
-outer() { xcrun simctl io "$DEV" screenshot --display=primary --mask=black "$OUT/$1.png" >/dev/null 2>&1; }
+# A shot of a screen that has drawn: right after a pose change the screen is still black, and a busy Mac needs more than
+# the launch's wait before the app draws (a blank page). Up to a minute, then the shot as it is.
+snap() {
+  local i
+  for i in $(seq 1 30); do
+    xcrun simctl io "$DEV" screenshot --display="$1" --mask=black "$OUT/$2.png" >/dev/null 2>&1 || true
+    if [ -f "$OUT/check.py" ] && python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) > 0.02 else 1)" \
+      "$(python3 "$OUT/check.py" "$OUT/$2.png" .05 .85 .15 .85 2>/dev/null || echo 0)"; then
+      sleep 3; xcrun simctl io "$DEV" screenshot --display="$1" --mask=black "$OUT/$2.png" >/dev/null 2>&1 || true; return 0
+    fi
+    sleep 2
+  done
+  echo "note  $2: the screen did not draw in time"
+}
+inner() { snap primary-1 "$1"; }
+outer() { snap primary "$1"; }
 
 FAIL=0
 # The open Duo with no task open: the bottom of the right page (left of the side strip) is plain background.
