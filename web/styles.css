@@ -3687,7 +3687,7 @@ a.ib-at:hover { text-decoration: underline; }
 .face-edit { position: relative; display: inline-flex; }
 .face-edit-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px; margin: -3px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .face-edit-btn:hover, .face-edit-btn[aria-expanded="true"] { background: var(--surface-hover); }
-.face-pop { position: absolute; top: 100%; left: -6px; z-index: 40; padding-top: 6px; }
+.face-pop { position: fixed; z-index: 1000; padding: 6px 0; }
 .face-picker { width: 292px; padding: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 10px 30px rgba(0, 0, 0, 0.18); color: var(--ink); }
 .face-colors { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .face-colors button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
@@ -3698,3 +3698,4 @@ a.ib-at:hover { text-decoration: underline; }
 .face-glyphs button:hover { background: var(--surface-hover); }
 .face-glyphs button.on { background: var(--surface-strong); }
 .bot-page .face-picker { box-shadow: none; padding: 0; width: auto; max-width: 340px; background: none; }
+.title-face { display: inline-flex; vertical-align: -0.12em; margin-right: 6px; }

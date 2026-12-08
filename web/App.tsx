@@ -1884,9 +1884,9 @@ export function App() {
   const botEdit = route.page === "bot" ? route.id : null;
   const setBotEdit = useCallback((id: string | null) => (id ? go({ page: "bot", id }) : closePage("bot")), [go, closePage]);
   const botsShown = srvCaps.bots;
-  // Read again when a Bot's state changes (not on every update of a working turn), a few seconds later; the WhatsApp
+  // Read again when a Bot's state, face or name changes (not on every update of a working turn), a few seconds later; the WhatsApp
   // chat counts too (a person with only the Personal Assistant).
-  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}`).join(",");
+  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}:${t.bot?.face ?? ""}:${t.bot?.name ?? ""}`).join(",");
   useEffect(() => {
     if (!botKey) return setBots([]);
     let live = true;

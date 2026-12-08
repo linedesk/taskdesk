@@ -1,7 +1,8 @@
 // A Bot's icon, like a project's icon in Claude Code for desktop: one drawn glyph in one color, no background tile.
 // A face is "g:<glyph>:<color>" (color optional; none = the text color). Older Bots keep their emoji, drawn as before.
 // BotFaceEdit adds the inline picker: hover (or focus) the icon and the colors and glyphs open below it.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 const S = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
@@ -87,7 +88,7 @@ export function FacePicker({ face, onPick }: { face: string; onPick: (f: string)
       </div>
       <div className="face-glyphs" role="radiogroup" aria-label="Icon">
         {GLYPH_NAMES.map((n) => (
-          <button type="button" key={n} role="radio" aria-checked={cur.glyph === n} aria-label={n} className={cur.glyph === n ? "on" : ""} style={{ color: FACE_COLORS.find((c) => c.id === cur.color)?.css }} onClick={() => onPick(makeFace(n, cur.color))}>
+          <button type="button" key={n} role="radio" aria-checked={cur.glyph === n} aria-label={n} className={cur.glyph === n ? "on" : ""} onClick={() => onPick(makeFace(n, cur.color))}>
             <BotFace face={makeFace(n, "")} size={20} />
           </button>
         ))}
@@ -96,11 +97,21 @@ export function FacePicker({ face, onPick }: { face: string; onPick: (f: string)
   );
 }
 
-/** The icon with the inline picker: hover or focus it and the picker opens below; a pick is saved at once. */
+/** The icon with the inline picker: hover (or focus) the icon and the picker opens below it; a pick is saved at once.
+ *  The picker goes to document.body at a fixed place under the icon, so no list or card around it can clip it. */
 export function BotFaceEdit({ face, onPick, size, className }: { face: string; onPick: (f: string) => void; size?: number; className?: string }) {
   const [open, setOpen] = useState(false);
+  // The face picked here shows at once and is the base of the next pick: the Bot list catches up only after the save.
+  const [shown, setShown] = useState(face);
+  useEffect(() => setShown(face), [face]);
+  const pick = (f: string) => {
+    setShown(f);
+    onPick(f);
+  };
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const t = useRef<number>(0);
-  const box = useRef<HTMLSpanElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
   const show = () => {
     window.clearTimeout(t.current);
     setOpen(true);
@@ -109,10 +120,28 @@ export function BotFaceEdit({ face, onPick, size, className }: { face: string; o
     window.clearTimeout(t.current);
     t.current = window.setTimeout(() => setOpen(false), 180);
   };
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return;
+    const place = () => {
+      const r = btn.current!.getBoundingClientRect();
+      const w = pop.current?.offsetWidth ?? 300, h = pop.current?.offsetHeight ?? 200;
+      const below = r.bottom + h + 8 <= window.innerHeight;
+      setAt({ left: Math.max(8, Math.min(r.left - 6, window.innerWidth - w - 8)), top: below ? r.bottom : Math.max(8, r.top - h) });
+    };
+    place();
+    const raf = requestAnimationFrame(place);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const c = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const c = (e: MouseEvent) => !btn.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node) && setOpen(false);
     window.addEventListener("keydown", k);
     window.addEventListener("mousedown", c);
     return () => {
@@ -122,15 +151,17 @@ export function BotFaceEdit({ face, onPick, size, className }: { face: string; o
   }, [open]);
   useEffect(() => () => window.clearTimeout(t.current), []);
   return (
-    <span ref={box} className="face-edit" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
-      <button type="button" className={`face-edit-btn ${className ?? ""}`} aria-haspopup="true" aria-expanded={open} aria-label="Change the icon" onClick={() => setOpen((o) => !o)}>
-        <BotFace face={face} size={size} />
+    <span className="face-edit" onMouseEnter={show} onMouseLeave={hide}>
+      <button ref={btn} type="button" className={`face-edit-btn ${className ?? ""}`} aria-haspopup="true" aria-expanded={open} aria-label="Change the icon" onFocus={show} onClick={() => setOpen((o) => !o)}>
+        <BotFace face={shown} size={size} />
       </button>
-      {open && (
-        <div className="face-pop" onMouseEnter={show} onMouseLeave={hide}>
-          <FacePicker face={face} onPick={onPick} />
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div ref={pop} className="face-pop" style={{ left: at?.left ?? -9999, top: at?.top ?? -9999 }} onMouseEnter={show} onMouseLeave={hide} onClick={(e) => e.stopPropagation()}>
+            <FacePicker face={shown} onPick={pick} />
+          </div>,
+          document.body,
+        )}
     </span>
   );
 }

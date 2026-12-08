@@ -7,12 +7,17 @@ import { costOf, type UsageRow } from './usagelog.ts';
 import { botDirOf, slugOf } from '../web/botdir.ts';
 
 /** What the Bot may do without asking (everything above it becomes a card). */
+/** A face as text for titles and sentences: a drawn glyph ("g:<glyph>:<color>", web/BotFace.tsx) has none. */
+export const faceText = (face: string) => (/^g:/.test(face) ? '' : face);
+/** "<face> <name>", or just the name for a glyph face: a Bot's own task title. */
+export const botTitle = (b: { face: string; name: string }) => [faceText(b.face), b.name].filter(Boolean).join(' ');
+
 export const LEVELS = ['Watch and tell', 'Propose (PRs, drafts)', 'Merge on green', 'Deploy'] as const;
 export type Level = 0 | 1 | 2 | 3;
 
 export type Bot = {
   name: string;
-  /** An emoji. */
+  /** An emoji, or a drawn glyph "g:<glyph>:<color>" (web/BotFace.tsx). */
   face: string;
   /** One or two sentences: the outcome it owns. bot.md in its folder holds the whole job. */
   job: string;
@@ -306,7 +311,7 @@ export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string,
   const teamNote = crew
     ? `\n\nYour team: ${crew.join(', ')}. Your thread works like a group chat: each of them may write in it, and a message from anyone but ${names!.owner} starts with who wrote it. Answer the person who asked, by name, and keep the others in the loop when it concerns them; input of one is not a decision of the others when they disagree: say so and ask the manager. ${b.notify === 'team' ? `When you need someone, your card goes to everyone on the team: the first answer counts.` : `Your manager is ${names!.manager}: your cards go to ${names!.manager}'s Needs you, so address them to ${names!.manager}; ask the others only by name in your message.`}`
     : '';
-  return `[Taskdesk: you are the Bot "${b.name}"${/^g:/.test(b.face) ? '' : ' ' + b.face}, a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
+  return `[Taskdesk: you are the Bot "${botTitle(b)}", a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
 
 Your job: ${b.job}${companyLine(b.company)}${unitNote}
 
