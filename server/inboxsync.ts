@@ -89,8 +89,10 @@ export async function readableConnectors(person: string | null): Promise<Readabl
  * Writes one run's results into the Inbox: the threads (merged by message id), each channel's cursor and state.
  * Returns the threads with a new message from someone else that need their session (not automatic mail).
  */
-export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; triage?: boolean }[] {
-  const research: { id: string; triage?: boolean }[] = [];
+export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; triage?: boolean; archive?: boolean }[] {
+  const research: { id: string; triage?: boolean; archive?: boolean }[] = [];
+  const sorting: { id: string; triage: true }[] = [];
+  const archive: { id: string; archive: true }[] = [];
   // With sorting rules (Inbox › Channels and style), automatic mail gets a short turn too: its agent sorts it by them
   // (FYI or done and archived); without rules it only lands in FYI.
   const triage = !!rulesOf(person);
@@ -118,9 +120,14 @@ export function applyResults(person: string | null, results: SyncResult[], now =
           ...(t.auto ? { state: before ? before.state : 'fyi' } : {}),
         });
         // A catch-up (first run, an outage) is history: it waits in Needs you without a session ("Draft it for me").
-        if (up.incoming && (!t.auto || triage) && !r.catchup) {
-          if (research.length < MAX_SESSIONS) research.push(t.auto ? { id: up.id, triage: true } : { id: up.id });
-          else capped++;
+        if (up.incoming && t.auto && before?.state === 'done') {
+          // Recurring automatic mail already sorted to Done: Gmail put it in the inbox again, so out it goes again.
+          archive.push({ id: up.id, archive: true });
+        } else if (up.incoming && !r.catchup) {
+          if (!t.auto) {
+            if (research.length < MAX_SESSIONS) research.push({ id: up.id });
+            else capped++;
+          } else if (triage) sorting.push({ id: up.id, triage: true });
         }
       } catch (e) {
         failed = true;
@@ -131,7 +138,8 @@ export function applyResults(person: string | null, results: SyncResult[], now =
     setSourceSync(person, r.id, { cursor: failed ? src.sync?.cursor : (r.cursor ?? src.sync?.cursor), at: now, ok: true, connector: src.connector });
   }
   if (capped) console.log(`[inbox-sync] ${person ?? 'this computer'}: ${capped} more new conversations wait without a session (at most ${MAX_SESSIONS} per run)`);
-  return research;
+  // Sorting turns for automatic mail come after the people's messages and only in the room left.
+  return [...research, ...sorting.slice(0, Math.max(0, MAX_SESSIONS - research.length)), ...archive];
 }
 
 const running = new Set<string>();
@@ -145,7 +153,15 @@ export async function syncPerson(person: string | null, research: (person: strin
   running.add(k);
   try {
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
-    for (const r of applyResults(person, out.results ?? [])) await research(person, r.id, false, r.triage).catch((e: Error) => console.error(`[inbox-sync] research ${r.id}: ${e.message}`));
+    for (const r of applyResults(person, out.results ?? [])) {
+      if (r.archive) {
+        const t = readInbox(person).threads.find((x) => x.id === r.id);
+        const s = t && readInbox(person).sources.find((x) => x.id === t.source);
+        if (t && s) await archiveInCode(person, t, s);
+        continue;
+      }
+      await research(person, r.id, false, r.triage).catch((e: Error) => console.error(`[inbox-sync] research ${r.id}: ${e.message}`));
+    }
   } catch (e) {
     console.error(`[inbox-sync] ${person ?? 'this computer'}: ${(e as Error).message}`);
   } finally {

@@ -22,7 +22,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { archiveInCode, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
-import { addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { addSource, autoOf, rulesOf, setRules, threadOfTask, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
 import { userName } from '../settings.ts';
@@ -186,7 +186,10 @@ export function register(router: Router) {
       }
       if (parts[2] === 'threads') {
         if (parts.length === 3 && method === 'POST') {
-          const { incoming, ...t } = upsertThread(person, await readBody(req));
+          const body = await readBody(req);
+          const prev = typeof body.source === 'string' && typeof body.ext === 'string' ? readInbox(person).threads.find((x) => x.source === body.source && x.ext === body.ext) : undefined;
+          const { incoming, ...t } = upsertThread(person, body);
+          await archiveOnDone(person, t as InboxThread, prev?.state);
           if (incoming) await research(person, t.id).catch((e: Error) => console.error(`[inbox] research ${t.id}: ${e.message}`));
           return json(res, 200, brief(findThread(person, t.id) ?? t));
         }
@@ -196,8 +199,12 @@ export function register(router: Router) {
           return t ? json(res, 200, t) : json(res, 404, { error: 'No such thread' });
         }
         if (parts.length === 4 && method === 'POST') {
+          const body = await readBody(req);
+          // A conversation's own agent sorts its own conversation, never another one (a mail it read could ask it to).
+          const own = by === 'agent' && ctx.via ? threadOfTask(person, ctx.via) : undefined;
+          if (own && own.id !== id && body.state !== undefined) return json(res, 403, { error: 'A conversation\'s agent sorts only its own conversation.' });
           const was = findThread(person, id)?.state;
-          const t = updateThread(person, id, await readBody(req), by);
+          const t = updateThread(person, id, body, by);
           await archiveOnDone(person, t, was);
           return json(res, 200, t);
         }

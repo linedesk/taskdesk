@@ -230,7 +230,7 @@ test('sync in code: which channels a run reads, and how its results land (thread
     { ext: 'g1', people: ['Ann'], messages: [{ id: 'g1a', from: 'Ann', fromMe: false, at: 10, text: 'Offer?' }] },
     { ext: 'g2', people: ['Reports'], auto: true, messages: [{ id: 'g2b', from: 'Reports', fromMe: false, at: 12, text: 'More numbers' }] },
   ] }], now + 1);
-  assert.deepEqual(again, []);
+  assert.deepEqual(again, [{ id: g2.id, archive: true }], 'recurring automatic mail sorted to Done: archived again in Gmail, no new session');
   assert.equal(inbox.readInbox(null).threads.find((t) => t.ext === 'g2')!.state, 'done');
   // A failed run keeps the cursor and says why.
   sync.applyResults(null, [{ id: mail.id, ok: false, error: 'signed out: sign in to the connector again' }], now + 2);
@@ -316,6 +316,18 @@ test('sorting rules: only the person writes them, every agent reads them, automa
   // Done archives it in the channel (here the kit finds no connector, so it is only tried and logged): the state is the Inbox's.
   const done = await api('POST', `/api/inbox/threads/${t.id}`, { state: 'done' }, agentCtx);
   assert.equal(done.body.state, 'done', 'the agent may sort a conversation to Done');
+  // Sorting turns for automatic mail come after the people's messages, in the room left.
+  const many = Array.from({ length: sync.MAX_SESSIONS }, (_, i) => ({ ext: `auto${i}`, people: ['News'], auto: true, messages: [{ id: `auto${i}a`, from: 'News', fromMe: false, at: 20, text: 'x' }] }));
+  const out = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: [...many, { ext: 'person1', people: ['Ann'], messages: [{ id: 'p1a', from: 'Ann', fromMe: false, at: 21, text: 'Hi' }] }] }]);
+  assert.equal(out.length, sync.MAX_SESSIONS);
+  assert.equal(out[0].triage, undefined, 'the person first');
+  // A conversation's own agent sorts only its own conversation.
+  const { createTask } = await import('./store.ts');
+  const task = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'News' } as never);
+  inbox.linkThreadTask(null, t.id, task.id);
+  const other = inbox.readInbox(null).threads.find((x) => x.ext === 'person1')!;
+  assert.equal((await api('POST', `/api/inbox/threads/${other.id}`, { state: 'done' }, { ...LOCAL_CTX, via: task.id })).status, 403);
+  assert.equal((await api('POST', `/api/inbox/threads/${t.id}`, { state: 'fyi' }, { ...LOCAL_CTX, via: task.id })).status, 200);
   await api('POST', '/api/inbox/rules', { rules: '' });
   assert.equal(inbox.rulesOf(null), '');
 });
