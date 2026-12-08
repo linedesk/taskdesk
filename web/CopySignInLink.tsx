@@ -1,13 +1,15 @@
 import { useState } from 'react';
 
-/** The link is always available to copy, including when a browser blocks automatic tabs. */
-export function CopySignInLink({ url }: { url: string }) {
+/** Browser sign-in links and device codes can also be selected when clipboard access is blocked. */
+export function CopySignInLink(props: { url: string } | { code: string }) {
+  const isCode = 'code' in props;
+  const value = 'code' in props ? props.code : props.url;
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(value);
       setCopied(true);
       setManual(false);
     } catch {
@@ -18,13 +20,15 @@ export function CopySignInLink({ url }: { url: string }) {
 
   return (
     <>
-      <button type="button" className="btn sm" onClick={() => void copy()}>Copy link</button>
-      {copied && <span className="tm-note" role="status">Link copied</span>}
+      <button type="button" className="btn sm" aria-label={isCode ? 'Copy sign-in code' : undefined} onClick={() => void copy()}>
+        {isCode ? `${value} · Copy` : 'Copy link'}
+      </button>
+      {copied && <span className="tm-note" role="status">{isCode ? 'Code copied' : 'Link copied'}</span>}
       {manual && (
         <input
           className="sign-in-link-field"
-          aria-label="Sign-in link to copy"
-          value={url}
+          aria-label={isCode ? 'Sign-in code to copy' : 'Sign-in link to copy'}
+          value={value}
           readOnly
           autoFocus
           onFocus={(event) => event.currentTarget.select()}

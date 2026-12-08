@@ -18,7 +18,8 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
   const [disconnected, setDisconnected] = useState(false);
   const [code, setCode] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const preferTerminal = useRef(terminal);
+  preferTerminal.current = terminal;
   const socket = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -39,11 +40,11 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
         const signin = tourSignIn(output, provider);
         if (signin) {
           setLink(signin);
-          if (signin.startDevicePrompt && !deviceStarted) {
+          if (signin.startDevicePrompt && !deviceStarted && !preferTerminal.current) {
             deviceStarted = true;
             ws.send(JSON.stringify({ type: 'input', data: '\r' }));
           }
-          if (!opened && (tab || navigator.userAgent.includes('Electron'))) {
+          if (!opened && !preferTerminal.current && (tab || navigator.userAgent.includes('Electron'))) {
             opened = true;
             if (tab && !tab.closed) tab.location.href = signin.url;
             else if (!tab) window.open(signin.url, '_blank', 'noopener');
@@ -93,11 +94,7 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
           <div className="tm-actions">
             <a className="btn primary" href={link.url} target="_blank" rel="noreferrer" data-here="">Open sign-in page</a>
             <CopySignInLink key={link.url} url={link.url} />
-            {link.code && (
-              <button type="button" className="btn" aria-label="Copy sign-in code" onClick={() => {
-                void navigator.clipboard.writeText(link.code!).then(() => setCopied(true)).catch(() => {});
-              }}>{link.code} · {copied ? 'Copied' : 'Copy'}</button>
-            )}
+            {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
           <p className="tm-note">{link.code ? 'Enter this one-time code on the sign-in page.' : 'Finish signing in in your browser. Taskdesk checks the connection automatically.'}</p>
           {link.pasteCode && (
