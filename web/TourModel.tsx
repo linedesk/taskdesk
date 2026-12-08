@@ -24,7 +24,6 @@ const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind }[] =
 ];
 
 const INSTALL_LINKS = {
-  claude: 'https://code.claude.com/docs/en/setup',
   codex: 'https://learn.chatgpt.com/docs/cli',
   antigravity: 'https://antigravity.google/docs/cli/tutorial/',
 };
@@ -245,8 +244,14 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
 
       {needsInstall && !server && (
         <>
-          <p className="tm-note">Install {c.label} on this computer, then return here to sign in.</p>
-          <a className="btn sm" href={INSTALL_LINKS[needsInstall]} target="_blank" rel="noreferrer" data-here="">Installation instructions</a>
+          {needsInstall === 'claude' ? (
+            <InstallClaude />
+          ) : (
+            <>
+              <p className="tm-note">Install {c.label} on this computer, then return here to sign in.</p>
+              <a className="btn sm" href={INSTALL_LINKS[needsInstall]} target="_blank" rel="noreferrer" data-here="">Installation instructions</a>
+            </>
+          )}
         </>
       )}
 
@@ -330,6 +335,45 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
 
       {term && <div className="tm-term"><TerminalPane key={term.id} spec={term} onClose={() => setTerm(null)} /></div>}
       {note && <p className="tm-note" role="status">{note}</p>}
+    </div>
+  );
+}
+
+/**
+ * Claude Code is missing on this computer (the desktop app brings everything else): one button runs Anthropic's
+ * installer in a terminal right here. The tour checks every 3 s and hides this once `claude` is there.
+ */
+function InstallClaude() {
+  const [term, setTerm] = useState<TermSpec | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const install = () => {
+    setNote(null);
+    setTerm({ id: '', label: 'Installing Claude Code' });
+    api
+      .installClaude()
+      .then((r) => setTerm({ id: r.terminalId, label: 'Installing Claude Code' }))
+      .catch((e) => {
+        setTerm(null);
+        setNote((e as Error).message);
+      });
+  };
+  return (
+    <div className="tm-note">
+      <p>Install Claude Code on this computer to sign in with Claude.</p>
+      {!term && (
+        <button type="button" className="btn primary" onClick={install}>
+          Install Claude Code
+        </button>
+      )}
+      {term && term.id && (
+        <details className="tm-alternatives">
+          <summary>Show installation progress</summary>
+          <div className="tm-term">
+            <TerminalPane spec={term} onClose={() => setTerm(null)} />
+          </div>
+        </details>
+      )}
+      {note && <p>{note}</p>}
     </div>
   );
 }
