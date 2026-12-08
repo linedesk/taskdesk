@@ -1,4 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { compactCodexThread, readCodexContext } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
@@ -1911,9 +1912,60 @@ function endEngineTurn(task: Task) {
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
+function codexAppServer(task: Task) {
+  const bin = codexBin();
+  if (!bin) return;
+  const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
+  return isMultiplayer()
+    ? runAs(taskOwner(task), 'codex', args, { cwd: task.cwd, unit: unitForTask(`rpc-${task.id}`) })
+    : spawn(bin, args, { cwd: task.cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+async function refreshCodexContext(task: Task, provider: Provider) {
+  const sessionId = getTask(task.id)?.sessionId;
+  if (!sessionId) return;
+  try {
+    const child = codexAppServer(task);
+    if (!child) return;
+    const usage = await readCodexContext(child, sessionId);
+    const current = getTask(task.id);
+    if (usage && current?.sessionId === sessionId && current.provider === provider.id) {
+      updateTask(task.id, { reportedContext: { provider: provider.id, ...usage } });
+    }
+  } catch {
+    // Older Codex versions can run tasks without reporting context through the app server.
+  }
+}
+
+async function compactCodex(task: Task, run: Run, provider: Provider) {
+  run.inbox.close();
+  const current = getTask(task.id);
+  if (!current?.sessionId || current.provider !== provider.id) {
+    run.outcome.error = 'Send a message to Codex before compacting this conversation.';
+    return;
+  }
+  const child = codexAppServer(task);
+  const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal);
+  if (run.abort.signal.aborted) return;
+  if (!result) {
+    run.outcome.error = 'Codex could not compact this conversation.';
+    return;
+  }
+  const before = current.reportedContext?.provider === provider.id ? current.reportedContext.used : 0;
+  const after = result.usage?.used;
+  updateTask(task.id, { reportedContext: result.usage ? { provider: provider.id, ...result.usage } : undefined });
+  const row = addEvent(task.id, { kind: 'compact', before, after, trigger: 'manual' });
+  run.compact = { before, after, manual: true, row: row.id };
+}
+
 async function runCodex(task: Task, run: Run, provider: Provider, message: string) {
   try {
+    if (message.trim() === '/compact') {
+      await compactCodex(task, run, provider);
+      return;
+    }
     await codexTurn(task, run, provider, message);
+    if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) await refreshCodexContext(task, provider);
   } finally {
     endEngineTurn(task);
   }
@@ -1964,6 +2016,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         if (CODEX_SIGNED_OUT.test(stderr)) throw new Error(codexSignedOut(provider, ownerName(task)));
         throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
       }
+      if (!run.outcome.error && !run.outcome.limit) await refreshCodexContext(task, provider);
     } finally {
       run.abort.signal.removeEventListener('abort', onAbort);
     }
@@ -1996,7 +2049,8 @@ const ENGINE_TURNS: Record<Engine, (task: Task, run: Run, provider: Provider, me
 
 function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, outcome: TurnOutcome, toolEvents: Map<string, string>) {
   if (e.type === 'thread.started') {
-    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id });
+    const newSession = getTask(taskId)?.sessionId !== e.thread_id;
+    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(newSession && { reportedContext: undefined }) });
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
@@ -2113,7 +2167,7 @@ function agyUpdates(task: Task, names: string[], toolEvents: Map<string, string>
       if (known) patchEvent(task.id, known, ev);
       else toolEvents.set(id, addEvent(task.id, ev).id);
     },
-    context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
+    context: (used, capacity) => updateTask(task.id, { reportedContext: { provider: task.provider ?? 'antigravity', used, capacity } }),
   }, ['taskdesk', ...names]);
 }
 
@@ -2215,7 +2269,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     if (!resumed) {
       const s = await acp.request<{ sessionId: string }>('session/new', { cwd: task.cwd, mcpServers, _meta: meta });
       sessionId = s.sessionId;
-      updateTask(task.id, { sessionId, sessionProvider: provider.id });
+      updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
     }
     if (task.model) {
       try {

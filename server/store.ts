@@ -78,6 +78,7 @@ export type Task = {
   contextUsed?: number;
   /** When contextUsed was measured (the panel's tooltip). */
   contextUsedAt?: number;
+  reportedContext?: { provider: string; used: number; capacity: number };
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
   /** Multiplayer: a Bot its owner offered to someone on its team (Bot settings › Owner); it changes hands only when

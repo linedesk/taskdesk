@@ -61,6 +61,7 @@ export type Task = {
   contextUsed?: number;
   /** When contextUsed was measured. */
   contextUsedAt?: number;
+  reportedContext?: { provider: string; used: number; capacity: number };
   status: Status;
   busy: boolean;
   pending: Pending;
