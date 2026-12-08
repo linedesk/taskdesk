@@ -23,6 +23,12 @@ const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind }[] =
   { id: 'local', label: 'Local model', note: 'Ollama or LM Studio on this computer. No account.', kind: 'ollama' },
 ];
 
+const INSTALL_LINKS = {
+  claude: 'https://code.claude.com/docs/en/setup',
+  codex: 'https://learn.chatgpt.com/docs/cli',
+  antigravity: 'https://antigravity.google/docs/cli/tutorial/',
+};
+
 /** The provider of this kind, added with its defaults when it is not there yet. */
 async function ensure(kind: ProviderKind): Promise<ProviderStatus> {
   const { providers } = await api.providers();
@@ -33,16 +39,17 @@ async function ensure(kind: ProviderKind): Promise<ProviderStatus> {
 }
 
 /** `admin`: on a shared server, may add a Claude account here (Claude's sign-in page and its code, like ⇧A). */
-export function ConnectModel({ server, shared, admin = false, onKeys, onBack, onConnected }: { server: boolean; shared: boolean; admin?: boolean; onKeys: (on: boolean) => void; onBack: () => void; onConnected: () => void }) {
+export function ConnectModel({ server, shared, admin = false, claudeInstalled, onKeys, onBack, onConnected }: { server: boolean; shared: boolean; admin?: boolean; claudeInstalled: boolean; onKeys: (on: boolean) => void; onBack: () => void; onConnected: () => void }) {
   // `sel`: the card marked on the list (Claude to start with); `pick`: the one that was confirmed with Next and now shows its sign-in.
   const [sel, setSel] = useState<Pick>('claude');
   const [pick, setPick] = useState<Pick | null>(null);
   const [key, setKey] = useState('');
   const [term, setTerm] = useState<TermSpec | null>(null);
-  const [login, setLogin] = useState<{ provider: BrowserProvider; spec: TermSpec; tab: Window | null } | null>(null);
+  const [login, setLogin] = useState<{ provider: Exclude<BrowserProvider, 'github'>; spec: TermSpec; tab: Window | null } | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
   const [keyForm, setKeyForm] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [missingEngine, setMissingEngine] = useState<Exclude<BrowserProvider, 'github'> | null>(null);
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState<ProviderStatus | null>(null);
   const [teamClaude, setTeamClaude] = useState(false);
@@ -60,6 +67,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack, on
     setKey('');
     setKeyForm(false);
     setShowTerminal(false);
+    setMissingEngine(null);
     setTeamClaude(false);
     setOpenRouterUrl(null);
     setLocal(null);
@@ -90,7 +98,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack, on
   }, [pick, local]);
 
   const begin = async (
-    provider: BrowserProvider,
+    provider: Exclude<BrowserProvider, 'github'>,
     method: 'subscription' | 'console' | 'sso' = 'subscription',
     terminal = false,
   ) => {
@@ -102,14 +110,21 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack, on
     setBusy(true);
     setLogin({ provider, spec: { id: '', label }, tab });
     try {
-      const result = provider === 'claude'
-        ? await api.loginAccount('', method)
-        : await api.providerLogin((await ensure(provider)).id);
+      let result: { terminalId: string };
+      if (provider === 'claude') {
+        result = await api.loginAccount('', method);
+      } else {
+        const configured = await ensure(provider);
+        if (!configured.loginCommand && /not installed/i.test(configured.status)) throw new Error(configured.status);
+        result = await api.providerLogin(configured.id);
+      }
       setLogin({ provider, spec: { id: result.terminalId, label }, tab });
     } catch (e) {
       tab?.close();
       setLogin(null);
-      setNote((e as Error).message);
+      const message = (e as Error).message;
+      if (!server && /not installed|not found|missing.*(?:cli|binary)/i.test(message)) setMissingEngine(provider);
+      else setNote(message);
     } finally {
       setBusy(false);
     }
@@ -209,6 +224,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack, on
     );
 
   const c = CHOICES.find((x) => x.id === pick)!;
+  const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
   return (
     <div className="tm-step">
       <div className="tm-head">
@@ -225,6 +241,13 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack, on
             <button type="button" className="btn primary" onClick={() => setTeamClaude(true)}>Sign in with Claude</button>
           )
         ) : <p className="tm-note">An admin can connect Claude for this server. You can connect another provider here.</p>
+      )}
+
+      {needsInstall && !server && (
+        <>
+          <p className="tm-note">Install {c.label} on this computer, then return here to sign in.</p>
+          <a className="btn sm" href={INSTALL_LINKS[needsInstall]} target="_blank" rel="noreferrer" data-here="">Installation instructions</a>
+        </>
       )}
 
       {((pick === 'claude' && !server) || pick === 'codex' || pick === 'antigravity') && (

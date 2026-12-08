@@ -601,10 +601,10 @@ const rawApi = {
   passwordGenerate: (length = 24) => call<{ password: string }>('POST', '/api/passwords/generate', { length }),
   /** The GitHub sign-in (device code) in a terminal, as the person; `star`: star Taskdesk with that login once it worked
    *  (the tickbox next to the button, `StarTick`). */
-  githubLogin: (star = false) => {
+  githubLogin: (star = false, openInBrowser = true) => {
     // The terminal may run on a server without a browser: open the code page in the person's own browser right here,
     // in the click (so no popup blocker), and the code itself is in the terminal.
-    if (typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
+    if (openInBrowser && typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
     return call<{ terminalId: string }>('POST', '/api/github/login', { star });
   },
   siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),

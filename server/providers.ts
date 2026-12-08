@@ -256,7 +256,7 @@ export function providerSecrets(p: Provider, person: string | null | undefined):
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let codexPath: string | null | undefined;
 export function codexBin(): string | null {
-  if (codexPath !== undefined) return codexPath;
+  if (codexPath && fs.existsSync(codexPath)) return codexPath;
   codexPath = null;
   const pnpm = path.join(ROOT, 'node_modules/.pnpm');
   try {

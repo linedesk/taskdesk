@@ -2,38 +2,43 @@
 // checklist's GitHub item (`POST /api/github/login`, a terminal in the card), so agents can clone, push and open pull
 // requests as the person. Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
 // the item by itself (the checklist's own check, server/routes/setup.ts); the step checks again every 3 s.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { I } from './icons.tsx';
 import { StarTick } from './StarPrompt.tsx';
-import { TerminalPane, type TermSpec } from './Terminal.tsx';
+import type { TermSpec } from './Terminal.tsx';
+import { TourSignIn } from './TourSignIn.tsx';
+import { reserveLoginTab } from './tourSignIn.ts';
 
 /** `onKeys`: true while the terminal has the keys (the tour's own keys rest). `onLogin`: the GitHub login once known. */
 export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => void; onLogin: (login: string | null) => void }) {
   const [login, setLogin] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [term, setTerm] = useState<TermSpec | null>(null);
+  const [tab, setTab] = useState<Window | null>(null);
+  const [showTerminal, setShowTerminal] = useState(false);
+  const cancel = useRef<(() => void) | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [star, setStar] = useState(true);
 
-  useEffect(() => onKeys(!!term && !login), [term, login, onKeys]);
+  useEffect(() => onKeys(showTerminal && !!term && !login), [showTerminal, term, login, onKeys]);
   useEffect(() => onLogin(login), [login, onLogin]);
 
   // The checklist's GitHub item: done (and its detail, the login) once `gh` is signed in.
+  const look = useCallback(() => {
+    void api.setupItems()
+      .then((c) => {
+        const gh = c.items.find((i) => i.id === 'github');
+        setLogin(gh?.state === 'done' ? gh.detail || 'Signed in' : null);
+        setChecked(true);
+      })
+      .catch(() => setChecked(true));
+  }, []);
   useEffect(() => {
-    const look = () =>
-      api
-        .setupItems()
-        .then((c) => {
-          const gh = c.items.find((i) => i.id === 'github');
-          setLogin(gh?.state === 'done' ? gh.detail || 'Signed in' : null);
-          setChecked(true);
-        })
-        .catch(() => setChecked(true));
     look();
     const t = setInterval(look, 3000);
     return () => clearInterval(t);
-  }, []);
+  }, [look]);
 
   // G signs in, like the button (the tour's own keys still go to Back, Skip and Continue).
   useEffect(() => {
@@ -47,16 +52,27 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  const signIn = () => {
+  const signIn = (terminal = false) => {
     setNote(null);
+    const nextTab = terminal ? null : reserveLoginTab();
+    setTab(nextTab);
+    setShowTerminal(terminal);
     setTerm({ id: '', label: 'GitHub: sign in' });
-    api
-      .githubLogin(star)
+    api.githubLogin(star, false)
       .then((r) => setTerm({ id: r.terminalId, label: 'GitHub: sign in' }))
       .catch((e) => {
+        nextTab?.close();
         setTerm(null);
         setNote((e as Error).message);
       });
+  };
+
+  const reset = () => {
+    cancel.current?.();
+    tab?.close();
+    setTab(null);
+    setTerm(null);
+    setShowTerminal(false);
   };
 
   if (!checked) return <p className="muted">Checking…</p>;
@@ -77,19 +93,19 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
   return (
     <div className="tm-step">
       {!term ? (
-        <div className="tm-row">
-          <span className="tm-note">A terminal opens here and github.com/login/device in your browser. Press Enter in the terminal, then type the code it shows on that page. No token to copy.</span>
-          <button type="button" className="btn primary" onClick={signIn} title="Sign in to GitHub (G)">
+        <div className="tm-actions">
+          <button type="button" className="btn primary" onClick={() => signIn()} title="Sign in to GitHub (G)">
             Sign in to GitHub <kbd>G</kbd>
           </button>
         </div>
       ) : (
-        <div className="tm-term">
-          <TerminalPane spec={term} onClose={() => setTerm(null)} />
-        </div>
+        <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={look} onRetry={reset} />
       )}
       {!term && <StarTick on={star} onChange={setStar} />}
-      {term && <p className="tm-note">The tick shows here once you are signed in. Not now? Skip it; it stays on the setup checklist.</p>}
+      <details className="tm-alternatives">
+        <summary>Other ways to sign in</summary>
+        <button type="button" className="btn sm" disabled={showTerminal} onClick={() => term ? setShowTerminal(true) : signIn(true)}>Use a terminal</button>
+      </details>
       {note && <p className="tm-note">{note}</p>}
     </div>
   );

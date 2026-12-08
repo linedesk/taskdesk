@@ -26,6 +26,7 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
     let output = '';
     let opened = false;
     let finished = false;
+    let deviceStarted = false;
     const ws = new WebSocket(wsUrl(`/pty/${spec.id}`));
     socket.current = ws;
     cancel.current = () => {
@@ -38,6 +39,10 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected,
         const signin = tourSignIn(output, provider);
         if (signin) {
           setLink(signin);
+          if (signin.startDevicePrompt && !deviceStarted) {
+            deviceStarted = true;
+            ws.send(JSON.stringify({ type: 'input', data: '\r' }));
+          }
           if (!opened && (tab || navigator.userAgent.includes('Electron'))) {
             opened = true;
             if (tab && !tab.closed) tab.location.href = signin.url;

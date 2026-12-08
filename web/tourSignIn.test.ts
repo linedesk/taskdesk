@@ -22,3 +22,10 @@ test('Google: show a code field and ignore documentation and untrusted links', (
   assert.equal(tourSignIn('https://demo' + '@accounts.google.com/sign-in\n', 'antigravity'), null);
   assert.equal(tourSignIn('http://accounts.google.com/sign-in\n', 'antigravity'), null);
 });
+
+test('GitHub: recognize the device code and start the prompt without a visible terminal', () => {
+  const url = 'https://github.com/login/device';
+  const output = '! First copy your one-time code: 1A2B-3C4D\r\nPress Enter to open ' + url + ' in your browser... ';
+  assert.deepEqual(tourSignIn(output, 'github'), { url, code: '1A2B-3C4D', pasteCode: false, startDevicePrompt: true });
+  assert.equal(tourSignIn('See https://github.com/settings/tokens\n', 'github'), null);
+});
