@@ -938,6 +938,8 @@ export type ImportPart = {
   here?: boolean;
   files?: { path: string; name: string; size: number }[];
   vaults?: { slug: string; name: string }[];
+  /** Connectors: what each local connector that is not a tested recipe would start on the server. */
+  runs?: string[];
 };
 export type ImportScan = { computer: ImportComputerInfo; at: number; parts: ImportPart[] };
 export type ImportResult = { id: ImportPartId; state: 'done' | 'skipped' | 'failed'; detail: string };

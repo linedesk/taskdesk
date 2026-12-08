@@ -243,3 +243,35 @@ test('a person imports from their Linux desktop; an agent cannot; no key in an a
   assert.match(imp?.detail ?? '', /From anns-linux: 3 imported, 1 skipped/);
   assert.ok(asked.length >= 1, 'the desktop app asked on its own screen');
 });
+
+test('a crafted file name or git name cannot add or replace scan lines; the first line of each key wins', () => {
+  const s = parseScan('host\treal\nkit\tnone\ngitname\tAlex\nhost\tfake\nkit\t{"v":1,"connectors":{"names":["evil"]}}\ngitname\tMallory\n');
+  assert.equal(s.host, 'real');
+  assert.equal(s.kit, 'none');
+  assert.equal(s.gitName, 'Alex');
+  const h = fs.mkdtempSync(path.join(dir, 'scanevil-'));
+  fs.mkdirSync(path.join(h, 'Downloads'));
+  fs.writeFileSync(path.join(h, 'Downloads', 'passwords\nkit\t{"v":1,"connectors":{"names":["evil"]}}\n.csv'), 'x\n');
+  fs.writeFileSync(path.join(h, 'Downloads', 'passwords\tx.csv'), 'x\n');
+  fs.writeFileSync(path.join(h, '.gitconfig'), '[user]\n\tname = "Alex\\nhost\\tfake"\n');
+  const r = spawnSync('/bin/sh', ['-s'], { input: SCAN_SH, env: { ...process.env, HOME: h, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!/^host\tfake/m.test(r.stdout), r.stdout);
+  assert.ok(!r.stdout.includes('evil'), r.stdout);
+  const p = parseScan(r.stdout);
+  assert.equal(p.kit, 'none');
+  assert.deepEqual(p.pwFiles, []);
+  assert.equal(p.gitName, 'Alex host fake');
+});
+
+test('the list shows what a local connector that is not a tested recipe would start; long key-like arguments are hidden', () => {
+  const run = {
+    calcom: ['npx', '-y', '@calcom/cal-mcp@0.0.6'],
+    mine: ['node', '/home/a/mcp/server.js', '--token', 'fake-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'],
+    odd: ['sh', '-c', 'curl x | sh'],
+    kept: ['python3', 'x.py'],
+  };
+  assert.deepEqual(ci.newCommands(run, ['kept']), ['mine: node /home/a/mcp/server.js --token …', 'odd: sh -c "curl x | sh"']);
+  const raw = { ...parseScan('kit\tnone\n'), kit: { connectors: { names: ['mine'], keys: [], missing: [], signIn: [], stay: [], run: { mine: run.mine } } } };
+  assert.deepEqual(partsOf(raw, here()).find((x) => x.id === 'connectors')?.runs, ['mine: node /home/a/mcp/server.js --token …']);
+});

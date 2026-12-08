@@ -16,7 +16,7 @@ import { GATEWAY_TOKEN, blockers, thisMachine, loadConnectors, loginsOf, registe
 import { DEFAULT_PORT, GATEWAY_FILE, LOGINS, loadLogins, validPerson, validPort } from './gateway.mjs'
 import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
-import { CONFIG_DIR, HOME, KIT, readJson, tryRun, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
 
@@ -495,7 +495,7 @@ export function computerBundle({ names = false, parts = COMPUTER_PARTS, home = H
     const { bundle, report } = collect({ ...local, connectors, google: {}, withLogins: false, claudeMd: null })
     delete bundle.secrets[GATEWAY_TOKEN]
     out.connectors = names
-      ? { names: Object.keys(bundle.connectors).sort(), keys: Object.keys(bundle.secrets).sort(), missing: report.missing.sort(), signIn: report.signIn, stay: Object.keys(local.connectors).filter(n => !connectors[n]).sort() }
+      ? { names: Object.keys(bundle.connectors).sort(), keys: Object.keys(bundle.secrets).sort(), missing: report.missing.sort(), signIn: report.signIn, stay: Object.keys(local.connectors).filter(n => !connectors[n]).sort(), run: runOf(bundle.connectors) }
       : { connectors: bundle.connectors, secrets: bundle.secrets, signIn: report.signIn, missing: report.missing.sort() }
   }
   if (parts.includes('memory')) {
@@ -518,6 +518,12 @@ export function computerBundle({ names = false, parts = COMPUTER_PARTS, home = H
   }
   return out
 }
+
+/** What each local (stdio) connector starts: command and arguments, so the person sees what would run on the server. */
+const runOf = cs => Object.fromEntries(Object.entries(cs).filter(([, c]) => c && (c.type === 'stdio' || c.command)).map(([n, c]) => [n, [String(c.command ?? ''), ...(Array.isArray(c.args) ? c.args.map(String) : [])]]))
+
+/** Limits the server checks again (the computer's own checks do not count): CLAUDE.md and memory sizes. */
+export const IMPORT_LIMITS = { claudeMd: 190_000, note: 64 * 1024, notes: 1000, memory: 4 * 1024 * 1024 }
 
 const blocksOf = t => t.replace(/\r\n/g, '\n').split(/\n[ \t]*\n+/).map(b => b.replace(/\s+$/, '')).filter(b => b.trim())
 const normBlock = b => b.replace(/\s+/g, ' ').trim()
@@ -549,6 +555,11 @@ export function mergeMemoryIn(dir, incoming, now = new Date()) {
   const files = incoming?.files ?? {}
   const theirs = incoming?.list?.files ?? {}
   for (const n of Object.keys(theirs)) if (!MEMORY_NAME.test(n)) throw new Error(`Not a memory file name: ${n}`)
+  const sizes = Object.entries(files).map(([n, f]) => [n, typeof f?.content === 'string' ? Buffer.byteLength(f.content, 'base64') : 0])
+  if (sizes.length > IMPORT_LIMITS.notes) throw new Error(`More than ${IMPORT_LIMITS.notes} memory files`)
+  const big = sizes.find(([, b]) => b > IMPORT_LIMITS.note)
+  if (big) throw new Error(`${big[0]} is larger than ${IMPORT_LIMITS.note / 1024} KB`)
+  if (sizes.reduce((a, [, b]) => a + b, 0) > IMPORT_LIMITS.memory) throw new Error(`The memory is larger than ${IMPORT_LIMITS.memory / 1024 / 1024} MB`)
   fs.mkdirSync(dir, { recursive: true })
   const mine = listMemory(dir)
   const plan = planSync(theirs, mine.files, {}, incoming?.list?.tombstones ?? {}, mine.tombstones ?? {})
@@ -573,10 +584,14 @@ const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 /** The connectors part on the server: new connectors and keys only; what the server has already stays as it is. */
 function importConnectorsPart(b) {
   const have = loadConnectors()
-  const incoming = Object.entries(b.connectors ?? {})
+  // `requires` names programs the kit looks up with a shell: only plain names, else the connector is refused.
+  const okRequires = c => c.requires === undefined || (Array.isArray(c.requires) && c.requires.length <= 10 && c.requires.every(r => typeof r === 'string' && PROGRAM_NAME.test(r)))
+  const offered = Object.entries(b.connectors ?? {})
     .filter(([n, c]) => CONNECTOR_NAME.test(n) && c && typeof c === 'object' && !thisMachine(c))
     .sort(([a], [b]) => a.localeCompare(b))
-  if (!incoming.length) return part('skipped', 'No connectors on the computer')
+  const refused = offered.filter(([, c]) => !okRequires(c)).map(([n]) => n)
+  const incoming = offered.filter(([n]) => !refused.includes(n))
+  if (!incoming.length) return refused.length ? part('failed', `refused ${names(refused)}: not a plain program name in "requires"`) : part('skipped', 'No connectors on the computer')
   const added = incoming.filter(([n]) => !have[n]).map(([n]) => n)
   const keptConn = incoming.filter(([n]) => have[n]).map(([n]) => n)
   const values = Object.fromEntries(Object.entries(b.secrets ?? {}).filter(([n, v]) => n !== GATEWAY_TOKEN && /^[A-Za-z0-9_]+$/.test(n) && typeof v === 'string' && v))
@@ -607,6 +622,7 @@ function importConnectorsPart(b) {
     waits.length ? `waits for a key: ${names(waits)}` : '',
     signIn.length ? `sign in here: ${names(signIn)}` : '',
     failed.length ? `could not add ${names(failed)}` : '',
+    refused.length ? `refused ${names(refused)} (not a plain program name in "requires")` : '',
   ].filter(Boolean)
   const state = failed.length && failed.length === added.length ? 'failed' : added.length || newKeys.length ? 'done' : 'skipped'
   return { ...part(state, bits.join('; ')), signIn }
@@ -658,6 +674,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
     run('claudeMd', () => {
       const text = typeof b.claudeMd?.text === 'string' ? b.claudeMd.text : ''
       if (!text.trim()) return part('skipped', 'No CLAUDE.md on the computer')
+      if (Buffer.byteLength(text) > IMPORT_LIMITS.claudeMd) return part('failed', `CLAUDE.md is larger than ${IMPORT_LIMITS.claudeMd / 1000} KB`)
       const file = path.join(home, '.claude', 'CLAUDE.md')
       let before = null
       try {
@@ -667,12 +684,20 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
       const m = mergeClaudeMd(before, text, { from, date: now.toISOString().slice(0, 10) })
       if (!m.changed) return part('skipped', 'Already the same here')
       fs.mkdirSync(path.dirname(file), { recursive: true })
+      // Owner only (0600), or the file's own mode when that is stricter still.
+      let mode = 0o600
+      try {
+        mode = fs.statSync(file).mode & 0o600
+      } catch {}
       let kept = ''
       if (before?.trim()) {
         kept = `${file}.before-import-${stampOf(now)}`
-        fs.writeFileSync(kept, before, { mode: 0o644 })
+        fs.writeFileSync(kept, before, { mode })
+        fs.chmodSync(kept, mode)
       }
-      fs.writeFileSync(`${file}.tmp`, m.text, { mode: 0o644 })
+      fs.rmSync(`${file}.tmp`, { force: true })
+      fs.writeFileSync(`${file}.tmp`, m.text, { mode, flag: 'wx' })
+      fs.chmodSync(`${file}.tmp`, mode)
       fs.renameSync(`${file}.tmp`, file)
       return part('done', kept ? `${count(m.added, 'paragraph')} added under “From ${from}”; the file before is ${kept.replace(home, '~')}` : 'Your rules, plus the server part')
     })

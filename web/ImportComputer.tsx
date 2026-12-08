@@ -2,7 +2,7 @@
 // (Claude, connectors and keys, memory, CLAUDE.md, git, GitHub, a password export file), a tick box each, then one
 // import. The same list in the welcome tour (a screen after the agent connection) and in Settings › Import from your
 // computer. Keys: S scans again, 1–9 tick a part, ⌘↵ imports. The person's own click only (the server refuses agents).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type ImportComputerState, type ImportPart, type ImportPartId, type ImportResult, type ImportScan } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
@@ -184,7 +184,8 @@ export function ImportComputer({
         {scan?.parts.map((p) => {
           const r = resultOf(p.id);
           return (
-            <SetRow key={p.id} label={p.title} sub={r ? r.detail : p.why ? `${p.detail} · ${p.why}` : p.detail} tip={compact ? (r ? r.detail : p.detail) : undefined}>
+            <Fragment key={p.id}>
+            <SetRow label={p.title} sub={r ? r.detail : p.why ? `${p.detail} · ${p.why}` : p.detail} tip={compact ? (r ? r.detail : p.detail) : undefined}>
               {r ? (
                 <span className={`badge ${stateBadge[r.state]}`}>{stateWord[r.state]}</span>
               ) : results && p.importable ? (
@@ -206,6 +207,15 @@ export function ImportComputer({
                 <span className="badge">Nothing to import</span>
               )}
             </SetRow>
+            {p.runs && !r && (
+              <div className="mrow import-runs" data-tip="Local connectors that are not a tested recipe: these programs start on this server, as you, when an agent uses them">
+                <span className="muted">Runs here:</span>
+                {p.runs.map((x) => (
+                  <code key={x}>{x}</code>
+                ))}
+              </div>
+            )}
+            </Fragment>
           );
         })}
         {pwPart?.importable && ticks.has("passwords") && !results && (

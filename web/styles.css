@@ -3845,3 +3845,5 @@ a.ib-at:hover { text-decoration: underline; }
 .tour-card .import-list .set-row { padding-top: 7px; padding-bottom: 7px; min-height: 0; }
 .tour-card .import-list .set-label-2 { min-width: 0; flex: 1; overflow: hidden; }
 .tour-card .import-list .set-sub { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.import-runs { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-top: 0; font-size: var(--fs-xs); }
+.import-runs code { font-size: var(--fs-xs); word-break: break-all; }

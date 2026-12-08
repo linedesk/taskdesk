@@ -23,7 +23,9 @@
 // Only the person's own click runs a scan or an import (routes/computerimport.ts refuses agents). Key values stay in
 // memory and go to the kit on stdin; never into a task, a log, an event or an API answer.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
+import { cleanEnv } from './env.ts';
 import type { ComputerPlatform } from '../web/device.ts';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
@@ -35,7 +37,7 @@ export const isPartId = (s: unknown): s is PartId => typeof s === 'string' && (P
 
 /** What the kit on the computer says with `_export-bundle --names` (kit/lib/export.mjs computerBundle). */
 export type KitNames = {
-  connectors?: { names: string[]; keys: string[]; missing: string[]; signIn: string[]; stay: string[] };
+  connectors?: { names: string[]; keys: string[]; missing: string[]; signIn: string[]; stay: string[]; run: Record<string, string[]> };
   memory?: { notes: number };
 };
 /** What the scan found on the computer (parseScan). Values here are no secrets: names, counts, a git identity. */
@@ -57,7 +59,7 @@ export const PW_FILE = /(\.1pux$)|((^|[^a-z])(passwords?|passwoerter|kennw(oe|ö
 const MAX_PW_FILE = 30 * 1024 * 1024;
 
 /** The read-only scan for a Mac or a Linux computer: POSIX sh, run with `/bin/sh -s` (any login shell starts it). */
-export const SCAN_SH = `p() { printf '%s\\t%s\\n' "$1" "$2"; }
+export const SCAN_SH = `p() { printf '%s\\t%s\\n' "$1" "$(printf '%s' "$2" | tr '\\n\\t\\r' '   ')"; }
 p host "$(hostname 2>/dev/null)"
 f="$HOME/.claude/CLAUDE.md"; [ -f "$f" ] && p claudemd "$(wc -c < "$f" | tr -d ' ')"
 p gitname "$(git config --global user.name 2>/dev/null)"
@@ -68,7 +70,7 @@ T=$(command -v taskdesk 2>/dev/null); [ -z "$T" ] && [ -x "$HOME/.local/bin/task
 if [ -n "$T" ]; then p kit "$("$T" _export-bundle --names --json --parts connectors,memory 2>/dev/null | tr -d '\\n' | head -c 200000)"; else p kit none; fi
 for d in "$HOME/Downloads" "$HOME/Desktop" "$HOME/Documents"; do
   [ -d "$d" ] || continue
-  find "$d" -maxdepth 1 -type f \\( -iname '*.csv' -o -iname '*.json' -o -iname '*.1pux' -o -iname '*.xml' -o -iname '*.zip' \\) -mtime -120 2>/dev/null | head -300
+  find "$d" -maxdepth 1 -type f ! -name "$(printf '*\\n*')" ! -name "$(printf '*\\t*')" ! -name "$(printf '*\\r*')" \\( -iname '*.csv' -o -iname '*.json' -o -iname '*.1pux' -o -iname '*.xml' -o -iname '*.zip' \\) -mtime -120 2>/dev/null | head -300
 done | while IFS= read -r x; do printf 'pwfile\\t%s\\t%s\\n' "$(wc -c < "$x" | tr -d ' ')" "$x"; done
 exit 0
 `;
@@ -105,6 +107,42 @@ export function claudeStatus(out: string): { loggedIn: boolean | null; email: st
   }
 }
 
+/** Each local connector's command and arguments, as the computer says (checked against the recipes in `newCommands`). */
+function runsOf(r: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!r || typeof r !== 'object') return out;
+  for (const [n, a] of Object.entries(r as Record<string, unknown>).slice(0, 500)) if (Array.isArray(a)) out[n] = a.slice(0, 40).map((x) => String(x).slice(0, 300));
+  return out;
+}
+
+/** Commands the kit's tested recipes start (kit/recipes.json): exactly these need no extra look. */
+let recipeRuns: string[] | null = null;
+function knownRuns(): string[] {
+  if (recipeRuns) return recipeRuns;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'kit', 'recipes.json'), 'utf8')) as { recipes?: Record<string, { server?: { command?: string; args?: string[] } }> };
+    recipeRuns = Object.values(j.recipes ?? {}).filter((r) => r.server?.command).map((r) => [r.server!.command!, ...(r.server!.args ?? [])].join('\u0000'));
+  } catch {
+    recipeRuns = [];
+  }
+  return recipeRuns;
+}
+
+/** Arguments that look like a key are not shown (the list is an API answer). */
+const shownArg = (a: string) => (/[A-Za-z0-9_\-+/=]{32,}/.test(a) ? '…' : /[\s"'$`\\]/.test(a) ? JSON.stringify(a) : a);
+
+/**
+ * What a connector would start on this server, for each one that is not exactly a tested recipe: "name: command args".
+ * The person sees it before ticking Connectors (a local connector runs a program as them here). Pure.
+ */
+export function newCommands(run: Record<string, string[]>, skip: string[] = []): string[] {
+  const known = new Set(knownRuns());
+  return Object.entries(run)
+    .filter(([n, a]) => !skip.includes(n) && a.length > 0 && !!a[0] && !known.has(a.join('\u0000')))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([n, a]) => `${n}: ${a.map(shownArg).join(' ')}`.slice(0, 300));
+}
+
 /** The kit's names, or 'old' when that line is no JSON of ours (a command line from before `_export-bundle`). */
 export function kitNamesOf(line: string): KitNames | 'none' | 'old' {
   if (line.trim() === 'none') return 'none';
@@ -114,7 +152,7 @@ export function kitNamesOf(line: string): KitNames | 'none' | 'old' {
     const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string').slice(0, 500) : []);
     const c = j.connectors;
     return {
-      ...(c ? { connectors: { names: strs(c.names), keys: strs(c.keys), missing: strs(c.missing), signIn: strs(c.signIn), stay: strs(c.stay) } } : {}),
+      ...(c ? { connectors: { names: strs(c.names), keys: strs(c.keys), missing: strs(c.missing), signIn: strs(c.signIn), stay: strs(c.stay), run: runsOf(c.run) } } : {}),
       ...(j.memory ? { memory: { notes: Number(j.memory.notes) || 0 } } : {}),
     };
   } catch {
@@ -125,11 +163,17 @@ export function kitNamesOf(line: string): KitNames | 'none' | 'old' {
 /** The scan's lines (`key<TAB>value`) → what was found. Pure. */
 export function parseScan(out: string): RawScan {
   const s: RawScan = { host: null, claudeMd: null, gitName: null, gitEmail: null, gh: { installed: false, login: null }, claude: { installed: false, loggedIn: null, email: null }, kit: 'none', pwFiles: [] };
+  // Each key once: the first line wins (a later line, e.g. from a crafted file name, cannot replace it).
+  const seen = new Set<string>();
   for (const line of out.split(/\r?\n/)) {
     const tab = line.indexOf('\t');
     if (tab < 0) continue;
     const k = line.slice(0, tab);
     const v = line.slice(tab + 1);
+    if (k !== 'pwfile') {
+      if (seen.has(k)) continue;
+      seen.add(k);
+    }
     if (k === 'host') s.host = clean(v, 100);
     else if (k === 'claudemd') s.claudeMd = Number(v) > 0 ? Number(v) : null;
     else if (k === 'gitname') s.gitName = clean(v);
@@ -178,6 +222,8 @@ export type FoundPart = {
   here?: boolean;
   files?: { path: string; name: string; size: number }[];
   vaults?: { slug: string; name: string }[];
+  /** Connectors: what each local connector that is not a tested recipe would start here ("name: command args"). */
+  runs?: string[];
 };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -207,7 +253,8 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
   const c = kit?.connectors;
   if (c && c.names.length) {
     const bits = [few(c.names), c.keys.length ? plural(c.keys.length, 'key') : '', c.signIn.length ? `sign in again here: ${few(c.signIn, 3)}` : '', c.stay.length ? `stay on your computer: ${few(c.stay, 3)}` : ''].filter(Boolean);
-    out.push({ id: 'connectors', title: 'Connectors and their keys', detail: bits.join(' · '), importable: true, tick: true });
+    const runs = newCommands(c.run, c.stay);
+    out.push({ id: 'connectors', title: 'Connectors and their keys', detail: bits.join(' · '), importable: true, tick: true, ...(runs.length ? { runs } : {}) });
   } else out.push({ id: 'connectors', title: 'Connectors and their keys', detail: kitWhy ?? 'No connectors on your computer', importable: false, tick: false, ...(kitWhy ? { why: kitWhy } : {}) });
 
   const m = kit?.memory;
@@ -310,7 +357,7 @@ type KitRunner = (person: string | null, args: string[], stdin: string) => Promi
 const localKit: KitRunner = (_person, args, stdin) =>
   new Promise((resolve, reject) => {
     const bin = path.resolve(import.meta.dirname, '..', 'kit', 'bin', 'taskdesk');
-    const child = spawn(process.execPath, [bin, ...args, '--json'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [bin, ...args, '--json'], { stdio: ['pipe', 'pipe', 'pipe'], env: cleanEnv() });
     let out = '';
     let err = '';
     const timer = setTimeout(() => child.kill('SIGTERM'), 180_000);

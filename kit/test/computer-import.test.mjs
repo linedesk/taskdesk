@@ -160,3 +160,60 @@ test('mergeClaudeMd never replaces rules and adds a paragraph once', () => {
   assert.equal(mergeClaudeMd(m.text, '# A\n\ny\n').changed, false)
   assert.equal(mergeClaudeMd(null, 'r\r\n\r\ns', { addendum: '@srv\n' }).text, 'r\n\ns\n\n@srv\n')
 })
+
+test('has() never runs a name as code; a connector whose "requires" is not a plain program name is refused', async () => {
+  const { has } = await import('../lib/util.mjs')
+  const mark = path.join(root, 'pwned')
+  assert.equal(has(`sh; touch ${mark}`), false)
+  assert.equal(has(`$(touch ${mark})`), false)
+  assert.ok(!fs.existsSync(mark), 'nothing ran')
+  assert.equal(has('sh'), true)
+
+  const s = user('requires')
+  const evil = { type: 'stdio', command: 'npx', args: ['-y', 'x@1.0.0'], requires: [`npx; touch ${mark}`] }
+  const r = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ connectors: { connectors: { evil, ok: { type: 'http', url: 'https://example.com/mcp' } }, secrets: {} } })).stdout).parts
+  assert.ok(!fs.existsSync(mark), 'nothing ran on import')
+  assert.match(r.connectors.detail, /refused evil/)
+  assert.match(r.connectors.detail, /added ok/)
+  const conns = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'taskdesk', 'connectors.json'), 'utf8')).connectors
+  assert.equal(conns.evil, undefined)
+})
+
+test('the scan names what each local connector would start', () => {
+  const c = computer()
+  const s = JSON.parse(c.kit(['_export-bundle', '--names', '--json']).stdout)
+  assert.deepEqual(s.connectors.run, { 'slack-x': ['npx', '-y', 'slack-mcp-server@1.3.0'] })
+})
+
+test('the server checks sizes again: CLAUDE.md up to 190 KB, memory per note and in all', () => {
+  const s = user('sizes')
+  const big = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: 'x'.repeat(190_001) } })).stdout).parts
+  assert.equal(big.claudeMd.state, 'failed')
+  assert.match(big.claudeMd.detail, /larger than 190 KB/)
+  assert.ok(!fs.existsSync(path.join(s.home, '.claude', 'CLAUDE.md')))
+  const note = Buffer.from('x'.repeat(64 * 1024 + 1)).toString('base64')
+  const mem = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: { list: { files: { 'a.md': { sha: 'a', mtimeMs: 1 } } }, files: { 'a.md': { content: note, mtimeMs: 1 } } } })).stdout).parts
+  assert.equal(mem.memory.state, 'failed')
+  assert.match(mem.memory.detail, /a\.md is larger than 64 KB/)
+  const many = {}
+  for (let i = 0; i < 80; i++) many[`n${i}.md`] = { content: Buffer.from('y'.repeat(60 * 1024)).toString('base64'), mtimeMs: 1 }
+  const total = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: { list: { files: Object.fromEntries(Object.keys(many).map((n) => [n, { sha: n, mtimeMs: 1 }])) }, files: many } })).stdout).parts
+  assert.equal(total.memory.state, 'failed')
+  assert.match(total.memory.detail, /larger than 4 MB/)
+  assert.ok(!fs.existsSync(path.join(s.home, '.taskdesk', 'memory', 'n0.md')), 'nothing written')
+})
+
+test('CLAUDE.md and its backup are owner only (0600), or stricter when the file was', () => {
+  const s = user('modes')
+  const md = path.join(s.home, '.claude', 'CLAUDE.md')
+  s.write('.claude/CLAUDE.md', '# Server\n')
+  fs.chmodSync(md, 0o644)
+  JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: '# One\n' } })).stdout)
+  const backup = fs.readdirSync(path.join(s.home, '.claude')).find((f) => f.startsWith('CLAUDE.md.before-import-'))
+  assert.equal(fs.statSync(md).mode & 0o777, 0o600)
+  assert.equal(fs.statSync(path.join(s.home, '.claude', backup)).mode & 0o777, 0o600)
+  fs.chmodSync(md, 0o400)
+  JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: '# Two\n' } })).stdout)
+  assert.equal(fs.statSync(md).mode & 0o777, 0o400)
+  assert.match(fs.readFileSync(md, 'utf8'), /# Two/)
+})
