@@ -43,25 +43,30 @@ struct StepStrip: View {
 struct StepRows: View {
     let plan: [PlanItem]
     var body: some View {
-        // At most about eight rows in sight; a longer list scrolls.
-        ScrollView {
-            VStack(alignment: .leading, spacing: 7) {
-                ForEach(Array(plan.enumerated()), id: \.offset) { _, p in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        StepMark(status: p.status).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                        Text(p.text).font(.footnote)
-                            .foregroundStyle(p.status == .completed ? Palette.inkFaint : Palette.ink)
-                            .strikethrough(p.status == .completed, color: Palette.inkFaint)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityValue(p.status == .completed ? "Done" : p.status == .in_progress ? "In progress" : "Open")
+        // As tall as its rows; from about eight rows on it stops growing and scrolls (a bare ScrollView would always
+        // take the whole 220 pt and leave space below a short list).
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxHeight: 220)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(plan.enumerated()), id: \.offset) { _, p in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    StepMark(status: p.status).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                    Text(p.text).font(.footnote)
+                        .foregroundStyle(p.status == .completed ? Palette.inkFaint : Palette.ink)
+                        .strikethrough(p.status == .completed, color: Palette.inkFaint)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(p.status == .completed ? "Done" : p.status == .in_progress ? "In progress" : "Open")
             }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: 220)
     }
 }
 
