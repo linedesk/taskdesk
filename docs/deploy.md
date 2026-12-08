@@ -79,8 +79,7 @@ You can also skip SSH completely: watch the install live and join from a page on
      - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
    ```
 
-   Where only a shell script fits (UpCloud, Lightsail, any `#!` field): the bash variant, which is
-   [deploy/user-data.sh](../deploy/user-data.sh) with `TASKDESK_CLAIM` added:
+   Where only a shell script fits (any `#!` field): the bash variant:
    `curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_NETWORK=mesh TASKDESK_CLAIM=tdc1_… bash` (under
    `#!/bin/bash`). Without a user data field (Hostinger VPS, Contabo): paste that one line into the provider's browser
    terminal of a fresh Ubuntu 24.04 machine.
