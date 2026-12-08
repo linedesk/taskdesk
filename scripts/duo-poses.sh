@@ -7,20 +7,26 @@
 # command: this script presses Device Hub's Closed / Partially Open / Open buttons through System Events, so the
 # calling app needs Accessibility), and the simulator build in ios/build (see .github/workflows/ios.yml).
 # Writes PNGs to ios-shots/duo-poses/; exits 1 when a check finds something left behind.
+# DUO_CASES="1 6" runs only those cases (case 1 makes the reference shot the others compare with). DUO_SERVE=0 uses a demo
+# server that already runs (`SHOTS_ONLY=serve scripts/ios-shots.sh` in a job of its own): a short run per case then
+# fits a caller that cannot wait a quarter of an hour.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/ios-shots/duo-poses"; mkdir -p "$OUT"; rm -f "$OUT"/*.png
+OUT="$ROOT/ios-shots/duo-poses"; mkdir -p "$OUT"; [ -n "${DUO_CASES:-}" ] || rm -f "$OUT"/*.png
+CASES="${DUO_CASES:-1 2 3 4 5 6}"
 DEV="${DUO_DEVICE:-$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() for x in v if x["name"] in ("Duo", "iPhone Duo")))')}"
 xcrun simctl boot "$DEV" 2>/dev/null || true
 xcrun simctl bootstatus "$DEV" -b >/dev/null 2>&1 || true
 open -g -a /Applications/Xcode.app/Contents/Applications/DeviceHub.app; sleep 6
 
 # The demo server and the app (ios-shots.sh in serve mode), until this script ends.
-SHOTS_ONLY=serve SHOTS_DEVICE="$DEV" "$ROOT/scripts/ios-shots.sh" > "$OUT/serve.log" 2>&1 &
-SERVE=$!
-trap 'kill $SERVE 2>/dev/null; pkill -f "$ROOT/server/index.ts" 2>/dev/null || true' EXIT
-for _ in $(seq 1 180); do grep -q "^serving:" "$OUT/serve.log" 2>/dev/null && break; sleep 1; done
-grep -q "^serving:" "$OUT/serve.log" || { tail -20 "$OUT/serve.log"; echo "demo server did not start"; exit 1; }
+if [ "${DUO_SERVE:-1}" != 0 ]; then
+  SHOTS_ONLY=serve SHOTS_DEVICE="$DEV" "$ROOT/scripts/ios-shots.sh" > "$OUT/serve.log" 2>&1 &
+  SERVE=$!
+  trap 'kill $SERVE 2>/dev/null; pkill -f "$ROOT/server/index.ts" 2>/dev/null || true' EXIT
+  for _ in $(seq 1 180); do grep -q "^serving:" "$OUT/serve.log" 2>/dev/null && break; sleep 1; done
+  grep -q "^serving:" "$OUT/serve.log" || { tail -20 "$OUT/serve.log"; echo "demo server did not start"; exit 1; }
+fi
 SHOT="$ROOT/ios-shots/shot.sh"
 
 # Device Hub's pose buttons sit five levels under its window (a full walk of the window takes a minute).
@@ -131,21 +137,34 @@ clear_bottom() { clear "$1" "at the bottom of the empty right page" .45 .88 .80 
 clear_under_reply() { clear "$1" "under the reply box" .30 .60 .945 .965; }
 
 # 1. Open: a task closes in the split view.
-pose Open; launch; inner 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
+case1() {
+  pose Open; launch; inner 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
+}
 # 2. Open → Closed → Open → Closed → Open with a task open, then it closes.
-launch; pose Closed; outer 2-closed-chat; clear_under_reply 2-closed-chat; pose Open; inner 2-reopened-chat; same_bottom 2-reopened-chat 1-open-chat; pose Closed; outer 2-closed-again; clear_under_reply 2-closed-again; pose Open
-inner 2-open-chat; same_bottom 2-open-chat 1-open-chat; close_task; inner 2-closed-task; clear_bottom 2-closed-task
+case2() {
+  launch; pose Closed; outer 2-closed-chat; clear_under_reply 2-closed-chat; pose Open; inner 2-reopened-chat; same_bottom 2-reopened-chat 1-open-chat; pose Closed; outer 2-closed-again; clear_under_reply 2-closed-again; pose Open
+  inner 2-open-chat; same_bottom 2-open-chat 1-open-chat; close_task; inner 2-closed-task; clear_bottom 2-closed-task
+}
 # 3. Closed: back to the list, then unfold.
-pose Closed; launch; close_task; outer 3-closed-list; pose Open; inner 3-opened-list; clear_bottom 3-opened-list
+case3() {
+  pose Closed; launch; close_task; outer 3-closed-list; pose Open; inner 3-opened-list; clear_bottom 3-opened-list
+}
 # 4. Partly folded and back with a task open, then it closes.
-launch; pose "Partially Open"; inner 4-partly-chat; pose Open; inner 4-open-chat; same_bottom 4-open-chat 1-open-chat; pose Closed; outer 4-closed-chat; clear_under_reply 4-closed-chat; pose Open
-inner 4-reopened-chat; same_bottom 4-reopened-chat 1-open-chat; close_task; inner 4-closed-task; clear_bottom 4-closed-task
+case4() {
+  launch; pose "Partially Open"; inner 4-partly-chat; pose Open; inner 4-open-chat; same_bottom 4-open-chat 1-open-chat; pose Closed; outer 4-closed-chat; clear_under_reply 4-closed-chat; pose Open
+  inner 4-reopened-chat; same_bottom 4-reopened-chat 1-open-chat; close_task; inner 4-closed-task; clear_bottom 4-closed-task
+}
 # 5. Folded and unfolded while the app is in the background, then the task closes.
-pose Closed; launch; xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 2
-pose Open; xcrun simctl launch "$DEV" dev.taskdesk.mobile >/dev/null; sleep 4; inner 5-back-chat; same_bottom 5-back-chat 1-open-chat
-close_task; inner 5-closed-task; clear_bottom 5-closed-task
+case5() {
+  pose Closed; launch; xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 2
+  pose Open; xcrun simctl launch "$DEV" dev.taskdesk.mobile >/dev/null; sleep 4; inner 5-back-chat; same_bottom 5-back-chat 1-open-chat
+  close_task; inner 5-closed-task; clear_bottom 5-closed-task
+}
 # 6. Launched folded with a task open, then unfolded (the phone mostly lives folded).
-pose Closed; launch; outer 6-closed-chat; clear_under_reply 6-closed-chat; pose Open; inner 6-unfolded-chat; same_bottom 6-unfolded-chat 1-open-chat
-pose "Partially Open"; pose Open; inner 6-unfolded-again; same_bottom 6-unfolded-again 1-open-chat
+case6() {
+  pose Closed; launch; outer 6-closed-chat; clear_under_reply 6-closed-chat; pose Open; inner 6-unfolded-chat; same_bottom 6-unfolded-chat 1-open-chat
+  pose "Partially Open"; pose Open; inner 6-unfolded-again; same_bottom 6-unfolded-again 1-open-chat
+}
+for c in $CASES; do "case$c"; done
 echo "shots: $OUT"
 exit $FAIL
