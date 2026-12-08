@@ -7,19 +7,10 @@ import { api, type ImportComputerState, type ImportPart, type ImportPartId, type
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
+import { firstTicks, partKeys } from "./importcomputer.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
-
-/** The key a part's tick box answers to (1–9 in list order, only parts with a tick box). */
-export function partKeys(parts: ImportPart[]): Partial<Record<ImportPartId, string>> {
-  const out: Partial<Record<ImportPartId, string>> = {};
-  let n = 0;
-  for (const p of parts) if (p.importable && n < 9) out[p.id] = String(++n);
-  return out;
-}
-
-/** The parts ticked when a scan comes in (the scan's own choice). */
-export const firstTicks = (parts: ImportPart[]) => new Set(parts.filter((p) => p.importable && p.tick).map((p) => p.id));
+export type ImportControls = { ticked: number; busy: boolean; results: ImportResult[] | null; run: () => void };
 
 const stateWord = { done: "Done", skipped: "Skipped", failed: "Failed" } as const;
 const stateBadge = { done: "ok", skipped: "", failed: "bad" } as const;
@@ -28,6 +19,7 @@ export function ImportComputer({
   onOpen,
   bindKeys,
   serverHost,
+  onControls,
 }: {
   /** Opens a step of this server (an account, GitHub's sign-in, passwords, Your computer); none in the tour. */
   onOpen?: (what: ImportOpen) => void;
@@ -35,6 +27,9 @@ export function ImportComputer({
   bindKeys?: (fn: ((e: KeyboardEvent) => boolean) | null) => void;
   /** This server's address for the `taskdesk export-to` fallback. */
   serverHost: string;
+  /** The tour: it draws the one primary button (web/importcomputer.ts `tourButton`) and needs the state and the import.
+   *  With it the list is compact (one line per part, no inner bar) and ⌘↵ belongs to the tour. */
+  onControls?: (c: ImportControls) => void;
 }) {
   const [state, setState] = useState<ImportComputerState | null>(null);
   const [scan, setScan] = useState<ImportScan | null>(null);
@@ -97,6 +92,11 @@ export function ImportComputer({
       .catch((e) => setError((e as Error).message))
       .finally(() => setBusy(null));
   }, [scan, ticks, pw, busy]);
+  const ready = !!state?.computer?.online && !!scan;
+  useEffect(() => {
+    onControls?.({ ticked: ready ? ticks.size : 0, busy: !!busy, results, run });
+  }, [onControls, ready, ticks, busy, results, run]);
+  const compact = !!onControls;
 
   const toggle = useCallback((id: ImportPartId) => setTicks((t) => {
     const n = new Set(t);
@@ -110,7 +110,7 @@ export function ImportComputer({
   const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false);
   onKey.current = (e: KeyboardEvent) => {
     if (e.target instanceof Element && e.target.closest("input, textarea, select")) return false;
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !onControls) {
       run();
       return true;
     }
@@ -173,7 +173,7 @@ export function ImportComputer({
       {error && <div className="field-error">{error}</div>}
       <SetGroup
         title={`On ${computer.name}`}
-        note={scan ? `Read ${ago(scan.at)}: names and counts only. Keys go only into this server's key store.` : undefined}
+        note={scan && !compact ? `Read ${ago(scan.at)}: names and counts only. Keys go only into this server's key store.` : undefined}
         actions={
           <button type="button" className="btn sm" disabled={!!busy} data-tip="Read your computer again · S" onClick={doScan}>
             {busy === "scan" ? "Reading…" : scan ? "Scan again" : "Scan"} <kbd>S</kbd>
@@ -184,9 +184,11 @@ export function ImportComputer({
         {scan?.parts.map((p) => {
           const r = resultOf(p.id);
           return (
-            <SetRow key={p.id} label={p.title} sub={r ? r.detail : p.why ? `${p.detail} · ${p.why}` : p.detail}>
+            <SetRow key={p.id} label={p.title} sub={r ? r.detail : p.why ? `${p.detail} · ${p.why}` : p.detail} tip={compact ? (r ? r.detail : p.detail) : undefined}>
               {r ? (
                 <span className={`badge ${stateBadge[r.state]}`}>{stateWord[r.state]}</span>
+              ) : results && p.importable ? (
+                <span className="badge">Not ticked</span>
               ) : p.importable ? (
                 <label className="import-tick" data-tip={`Import it · ${keys[p.id]}`}>
                   <kbd>{keys[p.id]}</kbd>
@@ -225,7 +227,7 @@ export function ImportComputer({
           </SetRow>
         )}
       </SetGroup>
-      {scan && !results && (
+      {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? `${ticked.length} ticked` : "Tick what to import"}</span>
           <button type="button" className="btn primary" disabled={!ticked.length || !!busy} data-tip="Import the ticked parts · ⌘↵" onClick={run}>
@@ -233,7 +235,7 @@ export function ImportComputer({
           </button>
         </div>
       )}
-      {results && (
+      {results && !compact && (
         <div className="import-bar">
           <span className="muted">
             {results.filter((r) => r.state === "done").length} imported · {results.filter((r) => r.state === "skipped").length} skipped · {results.filter((r) => r.state === "failed").length} failed

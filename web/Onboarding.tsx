@@ -9,7 +9,8 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
-import { ImportComputer } from './ImportComputer.tsx';
+import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
+import { tourButton } from './importcomputer.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -51,6 +52,8 @@ export function Onboarding({
   // The import screen's own keys (S, 1–9, ⌘↵): every key passes the tour first.
   const importKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   const bindImportKeys = useCallback((fn: ((e: KeyboardEvent) => boolean) | null) => void (importKeys.current = fn), []);
+  // The import screen's one primary button: "Import and continue" while parts are ticked, else "Continue".
+  const [importCtl, setImportCtl] = useState<ImportControls | null>(null);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
   const [connecting, setConnecting] = useState(false);
   // The answer of the 'use' screen (null: not picked yet).
@@ -119,6 +122,11 @@ export function Onboarding({
   const back = useCallback(() => {
     setScreen((s) => SCREENS[Math.max(0, SCREENS.indexOf(s) - 1)]);
   }, [SCREENS]);
+  const importBtn = tourButton({ ticked: importCtl?.ticked ?? 0, busy: importCtl?.busy ?? false, results: importCtl?.results ?? null });
+  const importPrimary = useCallback(() => {
+    if (importBtn.action === 'import') importCtl?.run();
+    else if (importBtn.action === 'next') next();
+  }, [importBtn.action, importCtl, next]);
 
   // Every key belongs to the tour while it is open: nothing reaches the app behind it.
   useEffect(() => {
@@ -127,6 +135,11 @@ export function Onboarding({
       e.stopPropagation();
       if (screen === 'import' && importKeys.current?.(e)) {
         e.preventDefault();
+        return;
+      }
+      if (screen === 'import' && e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        importPrimary();
         return;
       }
       if (screen === 'use' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -165,7 +178,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse]);
+  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse, importPrimary]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -330,13 +343,18 @@ export function Onboarding({
           <section className="tour-card">
             <p className="tour-eyebrow">Your computer</p>
             <h1>Bring your setup along.</h1>
-            <p className="tour-lede">
-              Your connectors and their keys, your memory and your rules from your computer, so agents here work as they do there. Logins are not copied: you sign in here once. You can do this later in Settings.
-            </p>
+            <p className="tour-lede">Connectors, keys, memory and rules from your computer, so agents here work as they do there. Logins are not copied. Later: Settings › Your computer.</p>
             <div className="import-list">
-              <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} />
+              <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} />
             </div>
-            <Footer onNext={next} onBack={back} />
+            <div className="tour-foot">
+              <button type="button" className="btn ghost" onClick={back}>
+                Back <kbd>←</kbd>
+              </button>
+              <button type="button" className="btn primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
+                {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
+              </button>
+            </div>
           </section>
         )}
 

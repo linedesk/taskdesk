@@ -3838,6 +3838,10 @@ a.ib-at:hover { text-decoration: underline; }
 .import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .import-tick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .import-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; }
+/* In the tour: the whole list, one line per part (the detail cut, whole in its tooltip); the page scrolls, not the list. */
 .tour-card .import-list { text-align: left; }
-.tour-card .import-list .mgroup { max-height: 40vh; overflow: auto; }
 .tour-card .import-list .mgroup > * { flex-shrink: 0; }
+.tour-card .import-list .mgroup-head { padding-top: 10px; padding-bottom: 10px; }
+.tour-card .import-list .set-row { padding-top: 7px; padding-bottom: 7px; min-height: 0; }
+.tour-card .import-list .set-label-2 { min-width: 0; flex: 1; overflow: hidden; }
+.tour-card .import-list .set-sub { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
