@@ -133,7 +133,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 
 /** What a slash command's result needs to know of a task (slashout.ts). */
 async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
-  const window = task.contextWindow ?? (task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000));
+  const window = task.contextWindow ?? (task.channel === 'whatsapp' ? CHAT_WINDOW : getSettings(task.owner ?? currentPerson()).fullContext ? FULL_WINDOW : (compactWindow() ?? 400_000));
   const evs = getEvents(task.id);
   const d: SlashData = {
     title: task.title,
