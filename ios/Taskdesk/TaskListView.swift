@@ -926,7 +926,7 @@ struct TaskRow: View {
             Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
-            if task.bot != nil { BotGlyph().frame(width: 20, alignment: .trailing) }
+            if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
             } else if task.bot != nil {
@@ -1236,7 +1236,7 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 }
 
 /// Lucide "bot", drawn in the 24-unit grid: marks a Bot's row, left of the run time.
-struct BotGlyph: View {
+struct RobotMark: View {
     var body: some View {
         Canvas { ctx, size in
             let k = min(size.width, size.height) / 24
