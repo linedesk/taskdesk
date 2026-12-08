@@ -9,7 +9,7 @@ app, with its own tools and checklist.
 
 ```text
 Set up Taskdesk for me: follow https://github.com/taskdeskdev/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step.
-Do every step yourself; stop only for my clicks, my sign-ins and my passwords. Never ask me for a key or password in this chat.
+Do every step you can yourself. Use saved logins or credentials when available. Ask me only for sign-ins or approvals that need me. Never ask me to put a key or password in this chat.
 ```
 
 ## Rules for you
@@ -85,11 +85,11 @@ Start-Process $f
 The Windows app does not run Taskdesk on the computer yet: it connects to a Taskdesk server. Tell the person, then
 follow "Install on a server instead" below; the app's start page takes the join code.
 
-## 3. The person connects the model account
+## 3. Open the welcome tour
 
 Tell the person, in two lines: the app opens a short welcome tour. It asks their name and how they use Taskdesk, then
 connects the model account the agents think with (Claude, Codex, Antigravity, OpenRouter or a local model). The
-sign-in happens in the app; you never see it. Then GitHub (optional, skippable) and a minute of keyboard practice.
+sign-in happens in the app. Claude Code is recommended. They can connect a model later, skip GitHub, and skip keyboard practice.
 
 Wait until the person says the tour is done. Check that the service answers (macOS and Linux):
 
@@ -99,10 +99,7 @@ curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup-items | head -c 300
 
 ## 4. What happens next
 
-At the end of the tour the app opens Taskdesk's setup session: an agent inside Taskdesk with a checklist next to it.
-It goes through the rest with the person, one item at a time: GitHub, a server of their own (recommended, so agents
-keep working while this computer sleeps; it walks them through creating one), the desktop app's Chrome, connectors,
-passwords, mail, the phone app and more. Every item can be skipped.
+With a model connected, the tour opens a setup chat. The setup agent asks what the person wants to do first and walks them through the checklist one step at a time. It can help them set up GitHub, connect services they use, or create a private server so agents can keep working when their computer sleeps. Every step can be skipped. If the person connects a model later, they can start the setup chat from the checklist.
 
 ## 5. Hand over and stop
 
