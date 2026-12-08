@@ -92,8 +92,7 @@ import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { heavyHooks, heavyOn, heavyPoll } from './heavy.ts';
 
-const CLAUDE_BIN = process.env.TASKDESK_CLAUDE ?? findClaude();
-export const claudeBin = () => CLAUDE_BIN;
+export const claudeBin = () => process.env.TASKDESK_CLAUDE ?? findClaude();
 const MAX_AUTO_TURNS = 8;
 /** How long the orchestrator may think about one stop; after that the person decides (a hung judge never leaves a task in Working). */
 const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60_000;
@@ -1646,7 +1645,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(resumeAt ? { resumeSessionAt: resumeAt } : {}),
       // Checkpoints of the files the agent edits: rewind restores the code to any message (like Esc Esc in Claude Code).
       enableFileCheckpointing: true,
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       // Incognito: Claude Code's own prompt and nothing else (no CLAUDE.md, settings, memory, skills, hooks).
@@ -3127,7 +3126,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
       model,
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: o.readFiles ? ['user', 'project', 'local'] : [],
@@ -3496,7 +3495,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       model: task.model,
       resume: task.sessionId,
       enableFileCheckpointing: true,
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: [],
@@ -4654,7 +4653,7 @@ export async function askSmall(system: string, prompt: string, task?: Task): Pro
       model: 'haiku',
       // Router and folder picks are short classifications: low effort answers fast and seldom hits the timeout.
       effort: 'low',
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: [],
