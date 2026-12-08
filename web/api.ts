@@ -220,7 +220,8 @@ export const urlEditable = (p: Pick<ProviderStatus, 'kind' | 'editableUrl'>) => 
 export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */
 export type BugReportRow = { id: string; at: number; kind: 'bug' | 'idea'; source: string; status: string; text: string; summary: string | null; task: string | null; githubTask?: string | null };
-export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string };
+/** `more`: a rare choice of a "Taskdesk suggests" card, shown in its ⋯ menu (the key still works). */
+export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; more?: boolean };
 export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string };
 /** Which card button set a reminder: a "remind" next step of the done card, or a "remind" option of a question card. */
 export type RemindFrom = { step: number } | { askId: string; option: number };
@@ -595,7 +596,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language }) => call<Settings>('POST', '/api/settings', body),
   /** Taskdesk memory (server/memory.ts, docs/memory.md): the person's one store every engine shares. */
   memory: () => call<MemoryState>('GET', '/api/memory'),
   memoryNote: (name: string) => call<MemoryNote>('GET', `/api/memory/notes/${encodeURIComponent(name)}`),
@@ -822,7 +823,8 @@ export type MemoryNote = MemoryNoteMeta & { body: string; text: string };
 export type MemoryHit = { name: string; description: string; type: string | null; updated: string | null; score: number; excerpt: string };
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
-export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean };
+export type Language = 'en' | 'de';
+export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 /** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */

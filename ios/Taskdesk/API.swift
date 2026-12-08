@@ -672,6 +672,17 @@ struct API {
         }
     }
 
+    /// The Taskdesk network: a request got no answer through the node, which may hang on a network the phone has left
+    /// (MeshNet.restart). The node starts again; a read goes out once more over the new one, a change never (it may
+    /// have reached the server). nil: no second try.
+    private func overNewNode(_ r: URLRequest, method: String) async -> (Data, URLResponse)? {
+        guard let m = pairing.mesh else { return nil }
+        MeshNet.restart(m, reason: "a request got no answer")
+        guard method == "GET" else { return nil }
+        do { try await ready() } catch { return nil }
+        return try? await API.session.data(for: fresh(r))
+    }
+
     /// A request built earlier (a picture's, before the node restarted) against the node's current port and secret.
     func fresh(_ r: URLRequest) -> URLRequest {
         guard pairing.mesh != nil, let e = MeshNet.current, let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: true),
@@ -689,7 +700,7 @@ struct API {
         guard var r = request(path, method: method, body: body) else { throw APIError.notPaired }
         if method != "GET", API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
         if let timeout { r.timeoutInterval = timeout }
-        let data: Data, resp: URLResponse
+        var data: Data, resp: URLResponse
         do {
             (data, resp) = try await API.session.data(for: r)
         } catch let e as URLError where e.code == .cancelled && method == "GET" {
@@ -700,9 +711,18 @@ struct API {
             }
         } catch {
             ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
-            throw APIError.offline(error.localizedDescription)
+            guard let again = await overNewNode(r, method: method) else { throw APIError.offline(error.localizedDescription) }
+            (data, resp) = again
         }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        var code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // 502: the node's proxy did not reach the server (MeshNet.restart).
+        if code == 502, pairing.mesh != nil {
+            ErrorLog.add("\(method) \(API.logPath(path)): 502 from the Taskdesk network")
+            if let again = await overNewNode(r, method: method) {
+                (data, resp) = again
+                code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            }
+        }
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
             ErrorLog.add("\(method) \(API.logPath(path)): \(code) \(msg)")
@@ -758,6 +778,36 @@ struct API {
         var body: [String: Any] = ["email": a.email, "chrome": false]
         if let id = a.accountId { body["account"] = id }
         _ = try await send("/api/accounts/switch", method: "POST", body: body, timeout: 30)
+    }
+    /// Adding a Claude account on a shared server (accounts.ts `startAddAccount`, the web's `AddAccount` in Team.tsx):
+    /// start with the account's email (or `account` to sign a known one in again), ask for the state until it has
+    /// Claude's sign-in link, then send the code that page shows. Never a token in an answer.
+    func addAccount(email: String? = nil, account: String? = nil) async throws -> AddAccountFlow {
+        var body: [String: Any] = [:]
+        if let email { body["email"] = email }
+        if let account { body["account"] = account }
+        return try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add", method: "POST", body: body, timeout: 30))
+    }
+    func addAccountStatus(_ id: String) async throws -> AddAccountFlow {
+        try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add/\(API.pathPart(id))", method: "POST", body: [:]))
+    }
+    func addAccountCode(_ id: String, code: String) async throws -> AddAccountFlow {
+        try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add/\(API.pathPart(id))/code", method: "POST", body: ["code": code], timeout: 60))
+    }
+    func addAccountCancel(_ id: String) async throws {
+        _ = try await send("/api/accounts/add/\(API.pathPart(id))/cancel", method: "POST", body: [:])
+    }
+    /// A provider of a fixed kind with its default address and key name (`addsDefault` in routes/accounts.ts lets
+    /// anyone add the first of a kind; everything else stays with an admin on the web).
+    func addProvider(kind: String) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers", method: "POST", body: ["kind": kind], timeout: 35))
+    }
+    /// The person's own key for a provider on a shared server (the token store; never sent back). Empty removes it.
+    func setProviderKey(_ id: String, value: String) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers/\(API.pathPart(id))/key", method: "POST", body: ["value": value], timeout: 35))
+    }
+    static func pathPart(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s
     }
     func reloginAccount(_ id: String) async throws {
         let q = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id

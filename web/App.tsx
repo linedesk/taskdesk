@@ -61,6 +61,7 @@ import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
+import { langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -422,6 +423,12 @@ export function App() {
   const [setupList] = useSetupChecklist(60_000);
   // The apps box (AppsBox.tsx): hidden for good once the person closes it (their settings).
   const [appsClosed, setAppsClosed] = useState(true);
+  // The UI language (web/i18n.ts): English or German, each person's own.
+  const [lang] = useLang();
+  const changeLanguage = useCallback((next: Lang) => {
+    setLang(next);
+    api.saveSettings({ language: next }).catch(() => {});
+  }, []);
   useEffect(() => {
     api.settings().then((s) => setAppsClosed(s.appsBoxClosed === true), () => {});
   }, []);
@@ -486,12 +493,13 @@ export function App() {
   const tg = chat?.channels.find((c) => c.id === "telegram");
   const sl = chat?.channels.find((c) => c.id === "slack");
   const dc = chat?.channels.find((c) => c.id === "discord");
+  const em = chat?.channels.find((c) => c.id === "email");
   // The assistant's settings: the messenger it is linked on (WhatsApp first, as before), else the first one here.
-  const assistantSection = (): "whatsapp" | "telegram" | "slack" | "discord" => {
+  const assistantSection = (): "whatsapp" | "telegram" | "slack" | "discord" | "email" => {
     if (waOn && wa?.linked) return "whatsapp";
-    const linked = [tg, sl, dc].find((c) => c?.linked);
-    if (linked) return linked.id as "telegram" | "slack" | "discord";
-    return waOn ? "whatsapp" : ((tg ?? sl ?? dc)?.id as "telegram" | "slack" | "discord" | undefined) ?? "whatsapp";
+    const linked = [tg, sl, dc, em].find((c) => c?.linked);
+    if (linked) return linked.id as "telegram" | "slack" | "discord" | "email";
+    return waOn ? "whatsapp" : ((tg ?? sl ?? dc ?? em)?.id as "telegram" | "slack" | "discord" | "email" | undefined) ?? "whatsapp";
   };
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
@@ -588,6 +596,8 @@ export function App() {
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
+        // The UI language is the person's own (server); localStorage only makes the first paint right.
+        if (s.language) setLang(langOf(s.language));
       })
       .catch(() => {});
   }, []);
@@ -1804,7 +1814,8 @@ export function App() {
   // An open Inbox conversation shows its own session's chat on the right (its research, reasoning and your questions).
   const inboxSessionId = inboxThread ? inbox?.threads.find((t) => t.id === inboxThread)?.task : undefined;
   const inboxSession = inboxSessionId ? tasksAll.find((t) => t.id === inboxSessionId) ?? null : null;
-  const task = inboxSession ?? tasksAll.find((t) => t.id === selected) ?? null;
+  // An open conversation never borrows the last selected task: without a session of its own it shows InboxNoSession.
+  const task = inboxThread ? inboxSession : tasksAll.find((t) => t.id === selected) ?? null;
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
   const botsBoard = route.page === "bots";
@@ -2856,7 +2867,7 @@ export function App() {
       },
       ...TABS.map((t, i) => ({
         id: `tab-${t.id}`,
-        label: `Go to ${TAB_NAME[t.id]}`,
+        label: `Go to ${tr(TAB_NAME[t.id])}`,
         group: "View",
         keys: `⌘ ${i + 1}`,
         run: () => switchTab(t.id),
@@ -3272,6 +3283,15 @@ export function App() {
         run: () => setSettings("discord"),
       },
       {
+        id: "email",
+        label: em?.linked ? "Email…" : "Add Email…",
+        group: "Taskdesk",
+        keys: undefined,
+        hint: em?.linked ? "Your agent's mailbox" : "Talk to your agent by email",
+        when: !!em,
+        run: () => setSettings("email"),
+      },
+      {
         id: "find",
         label: "Find in this task",
         group: "This task",
@@ -3296,6 +3316,12 @@ export function App() {
         keys: "⌘ ,",
         hint: undefined,
         run: () => setSettings("behavior"),
+      },
+      {
+        id: "language",
+        label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen",
+        group: "Taskdesk",
+        run: () => changeLanguage(lang === "de" ? "en" : "de"),
       },
       {
         id: "help",
@@ -3430,6 +3456,8 @@ export function App() {
     stopTask,
     resumeTask,
     phone,
+    lang,
+    changeLanguage,
   ]);
   const runCmd = useCallback(
     (id: string) => {
@@ -3907,6 +3935,7 @@ export function App() {
     ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Devices", state: tg.linked ? "Linked" : undefined }] : []),
     ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Devices", state: sl.linked ? "Linked" : undefined }] : []),
     ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Devices", state: dc.linked ? "Linked" : undefined }] : []),
+    ...(em ? [{ id: "email" as const, label: "Email", group: "Devices", state: em.linked ? "Linked" : undefined }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -4232,6 +4261,8 @@ export function App() {
         return <MessengerPage id="slack" onChanged={loadChat} flash={flash} />;
       case "discord":
         return <MessengerPage id="discord" onChanged={loadChat} flash={flash} />;
+      case "email":
+        return <MessengerPage id="email" onChanged={loadChat} flash={flash} />;
       case "browser":
         return server ? (
           <>
@@ -4479,20 +4510,20 @@ export function App() {
               data-tip="Private sessions: they run only on this computer. Their chats, files, memory and connectors never reach the server."
             >
               <I.lock />
-              Private · this computer only
+              {tr("Private · this computer only")}
             </span>
           )}
         </div>
         {phone && (
           <div className="phone-head">
-            <h1>{phoneTab === "todos" ? "To-dos" : "Tasks"}</h1>
+            <h1>{tr(phoneTab === "todos" ? "To-dos" : "Tasks")}</h1>
           </div>
         )}
         {phone && phoneTab === "tasks" && (
           <nav className="phone-seg" aria-label="Views">
             {TABS.filter((t) => t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows").map((t) => (
               <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
-                {t.id === "workflows" ? "Flows" : t.label}
+                {tr(t.id === "workflows" ? "Flows" : t.label)}
                 {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
               </button>
             ))}
@@ -4503,11 +4534,11 @@ export function App() {
             type="button"
             className={`side-item ${creating ? "sel" : ""}`}
             onClick={() => setCreating(true)}
-            data-tip="New task · C"
+            data-tip={`${tr("New task")} · C`}
             data-hint="new"
           >
             <I.plus />
-            <span>New task</span>
+            <span>{tr("New task")}</span>
             <kbd>C</kbd>
           </button>
           <label className={`side-item search ${query ? "on" : ""}`}>
@@ -4516,15 +4547,15 @@ export function App() {
               ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search"
+              placeholder={tr("Search")}
               spellCheck={false}
             />
             {query ? (
               <button
                 type="button"
                 className="search-clear"
-                aria-label="Clear search"
-                data-tip="Clear search · esc"
+                aria-label={tr("Clear search")}
+                data-tip={`${tr("Clear search")} · esc`}
                 onClick={(e) => {
                   e.preventDefault();
                   setQuery("");
@@ -4551,10 +4582,10 @@ export function App() {
                   setCreating(false);
                   switchTab(t.id);
                 }}
-                data-tip={`${TAB_NAME[t.id]} · G ${t.key} · ⌘${i + 1}`}
+                data-tip={`${tr(TAB_NAME[t.id])} · G ${t.key} · ⌘${i + 1}`}
               >
                 <Icon />
-                <span>{TAB_NAME[t.id]}</span>
+                <span>{tr(TAB_NAME[t.id])}</span>
                 {rows.length > 0 && (
                   <span className="count">{rows.length}</span>
                 )}
@@ -4568,7 +4599,7 @@ export function App() {
           })}
           <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip="Inbox: mail and chats · G M">
             <I.tray />
-            <span>Inbox</span>
+            <span>{tr("Inbox")}</span>
             {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
           </button>
           <YourTodos
@@ -4605,7 +4636,7 @@ export function App() {
                 onClick={() => switchTab(t.id)}
                 data-tip={`G ${t.key} · ⌘${i + 1}`}
               >
-                {TAB_NAME[t.id]}
+                {tr(TAB_NAME[t.id])}
                 {t.id !== "archived" && byTab[t.id].length > 0 && (
                   <span className={`count ${t.id === "input" ? "strong" : ""}`}>
                     {byTab[t.id].length}
@@ -4622,7 +4653,7 @@ export function App() {
         </nav>
         {(TABS.find((t) => t.id === tab)?.icon || (mp && !onlyMine)) && (
           <div className="list-head">
-            <span>{TABS.find((t) => t.id === tab)?.icon ? TAB_NAME[tab] : ""}</span>
+            <span>{TABS.find((t) => t.id === tab)?.icon ? tr(TAB_NAME[tab]) : ""}</span>
             {mp && !onlyMine && (
               <nav className="who" role="radiogroup" aria-label="Whose tasks">
                 {(["mine", "all"] as const).map((w) => {
@@ -4655,7 +4686,7 @@ export function App() {
             </div>
           ) : list.length === 0 ? (
             <div className="side-empty">
-              {query ? `No task here matches “${query.trim()}”.` : EMPTY[tab][0]}
+              {query ? tr("No task here matches “{q}”.", { q: query.trim() }) : tr(EMPTY[tab][0])}
             </div>
           ) : (
             list.map((t) => {
@@ -4712,7 +4743,7 @@ export function App() {
                       {shown.key && <span className="srow-issue" title={`Linear issue ${shown.key}`}>{shown.key}</span>}
                       {t.place && t.place !== "mac" && <span className="srow-place" title={`Runs on ${placeLabel(hosts, t.place)}`}> · on {placeLabel(hosts, t.place)}</span>}
                       {t.placeWait && <span className="srow-wait" title={t.placeWait.reason}> · Waiting for room</span>}
-                      {v !== tab && <> · {TAB_NAME[v]}</>}
+                      {v !== tab && <> · {tr(TAB_NAME[v])}</>}
                       {v === "reminders" && t.remindAt && (
                         <> · back {whenText(t.remindAt)}</>
                       )}
@@ -4796,7 +4827,7 @@ export function App() {
         {showSetup(setupList) && setupList && !setupTaskOpen && (
           <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session · ⇧S">
             <span className="team-state" />
-            {setupList.agentTask ? "The setup agent is working" : `Set up Taskdesk: ${progress(setupList.items).open} open`}
+            {setupList.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList.items).open })}
             <kbd>⇧S</kbd>
           </button>
         )}
@@ -4836,6 +4867,8 @@ export function App() {
             name={me?.name || "You"}
             admin={!!(mp && me?.admin)}
             connected={connected}
+            lang={lang}
+            onLanguage={changeLanguage}
             onSettings={() => setSettings("general")}
             onUsage={() => setAccounts(true)}
             onShortcuts={() => setHelp(true)}
@@ -4860,7 +4893,7 @@ export function App() {
               </span>
               To-dos
             </button>
-            <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label="New task">
+            <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label={tr("New task")}>
               <span><I.plus /></span>
             </button>
             {server ? (
@@ -4893,7 +4926,7 @@ export function App() {
                 <I.back />
                 <span>Tasks</span>
               </button>
-              <span className="phone-new-title">New task</span>
+              <span className="phone-new-title">{tr("New task")}</span>
             </header>
           )}
           <NewSession
@@ -4938,15 +4971,15 @@ export function App() {
                 </button>
               </header>
             )}
-            <h2>{EMPTY[tab][0]}</h2>
-            <p className="muted">{EMPTY[tab][1]}</p>
+            <h2>{tr(EMPTY[tab][0])}</h2>
+            <p className="muted">{tr(EMPTY[tab][1])}</p>
             {(tab === "input" || tab === "working") && (
               <button
                 type="button"
                 className="btn primary"
                 onClick={() => setCreating(true)}
               >
-                <I.plus /> New task <kbd>C</kbd>
+                <I.plus /> {tr("New task")} <kbd>C</kbd>
               </button>
             )}
           </div>
@@ -5414,7 +5447,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
           {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Computer"}</span>}
           <span className={sys.cpuHigh ? "bad" : ""}>CPU {sys.cpu}%</span>
           <span className={sys.memLow ? "bad" : ""}>RAM {memPct}%</span>
-          <span className={diskBad ? "bad" : ""}>{hosts.length ? `${gbShort(sys.free)} free` : `Disk ${gb(sys.free)} free`}</span>
+          <span className={diskBad ? "bad" : ""}>{hosts.length ? tr("{n} free", { n: gbShort(sys.free) }) : tr("Disk {n} free", { n: gb(sys.free) })}</span>
         </div>
         {hosts.map((h) => (
           <HostLine key={h.id} host={h} />

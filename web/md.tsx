@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
+import { copyLine } from './copyline.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -61,13 +62,38 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
     const pre = btn.closest('pre');
     const code = pre?.querySelector('code') ?? pre;
     const text = (code?.textContent ?? '').replace(/\n$/, '');
-    void navigator.clipboard.writeText(text).then(() => flash(btn, 'Copy code'));
+    void navigator.clipboard.writeText(text).then(() => flash(btn, btn.closest('.copy-line') ? 'Copy' : 'Copy code'));
     return;
   }
   const inline = target.closest('code');
   if (!inline || inline.closest('pre') || inline.closest('a')) return;
   if ((window.getSelection()?.toString() ?? '') !== '') return;
   void navigator.clipboard.writeText(inline.textContent ?? '').then(() => flash(inline, 'Click to copy'));
+}
+
+/** A paragraph or list item that is only `code` (+ "(note)"): its own line with a Copy button (copyline.ts). Built with DOM calls, no HTML. */
+function toCopyLine(el: Element) {
+  let src = '';
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE) src += n.textContent ?? '';
+    else if (n instanceof Element && n.tagName === 'CODE') src += `\`${n.textContent ?? ''}\``;
+    else return;
+  }
+  const line = copyLine(src);
+  if (!line) return;
+  const box = document.createElement('span');
+  box.className = 'copy-line';
+  const code = document.createElement('code');
+  code.textContent = line.code;
+  box.appendChild(code);
+  if (line.note) {
+    const note = document.createElement('span');
+    note.className = 'copy-note';
+    note.textContent = line.note;
+    box.appendChild(note);
+  }
+  box.insertAdjacentHTML('beforeend', CODE_COPY.replace('Copy code', 'Copy').replace('Copy code', 'Copy'));
+  el.replaceChildren(box);
 }
 
 /** `onRun`: shell blocks (```bash, sh, zsh, console) get a Run button that hands their command to it. */
@@ -84,7 +110,8 @@ export function Md({ text, className, onRun }: { text: string; className?: strin
         pre.insertAdjacentHTML('afterbegin', shell && runs ? `<span class="code-btns">${CODE_RUN}${CODE_COPY}</span>` : CODE_COPY);
         if (shell) pre.classList.add('shell');
       }
-      for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a')) code.setAttribute('data-tip', 'Click to copy');
+      for (const el of frag.querySelectorAll('p, li')) toCopyLine(el);
+      for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a') && !code.closest('.copy-line')) code.setAttribute('data-tip', 'Click to copy');
       const box = document.createElement('div');
       box.appendChild(frag);
       return box.innerHTML;
