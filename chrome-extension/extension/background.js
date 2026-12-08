@@ -18,7 +18,7 @@ let ws = null
 let tabCount = 0
 let reconnectTimer = null
 let lastRx = 0
-const clients = new Map() // cid -> {label, discover, autoAttach, sessions: Map<sessionId, tabId>, tabSession: Map<tabId, sessionId>, shared: Set<tabId>}
+const clients = new Map() // cid -> {label, discover, autoAttach, sessions: Map<sessionId, tabId>, tabSession: Map<tabId, sessionId>, own: Set<tabId>, shared: Set<tabId>}
 const claims = new Map() // tabId -> {cid, label, since, lastAt, targetId, title, url}
 const attached = new Set() // tabIds the debugger is attached to
 const childTab = new Map() // child (oopif) sessionId -> tabId
@@ -26,8 +26,10 @@ const known = new Map() // tabId -> targetId, for destroyed events
 const log = (...a) => console.log('[taskdesk-bridge]', ...a)
 
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)) }
+// A client sees and uses only the tabs it opened (and their popups) and the tabs shared with it.
+const mayUse = (s, tabId) => !!s && (s.own.has(tabId) || s.shared.has(tabId))
 function state(cid, label) {
-  if (!clients.has(cid)) clients.set(cid, { label: label || '', discover: false, autoAttach: false, sessions: new Map(), tabSession: new Map(), shared: new Set() })
+  if (!clients.has(cid)) clients.set(cid, { label: label || '', discover: false, autoAttach: false, sessions: new Map(), tabSession: new Map(), own: new Set(), shared: new Set() })
   const s = clients.get(cid)
   if (label) s.label = label
   return s
@@ -153,7 +155,7 @@ async function pageTargets() {
   // Chrome refuses debugger access to its own pages and other extensions' pages, so those are not offered
   return all.filter((t) => t.type === 'page' && t.tabId != null && !/^(chrome|chrome-extension|chrome-untrusted|devtools|edge|about:(?!blank)|view-source|chrome-search)/.test(t.url))
 }
-const info = (t) => ({ targetId: t.id, type: 'page', title: t.title, url: t.url, attached: Boolean(t.attached), canAccessOpener: false, browserContextId: 'default' })
+const info = (t, openerId) => ({ targetId: t.id, type: 'page', title: t.title, url: t.url, attached: Boolean(t.attached), canAccessOpener: false, browserContextId: 'default', ...(openerId ? { openerId } : {}) })
 async function targetForTab(tabId, tries = 10) {
   for (let i = 0; i < tries; i++) {
     const t = (await pageTargets()).find((x) => x.tabId === tabId)
@@ -273,12 +275,12 @@ function dropClient(cid) {
   for (const tabId of s.tabSession.keys()) maybeDetach(tabId)
   if (changed) publishClaims()
 }
-async function virtualAttach(cid, t) {
+async function virtualAttach(cid, t, openerId) {
   const s = state(cid)
   const had = s.tabSession.get(t.tabId)
   if (had) return had // announced already (createTarget and onCreated both get here for an agent's own new tab)
   const sessionId = newSession(cid, t.tabId)
-  send({ cid, method: 'Target.attachedToTarget', params: { sessionId, targetInfo: { ...info(t), attached: true }, waitingForDebugger: false } })
+  send({ cid, method: 'Target.attachedToTarget', params: { sessionId, targetInfo: { ...info(t, openerId), attached: true }, waitingForDebugger: false } })
   return sessionId
 }
 
@@ -295,7 +297,7 @@ async function listTabs() {
   return tabs.filter((tab) => ok.has(tab.id)).map((tab) => {
     const c = claims.get(tab.id)
     const live = c && clients.has(c.cid) && now - c.lastAt < CLAIM_IDLE_MS
-    return { id: tab.id, title: tab.title || '', url: tab.url || '', active: !!tab.active, ...(live ? { claimedBy: { cid: c.cid, label: c.label || '' } } : {}) }
+    return { id: tab.id, targetId: ok.get(tab.id).id, title: tab.title || '', url: tab.url || '', active: !!tab.active, ...(live ? { claimedBy: { cid: c.cid, label: c.label || '' } } : {}) }
   })
 }
 async function shareTab(cid, tabId) {
@@ -312,6 +314,7 @@ async function shareTab(cid, tabId) {
 function unshareTab(cid, tabId) {
   const s = clients.get(cid); if (!s) return { ok: true }
   s.shared.delete(tabId)
+  if (s.own.has(tabId)) return { ok: true } // a tab the agent opened itself stays its own
   const sid = s.tabSession.get(tabId)
   if (sid) {
     s.sessions.delete(sid); s.tabSession.delete(tabId)
@@ -349,7 +352,7 @@ async function onMessage(m) {
   try {
     if (sessionId) {
       const tabId = s.sessions.get(sessionId) ?? childTab.get(sessionId)
-      if (tabId == null) throw new Error('unknown session ' + sessionId)
+      if (tabId == null || !s.tabSession.has(tabId) || !mayUse(s, tabId)) throw new Error('unknown session ' + sessionId)
       acquireClaim(tabId, cid, s.label)
       if (method === 'Page.bringToFront') return reply({}) // never steal focus
       try {
@@ -368,7 +371,7 @@ async function onMessage(m) {
       case 'Target.setDiscoverTargets':
         s.discover = params.discover
         reply({})
-        if (s.discover) for (const t of await pageTargets()) send({ cid, method: 'Target.targetCreated', params: { targetInfo: info(t) } })
+        if (s.discover) for (const t of await pageTargets()) if (mayUse(s, t.tabId)) send({ cid, method: 'Target.targetCreated', params: { targetInfo: info(t) } })
         return
       case 'Target.setAutoAttach':
         s.autoAttach = params.autoAttach
@@ -386,14 +389,15 @@ async function onMessage(m) {
         }
         return
       case 'Target.getTargets':
-        return reply({ targetInfos: (await pageTargets()).map(info) })
+        return reply({ targetInfos: (await pageTargets()).filter((t) => mayUse(s, t.tabId)).map((t) => info(t)) })
       case 'Target.getTargetInfo': {
-        const t = params.targetId ? await targetById(params.targetId) : (await pageTargets())[0]
+        const mine = (await pageTargets()).filter((t) => mayUse(s, t.tabId))
+        const t = params.targetId ? mine.find((x) => x.id === params.targetId) : mine[0]
         if (!t) throw new Error('no such target')
         return reply({ targetInfo: info(t) })
       }
       case 'Target.attachToTarget': {
-        const t = await targetById(params.targetId); if (!t) throw new Error('no such target')
+        const t = await targetById(params.targetId); if (!t || !mayUse(s, t.tabId)) throw new Error('no such target')
         acquireClaim(t.tabId, cid, s.label, t)
         const sid = newSession(cid, t.tabId)
         reply({ sessionId: sid })
@@ -411,16 +415,17 @@ async function onMessage(m) {
       }
       case 'Target.createTarget': {
         const tab = await chrome.tabs.create({ url: params.url || 'about:blank', active: false })
+        s.own.add(tab.id)
         acquireClaim(tab.id, cid, s.label, { url: params.url || 'about:blank' })
         const t = await targetForTab(tab.id)
         if (!t) { releaseClaim(tab.id, cid); throw new Error('tab did not appear') }
         acquireClaim(tab.id, cid, s.label, t)
-        if (s.autoAttach) await virtualAttach(cid, t)
         reply({ targetId: t.id })
+        if (s.autoAttach) await virtualAttach(cid, t)
         return
       }
       case 'Target.closeTarget': {
-        const t = await targetById(params.targetId); if (!t) throw new Error('no such target')
+        const t = await targetById(params.targetId); if (!t || !mayUse(s, t.tabId)) throw new Error('no such target')
         acquireClaim(t.tabId, cid, s.label, t)
         await chrome.tabs.remove(t.tabId)
         releaseClaim(t.tabId)
@@ -460,14 +465,15 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   scheduleTabCount()
   const t = await targetForTab(tab.id); if (!t) return
   known.set(t.tabId, t.id)
-  const owner = claims.get(tab.id)?.cid ?? null
   const opener = tab.openerTabId != null ? claims.get(tab.openerTabId)?.cid ?? null : null
+  const openerId = tab.openerTabId != null ? known.get(tab.openerTabId) : undefined
   for (const [cid, s] of clients) {
-    if (s.discover) send({ cid, method: 'Target.targetCreated', params: { targetInfo: info(t) } })
-    // Only the agent's own tabs: the ones it opened, popups of its tabs, and tabs shared with it. A tab the person
-    // opens stays theirs: no agent sees it unless it is shared.
-    const mine = owner === cid || (owner == null && (opener === cid || (tab.openerTabId != null && s.tabSession.has(tab.openerTabId))))
-    if (s.autoAttach && (mine || s.shared.has(tab.id))) await virtualAttach(cid, t)
+    // Only the agent's own tabs: the ones it opened, popups of a tab it drives, and tabs shared with it. A tab the
+    // person opens stays theirs: no agent sees it unless it is shared.
+    if (opener === cid && mayUse(s, tab.openerTabId)) s.own.add(tab.id)
+    if (!mayUse(s, tab.id)) continue
+    if (s.discover) send({ cid, method: 'Target.targetCreated', params: { targetInfo: info(t, openerId) } })
+    if (s.autoAttach) await virtualAttach(cid, t, openerId)
   }
 })
 chrome.tabs.onUpdated.addListener(async (tabId, change) => {
@@ -480,7 +486,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change) => {
     if (t.url) c.url = t.url
     publishClaims()
   }
-  for (const [cid, s] of clients) if (s.discover) send({ cid, method: 'Target.targetInfoChanged', params: { targetInfo: info(t) } })
+  for (const [cid, s] of clients) if (s.discover && mayUse(s, tabId)) send({ cid, method: 'Target.targetInfoChanged', params: { targetInfo: info(t) } })
 })
 chrome.tabs.onRemoved.addListener((tabId) => {
   scheduleTabCount()
@@ -489,9 +495,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   for (const [cid, s] of clients) {
     const top = s.tabSession.get(tabId)
     if (top) { s.sessions.delete(top); s.tabSession.delete(tabId) }
-    s.shared.delete(tabId)
+    const was = mayUse(s, tabId)
+    s.own.delete(tabId); s.shared.delete(tabId)
     const targetId = known.get(tabId)
-    if (s.discover && targetId) send({ cid, method: 'Target.targetDestroyed', params: { targetId } })
+    if (was && s.discover && targetId) send({ cid, method: 'Target.targetDestroyed', params: { targetId } })
   }
   known.delete(tabId)
 })

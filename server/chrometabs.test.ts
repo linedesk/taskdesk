@@ -54,8 +54,8 @@ test('chrome tabs: agents list and share the owner\'s tabs, late clients get the
     got.push(m);
     if (m.listTabs) {
       ext.send(JSON.stringify({ ctlReply: m.ctl, result: [
-        { id: 11, title: 'Invoice', url: 'https://bank.example/invoice', active: true },
-        { id: 12, title: 'Mail', url: 'https://mail.example', active: false, claimedBy: { cid: 99, label: 'Busy agent' } },
+        { id: 11, targetId: 'T11', title: 'Invoice', url: 'https://bank.example/invoice', active: true },
+        { id: 12, targetId: 'T12', title: 'Mail', url: 'https://mail.example', active: false, claimedBy: { cid: 99, label: 'Busy agent' } },
       ] }));
     } else if (m.shareTab != null) {
       ext.send(JSON.stringify({ cid: m.cid, method: 'Target.attachedToTarget', params: { sessionId: `c${m.cid}t${m.shareTab}`, targetInfo: { targetId: 'T11', type: 'page' }, waitingForDebugger: false } }));
@@ -92,6 +92,15 @@ test('chrome tabs: agents list and share the owner\'s tabs, late clients get the
   const shared = await call(asAgent, 'POST', '/api/chromebridge/tabs/11/share');
   assert.equal(shared.status, 200, JSON.stringify(shared.body));
   assert.equal(got.filter((m) => m.shareTab != null).length, 0);
+
+  // A tab is one task's: another task of the same person can neither share it nor take it back (item: shares belong to a task).
+  const asOther = { person: 'alice', actor: { kind: 'agent' as const, taskId: other.id, person: 'alice' } };
+  const steal = await call(asOther, 'POST', '/api/chromebridge/tabs/11/share');
+  assert.equal(steal.status, 409);
+  assert.match(String(steal.body.error), /another task/);
+  assert.equal((await call(asOther, 'DELETE', '/api/chromebridge/tabs/11/share')).status, 403);
+  const seenByOther = (await call(asOther, 'GET', '/api/chromebridge/tabs')).body.tabs as { id: number; shared: boolean; sharedWithOtherTask?: boolean }[];
+  assert.deepEqual(seenByOther.find((t) => t.id === 11), { ...seenByOther.find((t) => t.id === 11), shared: false, sharedWithOtherTask: true });
 
   // The task's client connects later: the share is replayed to it, not to another task's client.
   const connect = async (task: string) => {

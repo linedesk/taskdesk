@@ -76,9 +76,15 @@ needs one of them, its agent asks through Taskdesk's API (agents may call it; on
   connect later. A tab another agent uses is refused.
 - `DELETE /api/chromebridge/tabs/<id>/share` takes it back: the session detaches and the claim ends.
 
-`?task=<id>` names another task of the same person (default: the asking agent's own). The server sends `shareTab` /
-`unshareTab` / `listTabs` to the extension as control requests (`{ctl}` ... `{ctlReply}`); a client can never send them
-itself. Needs extension 1.1.0 or newer.
+`?task=<id>` names another task of the same person (default: the asking agent's own). A tab is shared with one task
+at a time: another task gets 409 when it shares it and 403 when it unshares it.
+
+Enforced in both places, so an agent that opens its own connection gets no further: the extension and the server's
+bridge let a client list, see events of, attach to, close or send commands to only its own tabs (and their popups)
+and the tabs shared with its task; after an unshare its sessions end and attaching again is refused. The server sends
+`shareTab` / `unshareTab` / `listTabs` as control requests (`{ctl}` ... `{ctlReply}`); a client can never send them.
+A task's connection proves its task with the service's signature (`&sig=`, HMAC with a key agents cannot read), so
+no agent can connect as another task. Needs extension 1.1.0 or newer.
 
 ## Standalone bridge (manual / testing)
 
