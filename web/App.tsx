@@ -4936,6 +4936,7 @@ export function App() {
     <Chat
       key={task.id}
       task={task}
+      setupSession={setupTaskOpen}
       events={events[task.id]}
       stream={streams[task.id] ?? ""}
       info={info[task.id] ?? null}

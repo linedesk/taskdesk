@@ -9,6 +9,9 @@ import { Logo } from './Logo.tsx';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { AddAccount } from './Team.tsx';
 
+/** Sent by the tour on Enter while the list of models is open. */
+export const TOUR_MODEL_NEXT = 'tour-model-next';
+
 type Pick = 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'local';
 const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind }[] = [
   { id: 'claude', label: 'Claude', note: 'Your Claude plan (Pro or Max): sign in in the browser.', kind: 'claude' },
@@ -28,7 +31,9 @@ async function ensure(kind: ProviderKind): Promise<ProviderStatus> {
 }
 
 /** `admin`: on a shared server, may add a Claude account here (Claude's sign-in page and its code, like ⇧A). */
-export function ConnectModel({ server, shared, admin = false, onKeys }: { server: boolean; shared: boolean; admin?: boolean; onKeys: (on: boolean) => void }) {
+export function ConnectModel({ server, shared, admin = false, onKeys, onBack }: { server: boolean; shared: boolean; admin?: boolean; onKeys: (on: boolean) => void; onBack: () => void }) {
+  // `sel`: the card marked on the list (Claude to start with); `pick`: the one that was confirmed with Next and now shows its sign-in.
+  const [sel, setSel] = useState<Pick>('claude');
   const [pick, setPick] = useState<Pick | null>(null);
   const [email, setEmail] = useState('');
   const [key, setKey] = useState('');
@@ -71,6 +76,15 @@ export function ConnectModel({ server, shared, admin = false, onKeys }: { server
     }
   };
 
+  // Enter on the list is Next (the tour's key handler sends it here while a card is marked).
+  useEffect(() => {
+    if (pick) return;
+    const go = () => choose(sel);
+    window.addEventListener(TOUR_MODEL_NEXT, go);
+    return () => window.removeEventListener(TOUR_MODEL_NEXT, go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pick, sel]);
+
   // A local model: show what the provider says until it is ready (the tour moves on by itself then).
   useEffect(() => {
     if (pick !== 'local' || !local) return;
@@ -104,20 +118,31 @@ export function ConnectModel({ server, shared, admin = false, onKeys }: { server
 
   if (!pick)
     return (
-      <div className="tm-grid">
-        {CHOICES.map((c, i) => (
-          <button type="button" key={c.id} className={`tm-card ${i === 0 ? 'rec' : ''}`} onClick={() => choose(c.id)}>
-            <Logo kind={c.kind} size={22} />
-            <span className="tm-text">
-              <b>
-                {c.label}
-                {i === 0 && <span className="tm-rec">Recommended</span>}
-              </b>
-              <span>{c.note}</span>
-            </span>
+      <>
+        <div className="tm-grid" role="radiogroup" aria-label="Model">
+          {CHOICES.map((c, i) => (
+            <button type="button" key={c.id} role="radio" aria-checked={sel === c.id} className={`tm-card ${sel === c.id ? 'sel' : ''}`} onClick={() => setSel(c.id)}>
+              <Logo kind={c.kind} size={22} />
+              <span className="tm-text">
+                <b>
+                  {c.label}
+                  {i === 0 && <span className="tm-rec">Recommended</span>}
+                </b>
+                <span>{c.note}</span>
+              </span>
+              <span className="tm-radio" aria-hidden />
+            </button>
+          ))}
+        </div>
+        <div className="tour-foot">
+          <button type="button" className="btn ghost" onClick={onBack}>
+            Back <kbd>←</kbd>
           </button>
-        ))}
-      </div>
+          <button type="button" className="btn primary" onClick={() => choose(sel)}>
+            Next <kbd>↵</kbd>
+          </button>
+        </div>
+      </>
     );
 
   const c = CHOICES.find((x) => x.id === pick)!;

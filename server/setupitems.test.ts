@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MANDATORY, SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -57,12 +57,10 @@ test('on a server: model, GitHub, passwords and the phone first, then the rest i
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });
 
-test('the model account is the only mandatory item, and it cannot be put off', () => {
-  assert.deepEqual(SETUP_ITEMS.filter((i) => !i.optional).map((i) => i.id), ['model']);
-  assert.equal(MANDATORY, 'model');
+test('the model account can be left for later, declined, or completed', () => {
   const empty: Stored = { skipped: {}, done: {} };
-  assert.deepEqual(applyAction(empty, 'model', 'skip', 'person'), empty);
-  assert.deepEqual(applyAction(empty, 'model', 'decline', 'agent'), empty);
+  assert.equal(resolveOne('model', undefined, applyAction(empty, 'model', 'skip', 'person')).state, 'skipped');
+  assert.equal(resolveOne('model', undefined, applyAction(empty, 'model', 'decline', 'agent')).state, 'declined');
   assert.equal(applyAction(empty, 'model', 'done', 'agent').done.model?.by, 'agent');
   assert.equal(applyAction(empty, 'whatsapp', 'skip', 'person').skipped.whatsapp !== undefined, true);
 });
@@ -94,7 +92,8 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.match(p, /"action": "decline"/);
     assert.match(p, /No, I don't need it/);
     assert.match(p, /more model accounts/);
-    assert.match(p, /model account \(id `model`\) is mandatory\. For it offer neither "Later" nor "No"/);
+    assert.match(p, /recommend Claude Code/);
+    assert.match(p, /Wait for their reply before proposing settings/);
     // report_done takes at most 6 next steps: the open items go into one step, not one each.
     assert.match(p, /at most 6 in all/);
     assert.doesNotMatch(p, /one "Set up <item> later" for each item/);

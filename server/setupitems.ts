@@ -332,11 +332,7 @@ export const openItems = (items: SetupItem[], statuses: ItemStatus[]) => items.f
 export type Action = 'done' | 'undone' | 'skip' | 'decline' | 'unskip';
 export const ACTIONS: Action[] = ['done', 'undone', 'skip', 'decline', 'unskip'];
 /** A change to the stored part. `by` only for done. */
-/** The one item that cannot wait: without a model account no agent runs, so "later" and "no" do not apply to it. */
-export const MANDATORY: ItemId = 'model';
-
 export function applyAction(s: Stored, id: ItemId, action: Action, by: 'agent' | 'person', note?: string, now = Date.now()): Stored {
-  if (id === MANDATORY && (action === 'skip' || action === 'decline')) return s;
   const skipped = { ...s.skipped };
   const declined = { ...(s.declined ?? {}) };
   const done = { ...s.done };
