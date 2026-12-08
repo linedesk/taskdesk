@@ -267,7 +267,7 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
       if (e.status !== 404) throw e
     }
   }
-  return { cursor, threads: [...threads, ...history], inbox: inbox.ids, unread: unread.ids, inboxComplete: inbox.complete && unread.complete, ...(catchup ? { catchup: true } : {}) }
+  return { cursor, threads: [...threads, ...history], inbox: inbox.ids, unread: unread.ids, inboxComplete: inbox.complete, unreadComplete: unread.complete, ...(catchup ? { catchup: true } : {}) }
 }
 
 /** The mirror reads at most this many pages of 100 inbox threads, and adds at most MIRROR_FETCH unknown ones per run. */
@@ -593,7 +593,7 @@ export async function sendReply(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
 }
 
 /** What the person does in the Inbox, done in the real mailbox too (Gmail: labels; Slack: read). Actions: `archive` (out of
- *  the inbox), `inbox` (back in it), `read`, `unread`. Slack has no inbox: only `read` (conversations.mark up to `ts`).
+ *  the inbox), `inbox` (back in it), `read`, `unread`. Slack has no inbox: only `read` of a direct message (conversations.mark up to `ts`).
  *  {channel, connector, account, ext, action, ts?} */
 const GMAIL_LABELS = { archive: { removeLabelIds: ['INBOX'] }, inbox: { addLabelIds: ['INBOX'] }, read: { removeLabelIds: ['UNREAD'] }, unread: { addLabelIds: ['UNREAD'] } }
 export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
@@ -605,8 +605,10 @@ export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {}
       await getJson(fetcher, `${GMAIL}/threads/${encodeURIComponent(a.ext)}/modify`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(GMAIL_LABELS[a.action]) })
       return { ok: true }
     }
-    if (kind === 'slack' && a.action === 'read' && a.ext && a.ts) {
-      const channel = String(a.ext).split(':')[0]
+    // Only a direct message (ext = the channel alone): in a channel or a sub-thread, conversations.mark would mark the
+    // whole channel read up to that time, also messages the person has not seen.
+    if (kind === 'slack' && a.action === 'read' && a.ext && a.ts && !String(a.ext).includes(':')) {
+      const channel = String(a.ext)
       const r = await fetcher(`${SLACK}conversations.mark`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${slackToken(c)}`, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },

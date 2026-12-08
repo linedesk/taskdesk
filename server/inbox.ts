@@ -427,7 +427,7 @@ export function markMirrored(person: string | null, id: string, now = Date.now()
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) return;
-  t.mirroredAt = now;
+  t.mirroredAt = now || undefined;
   save(person, data);
 }
 
@@ -437,7 +437,7 @@ export function markMirrored(person: string | null, id: string, now = Date.now()
  * ago (`MIRROR_QUIET`: the list may be older than that change). `complete`: the whole inbox was listed (else nothing is
  * taken as archived). Returns how many threads changed.
  */
-export function applyMirror(person: string | null, sourceId: string, m: { inbox: string[]; unread: string[]; complete: boolean }, now = Date.now()): number {
+export function applyMirror(person: string | null, sourceId: string, m: { inbox: string[]; unread: string[]; complete: boolean; unreadComplete?: boolean }, now = Date.now()): number {
   const data = readInbox(person);
   const inbox = new Set(m.inbox);
   const unread = new Set(m.unread);
@@ -452,7 +452,8 @@ export function applyMirror(person: string | null, sourceId: string, m: { inbox:
         t.snoozeUntil = undefined;
         if (t.state === 'done') t.state = t.draft ? 'draft' : 'needs';
       }
-      t.unread = unread.has(t.ext);
+      // Read state only from a whole list of the unread ones (a cut list would mark the rest read).
+      if (m.unreadComplete ?? m.complete) t.unread = unread.has(t.ext);
     } else if (m.complete && t.state !== 'done' && !t.snoozeUntil) {
       t.state = 'done';
       t.unread = false;

@@ -349,7 +349,7 @@ test('the mirror: what the person does goes to Gmail and Slack, and the Gmail in
   assert.deepEqual(sync.syncSources(inbox.readInbox(null).sources).find((x) => x.id === src.id)!.known, []);
   const now = Date.now();
   // A thread found in the Gmail inbox by the mirror is history (no session); one the person wrote last waits (Handled).
-  const r = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [m('a'), { ...m('b'), history: true }, { ...m('c', true), history: true }], inbox: ['a', 'b', 'c'], unread: ['a'], inboxComplete: true }], now);
+  const r = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [m('a'), { ...m('b'), history: true }, { ...m('c', true), history: true }], inbox: ['a', 'b', 'c'], unread: ['a'], inboxComplete: true, unreadComplete: true }], now);
   const th = (ext: string) => inbox.readInbox(null).threads.find((t) => t.source === src.id && t.ext === ext)!;
   assert.deepEqual(r.map((x) => x.id), [th('a').id], 'only the really new message gets a session');
   assert.equal(th('c').state, 'handled');
@@ -362,6 +362,8 @@ test('the mirror: what the person does goes to Gmail and Slack, and the Gmail in
   assert.deepEqual([th('b').state, th('c').state, th('a').unread], ['done', 'done', false]);
   inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: ['b'], complete: true }, now);
   assert.deepEqual([th('b').state, th('b').unread], ['needs', true]);
+  inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: [], complete: true, unreadComplete: false }, now);
+  assert.equal(th('b').unread, true, 'a cut unread list changes no read state');
   // Right after Taskdesk changed it in Gmail, an older list does not undo it.
   inbox.markMirrored(null, th('b').id, now);
   await api('POST', `/api/inbox/threads/${th('b').id}`, { state: 'done' });

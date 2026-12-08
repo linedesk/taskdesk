@@ -103,9 +103,13 @@ export async function mirrorInCode(person: string | null, t: Pick<InboxThread, '
   for (const action of actions) {
     try {
       const r = (await kit(person, { mirror: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext, action, ...(ts ? { ts } : {}) } })) as { ok?: boolean; error?: string };
-      if (r && r.ok === false) console.error(`[inbox] ${action} ${t.id}: ${r.error}`);
+      if (r && r.ok === false) {
+        console.error(`[inbox] ${action} ${t.id}: ${r.error}`);
+        markMirrored(person, t.id, 0); // not done there: the next sync shows the mailbox as it really is
+      }
     } catch (e) {
       console.error(`[inbox] ${action} ${t.id}: ${(e as Error).message}`);
+      markMirrored(person, t.id, 0);
     }
   }
 }
@@ -121,6 +125,21 @@ export async function readableConnectors(person: string | null): Promise<Readabl
  * Writes one run's results into the Inbox: the threads (merged by message id), each channel's cursor and state.
  * Returns the threads with a new message from someone else that need their session (not automatic mail).
  */
+/** Sorting turns for automatic mail cost a model call each: at most SORTING_PER_DAY per person and day; the rest waits in
+ *  FYI (the person sorts it with E, or the next day's turns). */
+export const SORTING_PER_DAY = 80;
+const sortingDay = new Map<string, { day: string; n: number }>();
+const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
+function sortingLeft(person: string | null, now: number): number {
+  const c = sortingDay.get(person ?? '');
+  return SORTING_PER_DAY - (c && c.day === dayOf(now) ? c.n : 0);
+}
+function countSorting(person: string | null, n: number, now: number) {
+  if (!n) return;
+  const c = sortingDay.get(person ?? '');
+  sortingDay.set(person ?? '', { day: dayOf(now), n: (c && c.day === dayOf(now) ? c.n : 0) + n });
+}
+
 export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; triage?: boolean; archive?: boolean }[] {
   const research: { id: string; triage?: boolean; archive?: boolean }[] = [];
   const sorting: { id: string; triage: true }[] = [];
@@ -156,11 +175,12 @@ export function applyResults(person: string | null, results: SyncResult[], now =
         if (up.incoming && t.auto && before?.state === 'done') {
           // Recurring automatic mail already sorted to Done: Gmail put it in the inbox again, so out it goes again.
           archive.push({ id: up.id, archive: true });
+          markMirrored(person, up.id, now); // the mirror below must not open it again before the archive runs
         } else if (up.incoming && !r.catchup && !t.history) {
           if (!t.auto) {
             if (research.length < MAX_SESSIONS) research.push({ id: up.id });
             else capped++;
-          } else if (triage) sorting.push({ id: up.id, triage: true });
+          } else if (triage && sortingLeft(person, now) > sorting.length) sorting.push({ id: up.id, triage: true });
         }
       } catch (e) {
         failed = true;
@@ -168,13 +188,15 @@ export function applyResults(person: string | null, results: SyncResult[], now =
       }
     }
     // The mirror: archived or read in Gmail is the same here (inbox.ts applyMirror).
-    if (r.inbox) applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete }, now);
+    if (r.inbox) applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
     // A thread that could not be written is read again next time: the cursor stays.
     setSourceSync(person, r.id, { cursor: failed ? src.sync?.cursor : (r.cursor ?? src.sync?.cursor), at: now, ok: true, connector: src.connector });
   }
   if (capped) console.log(`[inbox-sync] ${person ?? 'this computer'}: ${capped} more new conversations wait without a session (at most ${MAX_SESSIONS} per run)`);
   // Sorting turns for automatic mail come after the people's messages and only in the room left.
-  return [...research, ...sorting.slice(0, Math.max(0, MAX_SESSIONS - research.length)), ...archive];
+  const sorted = sorting.slice(0, Math.max(0, MAX_SESSIONS - research.length));
+  countSorting(person, sorted.length, now);
+  return [...research, ...sorted, ...archive];
 }
 
 const running = new Set<string>();

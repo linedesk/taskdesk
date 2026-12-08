@@ -292,8 +292,9 @@ test('mirrorAction: Gmail labels for archive, inbox, read and unread; Slack mark
     ['/gmail/v1/users/me/threads/t9/modify', { removeLabelIds: ['UNREAD'] }],
     ['/gmail/v1/users/me/threads/t9/modify', { addLabelIds: ['UNREAD'] }],
   ])
-  assert.deepEqual(await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'D1:100.5', action: 'read', ts: '200.1' }, { fetcher, dir }), { ok: true })
+  assert.deepEqual(await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'D1', action: 'read', ts: '200.1' }, { fetcher, dir }), { ok: true })
   assert.deepEqual(calls.at(-1), ['/api/conversations.mark', { channel: 'D1', ts: '200.1' }])
+  assert.equal((await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'C1:100.5', action: 'read', ts: '200.1' }, { fetcher, dir })).skipped, true, 'a channel thread: never the whole channel')
   assert.equal((await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'D1', action: 'archive' }, { fetcher, dir })).skipped, true)
   const refused = async () => new Response('{"error":"forbidden"}', { status: 403 })
   assert.equal((await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: refused, dir })).ok, false)
