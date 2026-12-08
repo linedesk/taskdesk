@@ -85,7 +85,11 @@ export function Onboarding({
     if (screen !== 'model') return;
     load();
     const t = setInterval(load, 3000);
-    return () => clearInterval(t);
+    window.addEventListener('focus', load);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', load);
+    };
   }, [screen, load]);
   const ready = !!setup && (setup.models ? setup.models.ready : setup.claude && !!setup.login);
 
@@ -392,7 +396,7 @@ export function Onboarding({
                     Claude Code is not installed yet. Claude, OpenRouter and local models run on it (Codex and Antigravity bring their own): <code>curl -fsSL https://claude.ai/install.sh | bash</code>
                   </p>
                 )}
-                <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} onBack={back} />
+                <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} onBack={back} onConnected={load} />
                 {!server && joinServerApp() && (
                   <p className="tm-note">
                     Have a Taskdesk server? Its agents run there, with the server’s model accounts: join it with the link its setup gave you (taskdesk://join?…).{' '}

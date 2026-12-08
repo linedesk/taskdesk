@@ -42,6 +42,7 @@ import { getPerson, isMultiplayer } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { setLocalKey } from '../providers.ts';
 import { openTerminal } from '../terminal.ts';
+import { invalidateClaudeLogin } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { forwardedHost } from '../identity.ts';
@@ -200,7 +201,11 @@ export function register(router: Router) {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
       try {
-        return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: accountLoginCommand(String(body.email ?? ''), body.method) }) });
+        return json(res, 200, { terminalId: openTerminal({
+          cwd: os.homedir(),
+          command: accountLoginCommand(String(body.email ?? ''), body.method),
+          onExit: (code) => { if (code === 0) invalidateClaudeLogin(); },
+        }) });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }

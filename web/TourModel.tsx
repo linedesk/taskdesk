@@ -1,6 +1,7 @@
 // The tour's agent connection: pick a model account and connect it right here, without leaving the tour.
 // Claude (sign in in the browser), Codex or Google Antigravity (sign in), OpenRouter (an API key) or a local model (Ollama, LM Studio).
 // Sign-in opens in the browser. The terminal is an alternative, and keys go straight to the key store.
+import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, type ProviderKind, type ProviderStatus } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
@@ -32,7 +33,7 @@ async function ensure(kind: ProviderKind): Promise<ProviderStatus> {
 }
 
 /** `admin`: on a shared server, may add a Claude account here (Claude's sign-in page and its code, like ⇧A). */
-export function ConnectModel({ server, shared, admin = false, onKeys, onBack }: { server: boolean; shared: boolean; admin?: boolean; onKeys: (on: boolean) => void; onBack: () => void }) {
+export function ConnectModel({ server, shared, admin = false, onKeys, onBack, onConnected }: { server: boolean; shared: boolean; admin?: boolean; onKeys: (on: boolean) => void; onBack: () => void; onConnected: () => void }) {
   // `sel`: the card marked on the list (Claude to start with); `pick`: the one that was confirmed with Next and now shows its sign-in.
   const [sel, setSel] = useState<Pick>('claude');
   const [pick, setPick] = useState<Pick | null>(null);
@@ -220,7 +221,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack }: 
 
       {pick === 'claude' && server && (
         shared && admin ? (
-          teamClaude ? <AddAccount openBrowser onDone={(m) => setNote(m)} onCancel={() => setTeamClaude(false)} /> : (
+          teamClaude ? <AddAccount openBrowser onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
             <button type="button" className="btn primary" onClick={() => setTeamClaude(true)}>Sign in with Claude</button>
           )
         ) : <p className="tm-note">An admin can connect Claude for this server. You can connect another provider here.</p>
@@ -236,7 +237,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack }: 
             </div>
           )}
           {login && (
-            <TourSignIn provider={login.provider} spec={login.spec} tab={login.tab} terminal={showTerminal} cancel={cancelLogin} onRetry={reset} />
+            <TourSignIn provider={login.provider} spec={login.spec} tab={login.tab} terminal={showTerminal} cancel={cancelLogin} onConnected={onConnected} onRetry={reset} />
           )}
           <details className="tm-alternatives">
             <summary>Other ways to sign in</summary>
@@ -265,6 +266,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys, onBack }: 
           ) : (
             <button type="button" className="btn primary" disabled={busy} onClick={() => void authorizeOpenRouter()}>Sign in with OpenRouter</button>
           )}
+          {openRouterUrl && <CopySignInLink key={openRouterUrl} url={openRouterUrl} />}
           {openRouterUrl && <button type="button" className="btn sm" disabled={busy} onClick={() => void authorizeOpenRouter()}>Start again</button>}
         </div>
       )}

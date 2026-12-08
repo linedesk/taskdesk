@@ -1,6 +1,7 @@
 // Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their taskdesk on
 // the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
+import { CopySignInLink } from './CopySignInLink.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
@@ -211,6 +212,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
             <a className="btn sm primary" href={flow.url} target="_blank" rel="noreferrer" data-here="">
               Open sign-in page <I.external />
             </a>
+            <CopySignInLink key={flow.url} url={flow.url} />
           </div>
           <div className="team-add-step">
             <span className="team-step-n">2</span>

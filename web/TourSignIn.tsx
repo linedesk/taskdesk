@@ -1,14 +1,16 @@
+import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { wsUrl } from './api.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { tourSignIn, type BrowserProvider } from './tourSignIn.ts';
 
-export function TourSignIn({ provider, spec, tab, terminal, cancel, onRetry }: {
+export function TourSignIn({ provider, spec, tab, terminal, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
   spec: TermSpec;
   tab: Window | null;
   terminal: boolean;
   cancel: React.RefObject<(() => void) | null>;
+  onConnected: () => void;
   onRetry: () => void;
 }) {
   const [link, setLink] = useState<ReturnType<typeof tourSignIn>>(null);
@@ -46,6 +48,7 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onRetry }: {
       if (msg.type === 'exit') {
         finished = true;
         setExit(msg.code);
+        if (msg.code === 0) onConnected();
         if (!opened) tab?.close();
       }
     };
@@ -60,7 +63,7 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onRetry }: {
       cancel.current = null;
       if (!opened) tab?.close();
     };
-  }, [provider, spec.id, tab, cancel]);
+  }, [provider, spec.id, tab, cancel, onConnected]);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -84,18 +87,22 @@ export function TourSignIn({ provider, spec, tab, terminal, cancel, onRetry }: {
         <>
           <div className="tm-actions">
             <a className="btn primary" href={link.url} target="_blank" rel="noreferrer" data-here="">Open sign-in page</a>
+            <CopySignInLink key={link.url} url={link.url} />
             {link.code && (
               <button type="button" className="btn" aria-label="Copy sign-in code" onClick={() => {
                 void navigator.clipboard.writeText(link.code!).then(() => setCopied(true)).catch(() => {});
               }}>{link.code} · {copied ? 'Copied' : 'Copy'}</button>
             )}
           </div>
-          <p className="tm-note">{link.code ? 'Enter this one-time code on the sign-in page.' : 'Finish signing in in your browser, then return here.'}</p>
+          <p className="tm-note">{link.code ? 'Enter this one-time code on the sign-in page.' : 'Finish signing in in your browser. Taskdesk checks the connection automatically.'}</p>
           {link.pasteCode && (
-            <form className="tm-row" onSubmit={submit}>
-              <input aria-label="Authorization code" placeholder="Code from the sign-in page" autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
-              <button className="btn" disabled={!code.trim()}>{submitted ? 'Send again' : 'Confirm code'}</button>
-            </form>
+            <details className="tm-alternatives">
+              <summary>Use a sign-in code instead</summary>
+              <form className="tm-row" onSubmit={submit}>
+                <input aria-label="Authorization code" placeholder="Code from the sign-in page" autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+                <button className="btn" disabled={!code.trim()}>{submitted ? 'Send again' : 'Confirm code'}</button>
+              </form>
+            </details>
           )}
         </>
       ) : (
