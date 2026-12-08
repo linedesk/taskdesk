@@ -3273,6 +3273,8 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 
 /* ⓘ with a hover card (InfoTip in web/ui.tsx). */
 .infotip { position: relative; display: inline-flex; vertical-align: middle; }
+/* The ⓘ after a settings row's label (SetSwitch, SetRow in web/Settings.tsx), close to the label. */
+.set-info { display: inline-flex; margin-left: -4px; }
 .infotip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
 .infotip-btn:hover, .infotip:focus-within .infotip-btn { color: var(--ink); background: var(--surface-hover); }
 .infotip-card {
