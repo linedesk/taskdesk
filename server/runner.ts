@@ -923,7 +923,7 @@ function botPeers(t: Task): string[] {
   const co = (b.company ?? '').trim().toLowerCase();
   return listTasks()
     .filter((o) => o.id !== t.id && o.bot && o.bot.unit?.toLowerCase() === unit && (o.bot.company ?? '').trim().toLowerCase() === co && (o.status !== 'archived' || !!o.workflow?.jobs?.length))
-    .map((o) => `${o.bot!.face} ${o.bot!.name}`)
+    .map((o) => `${/^g:/.test(o.bot!.face) ? '' : o.bot!.face + ' '}${o.bot!.name}`)
     .sort();
 }
 

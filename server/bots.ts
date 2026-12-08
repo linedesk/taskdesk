@@ -43,7 +43,7 @@ export type Bot = {
 
 export type Spend = { at: number; usd: number; what: string };
 
-const FACES = ['🤖', '🛠️', '🩺', '🌱', '📬', '📞', '🧹', '🛡️', '📈', '🧭'];
+const FACES = ['g:ghost:blue', 'g:bolt:orange', 'g:flask:purple', 'g:planet:teal', 'g:bulb:yellow', 'g:owl:green', 'g:atom:pink', 'g:star:red', 'g:cloud:blue', 'g:brush:teal'];
 export { slugOf };
 
 /** Whether an agent's change would raise a Bot's budget. Agents may change every other field of a Bot (also their
@@ -74,7 +74,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (![0, 1, 2, 3].includes(l)) return { error: 'The level is 0 (watch and tell), 1 (propose), 2 (merge on green) or 3 (deploy).' };
     level = l as Level;
   }
-  const face = str(body.face, 8) || prev?.face || FACES[[...taskId].reduce((a, c) => a + c.charCodeAt(0), 0) % FACES.length];
+  const face = str(body.face, 40) || prev?.face || FACES[[...taskId].reduce((a, c) => a + c.charCodeAt(0), 0) % FACES.length];
   const dir = prev?.dir ?? botDirOf(name, taskId);
   const metricText = str(body.metric, 120);
   const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (prev?.metric ?? null);
@@ -306,7 +306,7 @@ export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string,
   const teamNote = crew
     ? `\n\nYour team: ${crew.join(', ')}. Your thread works like a group chat: each of them may write in it, and a message from anyone but ${names!.owner} starts with who wrote it. Answer the person who asked, by name, and keep the others in the loop when it concerns them; input of one is not a decision of the others when they disagree: say so and ask the manager. ${b.notify === 'team' ? `When you need someone, your card goes to everyone on the team: the first answer counts.` : `Your manager is ${names!.manager}: your cards go to ${names!.manager}'s Needs you, so address them to ${names!.manager}; ask the others only by name in your message.`}`
     : '';
-  return `[Taskdesk: you are the Bot "${b.name}" ${b.face}, a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
+  return `[Taskdesk: you are the Bot "${b.name}"${/^g:/.test(b.face) ? '' : ' ' + b.face}, a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
 
 Your job: ${b.job}${companyLine(b.company)}${unitNote}
 

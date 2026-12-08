@@ -41,7 +41,7 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
   updateTask(task.id, { ownerOffer: { to, from: task.owner, at: Date.now() } });
   const from = getPerson(task.owner)?.name ?? task.owner;
   activity(task.id, 'schedule', `Offered to ${p.name}: it is theirs once they take it over`, { by: byOf(ctx, task.id) });
-  void notifyPerson(to, `Take over ${task.bot.face} ${task.bot.name}?`, `${from} hands this Bot over to you. Open its settings to take it over.`).catch(() => {});
+  void notifyPerson(to, `Take over ${/^g:/.test(task.bot.face) ? '' : task.bot.face + ' '}${task.bot.name}?`, `${from} hands this Bot over to you. Open its settings to take it over.`).catch(() => {});
   return { offered: to };
 }
 
