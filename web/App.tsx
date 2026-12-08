@@ -36,7 +36,7 @@ import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
-import { ago, folderName } from "./md.tsx";
+import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
@@ -204,6 +204,15 @@ const nextRun = (t: Task) =>
     ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
     : null;
 /** One word for a row's state (the sidebar's status dot, chip or edge bar). */
+/** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */
+function RowTimer({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return <span className="srow-time" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
+}
 /** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
 function rowStatus(t: Task, v: View, run: number | null | undefined): string {
   const word = rowWord(t, v, needsYou(t), !!run);
@@ -5041,6 +5050,7 @@ export function App() {
                   }
                   className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
                   data-k={rowKind(t, v, needsYou(t))}
+                  title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
@@ -5062,15 +5072,17 @@ export function App() {
                       {isPriority(t, now) && priorityLeft(t, now) && <span className="srow-prio-left">{priorityLeft(t, now)}</span>}
                     </span>
                     {(() => {
-                      const st = rowStatus(t, v, run);
-                      return st || theirs ? (
+                      // Every row has a second line: one status word (web/rowstatus.ts), never empty. The coloured dot sits left of both lines.
+                      const st = rowStatus(t, v, run) || tr("Done");
+                      return (
                         <span className="srow-st" title={st}>
-                          {theirs && <span className="srow-owner">{personName(t.owner)}{st ? " · " : ""}</span>}
+                          {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
                           <span className="srow-st-text">{st}</span>
                         </span>
-                      ) : null;
+                      );
                     })()}
                   </span>
+                  {t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
