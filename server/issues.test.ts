@@ -252,6 +252,23 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
 
   // "Let an agent do it" from the card: the issue goes to the agent.
   assert.equal(issues.issueOfCard(task.id, 0)?.id, pay.id);
+
+  // The agent's task reports done: the issue is done and its card to-do is ticked, so no later sync opens it again.
+  issues.startedByAgent('ann', pay.id, 'agenttask1');
+  issues.issuesDone('agenttask1');
+  assert.equal(issueOnCard(task.id, 0)?.done, true);
+  issues.syncCardTodos(task.id);
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'done', 'a finished hand-over stays done');
+
+  // The owner reopens it: the card follows.
+  issues.updateIssue(ann, pay.id, { status: 'todo' });
+  assert.equal(issueOnCard(task.id, 0)?.done, undefined);
+
+  // A newer card that drops an issue someone worked on keeps it as a plain issue (not "won't do").
+  store.addEvent(task.id, { kind: 'done', summary: 'Third', links: [], todos: [{ text: 'Something else' }] } as never);
+  const kept = issues.findIssue('ann', pay.id)!;
+  assert.notEqual(kept.status, 'canceled');
+  assert.equal(kept.card, undefined);
 });
 
 const issueOnCard = (taskId: string, i: number) => (store.getEvents(taskId).findLast((e) => e.kind === 'done') as { todos?: { done?: boolean }[] } | undefined)?.todos?.[i];

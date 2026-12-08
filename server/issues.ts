@@ -414,7 +414,7 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   if (error) throw new Error(error);
   apply(f, i, set, byOf(actor));
   save(f);
-  pushToCard(i);
+  pushToCard(i, actor.person);
   return i;
 }
 
@@ -432,7 +432,7 @@ export function removeIssue(person: string | null, ref: string) {
   removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
   save(f);
   // A done card's to-do that is deleted is no longer open on its card either (else the card would bring it back).
-  if (i.card) pushToCard({ ...i, status: 'canceled' });
+  if (i.card) pushToCard({ ...i, status: 'canceled' }, person);
 }
 
 /** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
@@ -451,7 +451,7 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   if (f.issues.some((x) => x.key === back.key)) back.key = nextKey(f, back.group);
   f.issues.push(back);
   save(f);
-  pushToCard(back);
+  pushToCard(back, person);
   return back;
 }
 
@@ -611,13 +611,16 @@ const closed = (s: IssueStatus) => s === 'done' || s === 'canceled';
 /** The agent reported its task done: its issues are done. */
 export function issuesDone(taskId: string) {
   const f = load();
-  let changed = false;
+  const done: Issue[] = [];
   for (const i of f.issues) {
     if (i.agentTask !== taskId || closed(i.status)) continue;
     apply(f, i, { status: 'done' }, 'agent');
-    changed = true;
+    done.push(i);
   }
-  if (changed) save(f);
+  if (!done.length) return;
+  save(f);
+  // A done card's to-do follows, else the card's open to-do would open the issue again (syncCardTodos).
+  for (const i of done) pushToCard(i);
 }
 
 /** Keeps the issues in step with their task: the title of an issue Taskdesk made, Done on Archive, the folder's group,
@@ -625,6 +628,7 @@ export function issuesDone(taskId: string) {
 export function syncFromTask(task: Task) {
   const f = load();
   let changed = false;
+  const pushed: Issue[] = [];
   for (const i of f.issues) {
     if (i.agentTask !== task.id) continue;
     if (i.auto && task.bot) {
@@ -649,16 +653,19 @@ export function syncFromTask(task: Task) {
     }
     if (task.status === 'archived' && !closed(i.status)) {
       apply(f, i, { status: 'done' }, 'taskdesk');
+      pushed.push(i);
       changed = true;
     }
   }
   if (changed) save(f);
+  for (const i of pushed) pushToCard(i);
 }
 
 /** The task is gone: an issue Taskdesk made for it goes too; one handed to it goes back to the list, undone. */
 export function taskGone(taskId: string) {
   const f = load();
   let changed = false;
+  const pushed: Issue[] = [];
   for (const i of [...f.issues]) {
     if (i.agentTask !== taskId) {
       if (i.taskId === taskId) delete i.taskId, (changed = true);
@@ -671,9 +678,12 @@ export function taskGone(taskId: string) {
       delete i.agentTask;
       // An agent's issue goes back to the backlog; a person's own (an old to-do they handed over) stays theirs.
       if (!closed(i.status)) apply(f, i, i.assignee === 'agent' || !i.assignee ? { status: 'backlog', assignee: null } : i.status === 'progress' ? { status: 'todo' } : {}, 'taskdesk');
+      // Its card forgets the gone task too, else the next sync writes it back.
+      if (i.card) pushed.push(i);
     }
   }
   if (changed) save(f);
+  for (const i of pushed) pushToCard(i);
 }
 
 /** Bots' companies are groups (one list for both): made once at start, and when a Bot gets a new company. */
@@ -819,7 +829,10 @@ export function syncCardTodos(taskId: string): boolean {
   });
   for (const i of mine) {
     if (used.has(i)) continue;
-    if (!closed(i.status) && i.assignee === owner && !i.agentTask) apply(f, i, { status: 'canceled' }, 'taskdesk');
+    // The newer card no longer lists it: won't do, but only while nobody worked on it (still To do, no edit by a
+    // person); else it stays as a plain issue, without its card.
+    const untouched = i.status === 'todo' && (i.activity ?? []).every((a) => a.by === 'taskdesk');
+    if (untouched && i.assignee === owner && !i.agentTask) apply(f, i, { status: 'canceled' }, 'taskdesk');
     delete i.card;
     changed = true;
   }
@@ -829,9 +842,13 @@ export function syncCardTodos(taskId: string): boolean {
 }
 
 /** An issue of a done card changed here: its to-do on the card follows (ticked when the issue is done or won't do). */
-function pushToCard(i: Issue) {
+function pushToCard(i: Issue, person?: string | null) {
   const c = i.card;
   if (!c) return;
+  // Only the card task's own person (or Taskdesk itself) changes its card: a teammate who sees the issue in a shared
+  // group must not rewrite another person's chat.
+  const owner = getTask(c.task)?.owner;
+  if (person && owner && owner !== person) return;
   const ev = getEvents(c.task).find((e): e is DoneEv => e.id === c.event && e.kind === 'done');
   const t = ev?.todos?.[c.i];
   if (!ev || !t) return;

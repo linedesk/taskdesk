@@ -957,7 +957,7 @@ export function register(router: Router) {
         }
         if (action === 'todo') {
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
-          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.
