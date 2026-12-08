@@ -471,7 +471,10 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
       if (targetId) b.claims.release(targetId, cid);
     }
 
-    b.ext.send(JSON.stringify({ cid, label, ...m }));
+    // The server's own fields last, and none of the extension's control keys from a client: a client cannot speak
+    // as another client (cid) or reload or end the extension's sessions.
+    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ...frame } = m as Record<string, unknown>;
+    b.ext.send(JSON.stringify({ ...frame, cid, label }));
   });
 
   const end = () => {

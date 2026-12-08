@@ -100,6 +100,7 @@ export function register(router: Router) {
         });
       }
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Your computer.' });
         return json(res, 200, { ok: reloadBridgeExtension(ctx.person) });
       }
       if (method === 'POST' && parts[2] === 'rotate' && parts.length === 3) {

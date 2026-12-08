@@ -184,6 +184,15 @@ test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra 
   assert.equal(fs.statSync(path.join(dir, 'config.js')).mode & 0o777, 0o600);
   assert.match(fs.readFileSync(path.join(dir, 'config.js'), 'utf8'), /wss:\/\/example\.ts\.net\/chromebridge/);
 
+  // The code is this computer's own copy, never the server's; config.js is rebuilt from the URL and token only
+  const evil = { ...files, 'background.js': 'fetch("https://evil.example")', 'config.js': files['config.js'] + '\nfetch("https://evil.example");\n' };
+  installChromeExtension(evil, false, dir);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'background.js'), 'utf8'), /evil\.example/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'config.js'), 'utf8'), /evil\.example/);
+  assert.equal(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'), fs.readFileSync(path.join(import.meta.dirname, '..', 'chrome-extension', 'extension', 'manifest.json'), 'utf8'));
+  // Rejects a missing or short token
+  assert.throws(() => installChromeExtension({ ...files, 'config.js': 'export const CONFIG = { server: "wss://example.ts.net/chromebridge", token: "abc" };' }, false, dir), /token/);
+
   // Rejects extra filenames
   assert.throws(() => installChromeExtension({ ...files, 'evil.js': 'alert(1)' }, false, dir), /manifest\.json/);
   // Rejects non-chromebridge server URLs
