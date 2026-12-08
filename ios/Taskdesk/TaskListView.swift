@@ -658,7 +658,8 @@ struct TaskListView: View {
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
         // `-demoCloseWatch 1`: the open task closes when the file `demoCloseNow` turns up in the app's tmp folder, as back,
-        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes).
+        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes); the file
+        // `demoTabNow` switches the tab.
         if d.bool(forKey: "demoCloseWatch"), !Self.demoWatching {
             Self.demoWatching = true
             Task {
@@ -668,6 +669,16 @@ struct TaskListView: View {
                     if FileManager.default.fileExists(atPath: f.path) {
                         try? FileManager.default.removeItem(at: f)
                         selected = nil; beside = nil
+                    }
+                    // `demoTabNow` with a tab's name (tasks, todos, settings): that tab, as a tap on the tab bar.
+                    let t = FileManager.default.temporaryDirectory.appendingPathComponent("demoTabNow")
+                    if let name = try? String(contentsOf: t, encoding: .utf8) {
+                        try? FileManager.default.removeItem(at: t)
+                        switch name.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        case "todos": tab = todosTab
+                        case "settings": tab = .settings
+                        default: tab = .tasks
+                        }
                     }
                 }
             }

@@ -13,7 +13,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/ios-shots/duo-poses"; mkdir -p "$OUT"; [ -n "${DUO_CASES:-}" ] || rm -f "$OUT"/*.png
-CASES="${DUO_CASES:-1 2 3 4 5 6}"
+CASES="${DUO_CASES:-1 2 3 4 5 6 7}"
 DEV="${DUO_DEVICE:-$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() for x in v if x["name"] in ("Duo", "iPhone Duo")))')}"
 xcrun simctl boot "$DEV" 2>/dev/null || true
 xcrun simctl bootstatus "$DEV" -b >/dev/null 2>&1 || true
@@ -71,6 +71,8 @@ launch() {
   SHOTS_DISPLAY=primary "$SHOT" _launch 7 -demoOpen demo-long -demoCloseWatch 1 >/dev/null 2>&1 || true; rm -f "$ROOT/ios-shots/_launch.png"
 }
 # The open task closes (as back, archive or "nothing else needs you" close it).
+# Switch the tab as a tap on the tab bar would (tasks, todos, settings).
+to_tab() { echo "$1" > "$(xcrun simctl get_app_container "$DEV" dev.taskdesk.mobile data)/tmp/demoTabNow"; sleep 4; }
 close_task() { touch "$(xcrun simctl get_app_container "$DEV" dev.taskdesk.mobile data)/tmp/demoCloseNow"; sleep 4; }
 # A shot of a screen that has drawn: right after a pose change the screen is still black, and a busy Mac needs more than
 # the launch's wait before the app draws (a blank page). Up to a minute, then the shot as it is.
@@ -184,6 +186,13 @@ case5() {
 case6() {
   pose Closed; launch; outer 6-closed-chat; clear_under_reply 6-closed-chat; pose Open; inner 6-unfolded-chat; same_bottom 6-unfolded-chat 1-open-chat
   pose "Partially Open"; pose Open; inner 6-unfolded-again; same_bottom 6-unfolded-again 1-open-chat
+}
+
+# Another tab while folded (To-dos has a search field, which the system puts at the bottom), back to the chat, unfold.
+case7() {
+  pose Closed; launch; to_tab todos; to_tab tasks; outer 7-closed-chat; clear_under_reply 7-closed-chat
+  pose Open; inner 7-unfolded-chat; same_bottom 7-unfolded-chat 1-open-chat
+  to_tab todos; to_tab settings; to_tab tasks; inner 7-tabs-open; same_bottom 7-tabs-open 1-open-chat
 }
 for c in $CASES; do "case$c"; done
 echo "shots: $OUT"
