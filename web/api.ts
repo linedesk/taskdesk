@@ -360,6 +360,15 @@ export type Bot = { name: string; face: string; job: string; budget: number; lev
 export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** Claude use this week, information only */ aiCost: number; shipped: number; tally?: { checks: number; runs: number; quiet: number }; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** The personal assistant (the WhatsApp chat): shown like a Bot, run from WhatsApp. */ channel?: 'whatsapp'; wa?: AssistantInfo };
 /** `via`: the messengers the chat is linked on ("WhatsApp", "Telegram"); `state` and `number` are WhatsApp's. */
 export type AssistantInfo = { linked: boolean; via?: string[]; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
+/** GET /api/onboarding (server/onboarding.ts `view`). */
+export type OnboardingState = {
+  steps: { id: string; title: string; state: 'open' | 'done' | 'skipped'; by?: 'person' | 'agent'; at?: number; value?: unknown; how: string }[];
+  current: string | null;
+  finished: boolean;
+  then?: 'agent' | 'none';
+  task?: string;
+  note?: string;
+};
 export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[]; open: number; agentTask: string | null; setupTask?: string | null };
 
 const rawApi = {
@@ -637,6 +646,12 @@ const rawApi = {
   setupItems: () => call<SetupChecklist>('GET', '/api/setup-items'),
   setupItem: (id: string, action: SetupAction, note?: string) => call<SetupChecklist>('POST', `/api/setup-items/${id}`, { action, ...(note ? { note } : {}) }),
   /** "Set up the rest with the agent" (no ids: every open, not skipped item) or "Let the agent do it" (one id). */
+  /** The welcome tour's state on the server (server/onboarding.ts): steps open/done/skipped, by person or agent. */
+  onboarding: () => call<OnboardingState>('GET', '/api/onboarding'),
+  /** Done, skip or reopen one step of the welcome tour (its effect runs on the server); `finish` ends the tour. */
+  onboardingStep: (step: string, action: 'done' | 'skip' | 'reopen', value?: unknown) => call<OnboardingState>('POST', '/api/onboarding', { step, action, ...(value !== undefined ? { value } : {}) }),
+  onboardingFinish: (then: 'agent' | 'none') => call<OnboardingState>('POST', '/api/onboarding', { action: 'finish', then }),
+  onboardingSteps: (steps: string[]) => call<OnboardingState>('POST', '/api/onboarding', { action: 'steps', steps }),
   setupAgent: (ids?: string[]) => call<Task>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
   settings: () => call<Settings>('GET', '/api/settings'),
   /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
