@@ -363,6 +363,28 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   const shownModel = resolveSessionModel(picked, defaultModel, incognito);
   const modelLabel = shownModel ? modelLabelOf(shownModel) : 'Model';
 
+  // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
+  const repeatChip = !privateOn && (
+                <span className="ns-pop">
+                  <button type="button" className={`ns-chip ${repeat.kind === 'off' ? 'ns-quiet' : ''}`} aria-pressed={repeat.kind !== 'off'} onClick={() => setPicker(picker === 'repeat' ? null : 'repeat')} data-tip={repeat.kind === 'off' ? 'Repeat: run this task again on a schedule · ⇧⌘E' : 'Repeats: the first run is now · ⇧⌘E'}>
+                    <I.repeat />
+                    <span>{repeatWords(repeat, tr)}</span>
+                    <span className="caret" />
+                  </button>
+                  {picker === 'repeat' && (
+                    <RepeatPicker
+                      value={repeat}
+                      onClose={closePicker}
+                      onDone={(r) => {
+                        setRepeat(r);
+                        setPrivateError(null);
+                        closePicker();
+                      }}
+                    />
+                  )}
+                </span>
+  );
+
   return (
     <div
       className="new ns"
@@ -448,6 +470,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   }}
                 />
               )}
+              {repeatChip}
             </div>
           )}
           {!incognito && developer && (
@@ -465,26 +488,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                 </button>
                 {picker === 'folder-card' && <FolderPicker folders={folders} current={cwd} onClose={closePicker} onPick={pickFolder} />}
               </span>
-              {!privateOn && (
-                <span className="ns-pop">
-                  <button type="button" className={`ns-chip ${repeat.kind === 'off' ? 'ns-quiet' : ''}`} aria-pressed={repeat.kind !== 'off'} onClick={() => setPicker(picker === 'repeat' ? null : 'repeat')} data-tip={repeat.kind === 'off' ? 'Repeat: run this task again on a schedule · ⇧⌘E' : 'Repeats: the first run is now · ⇧⌘E'}>
-                    <I.repeat />
-                    <span>{repeatWords(repeat, tr)}</span>
-                    <span className="caret" />
-                  </button>
-                  {picker === 'repeat' && (
-                    <RepeatPicker
-                      value={repeat}
-                      onClose={closePicker}
-                      onDone={(r) => {
-                        setRepeat(r);
-                        setPrivateError(null);
-                        closePicker();
-                      }}
-                    />
-                  )}
-                </span>
-              )}
+              {repeatChip}
               {!privateOn && places && places.length > 1 && (
                 <span className="ns-pop">
                   <button type="button" className="ns-chip ns-quiet" onClick={() => setPicker(picker === 'place-card' ? null : 'place-card')} data-tip="Where the agent runs · ⇧⌘P">
