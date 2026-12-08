@@ -246,6 +246,11 @@ type PersonBridge = {
   nextCid: number;
   claims: TabClaims;
   extClaims: BridgeClaimView[];
+  /** The person's own tabs an agent asked to use: task id -> Chrome tab ids. Replayed to the task's late clients. */
+  shares: Map<string, Set<number>>;
+  nextCtl: number;
+  /** Control requests to the extension waiting for its {ctlReply}. */
+  ctl: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
 };
 
 const bridges = new Map<string, PersonBridge>();
@@ -267,6 +272,9 @@ function bridgeOf(person: string | null | undefined): PersonBridge {
       nextCid: 1,
       claims: new TabClaims(),
       extClaims: [],
+      shares: new Map(),
+      nextCtl: 1,
+      ctl: new Map(),
     };
     bridges.set(k, b);
   }
@@ -320,9 +328,11 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   b.connectedAt = Date.now();
   b.extClaims = [];
   b.claims.clear();
-  // Re-announce currently connected clients so the extension knows their labels.
+  failCtl(b, 'The Chrome extension reconnected.');
+  // Re-announce currently connected clients so the extension knows their labels, and the tabs shared with them.
   for (const c of b.clients.values()) {
     ws.send(JSON.stringify({ cid: c.cid, helloClient: { label: c.label } }));
+    replayShares(b, c);
   }
   ws.on('pong', () => {
     b.alive = true;
@@ -337,6 +347,15 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
     }
     if (m.ping) {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ pong: 1 }));
+      return;
+    }
+    if (typeof m.ctlReply === 'number') {
+      const p = b.ctl.get(m.ctlReply);
+      if (!p) return;
+      b.ctl.delete(m.ctlReply);
+      clearTimeout(p.timer);
+      if (m.error) p.reject(new Error(String(m.error)));
+      else p.resolve(m.result);
       return;
     }
     if (m.hello && typeof m.hello === 'object') {
@@ -403,6 +422,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   });
   ws.on('close', () => {
     if (b.ext !== ws) return;
+    failCtl(b, 'Your Chrome extension disconnected.');
     b.ext = null;
     b.connectedAt = null;
     b.tabCount = null;
@@ -442,7 +462,10 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   const label = (opts.label || opts.taskId || `agent #${cid}`).slice(0, 80);
   const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map() };
   b.clients.set(cid, entry);
-  if (b.ext?.readyState === WebSocket.OPEN) b.ext.send(JSON.stringify({ cid, helloClient: { label } }));
+  if (b.ext?.readyState === WebSocket.OPEN) {
+    b.ext.send(JSON.stringify({ cid, helloClient: { label } }));
+    replayShares(b, entry);
+  }
 
   const fail = (id: unknown, message: string) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32000, message } }));
@@ -498,8 +521,8 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     }
 
     // The server's own fields last, and none of the extension's control keys from a client: a client cannot speak
-    // as another client (cid) or reload or end the extension's sessions.
-    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ...frame } = m as Record<string, unknown>;
+    // as another client (cid), reload or end the extension's sessions, or share the person's tabs with itself.
+    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ctl: _k, ctlReply: _kr, listTabs: _lt, shareTab: _s, unshareTab: _u, ...frame } = m as Record<string, unknown>;
     b.ext.send(JSON.stringify({ ...frame, cid, label }));
   });
 
@@ -510,6 +533,98 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   };
   ws.on('close', end);
   ws.on('error', end);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sharing the person's own tabs with one task (opt-in, asked for by the agent through the API, routes/browser.ts).
+// By default a task's browser_mac sees only the tabs it opened; a shared tab shows up in its list_pages, and the
+// debugger attaches only when the agent first uses it.
+
+const CTL_TIMEOUT_MS = 8000;
+
+function failCtl(b: PersonBridge, message: string) {
+  for (const [n, p] of b.ctl) {
+    clearTimeout(p.timer);
+    p.reject(new Error(message));
+    b.ctl.delete(n);
+  }
+}
+
+/** Sends one control request to the extension and waits for its {ctlReply}. */
+function ctlRequest<T>(b: PersonBridge, req: Record<string, unknown>): Promise<T> {
+  const ext = b.ext;
+  if (!ext || ext.readyState !== WebSocket.OPEN) return Promise.reject(new Error(NOT_CONNECTED));
+  const n = b.nextCtl++;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      b.ctl.delete(n);
+      reject(new Error('Your Chrome extension did not answer. Update it to version 1.1.0 or newer (Settings › Your computer).'));
+    }, CTL_TIMEOUT_MS);
+    timer.unref?.();
+    b.ctl.set(n, { resolve: resolve as (v: unknown) => void, reject, timer });
+    ext.send(JSON.stringify({ ...req, ctl: n }));
+  });
+}
+
+const NOT_CONNECTED = 'Your Chrome extension is not connected. Open Settings › Your computer to connect Chrome.';
+
+function replayShares(b: PersonBridge, c: ClientEntry) {
+  const set = c.taskId ? b.shares.get(c.taskId) : undefined;
+  if (!set) return;
+  for (const tabId of set) {
+    // A tab closed meanwhile is forgotten; one in another agent's hands stays shared and shows up once it is free.
+    ctlRequest(b, { cid: c.cid, shareTab: tabId }).catch((e: Error) => {
+      if (/^No tab/.test(e.message)) set.delete(tabId);
+    });
+  }
+}
+
+export type ChromeTabView = { id: number; title: string; url: string; active: boolean; shared: boolean; claimedBy?: string };
+
+type ExtTab = { id: number; title: string; url: string; active: boolean; claimedBy?: { cid: number; label: string } };
+
+/** `person`'s open Chrome tabs as `taskId`'s agent sees them: which are shared with it, which another agent uses. */
+export async function listChromeTabs(person: string | null | undefined, taskId: string): Promise<ChromeTabView[]> {
+  const b = bridgeOf(person);
+  const tabs = await ctlRequest<ExtTab[]>(b, { listTabs: true });
+  const shared = b.shares.get(taskId);
+  return (Array.isArray(tabs) ? tabs : []).map((t) => {
+    const holder = t.claimedBy ? b.clients.get(t.claimedBy.cid) : undefined;
+    const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this task' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
+    return { id: t.id, title: t.title, url: t.url, active: t.active, shared: !!shared?.has(t.id), ...(claimedBy ? { claimedBy } : {}) };
+  });
+}
+
+/** Shares one of `person`'s tabs with `taskId`'s browser_mac sessions (now and the ones that connect later). */
+export async function shareChromeTab(person: string | null | undefined, taskId: string, tabId: number): Promise<{ ok: true; tab: ChromeTabView }> {
+  const b = bridgeOf(person);
+  const tab = (await listChromeTabs(person, taskId)).find((t) => t.id === tabId);
+  if (!tab) throw Object.assign(new Error(`No tab ${tabId}: it is closed, or Chrome does not let an agent control it (chrome:// and extension pages). List the tabs again.`), { status: 404 });
+  if (tab.claimedBy && tab.claimedBy !== 'this task') throw Object.assign(new Error(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`), { status: 409 });
+  let set = b.shares.get(taskId);
+  if (!set) b.shares.set(taskId, (set = new Set()));
+  const had = set.has(tabId);
+  set.add(tabId);
+  try {
+    for (const c of b.clients.values()) if (c.taskId === taskId) await ctlRequest(b, { cid: c.cid, shareTab: tabId });
+  } catch (e) {
+    if (!had) set.delete(tabId);
+    throw Object.assign(e as Error, { status: /in use/i.test((e as Error).message) ? 409 : 400 });
+  }
+  return { ok: true, tab: { ...tab, shared: true } };
+}
+
+/** Takes a shared tab back from `taskId`: its sessions detach (Target.detachedFromTarget) and its claim ends. */
+export async function unshareChromeTab(person: string | null | undefined, taskId: string, tabId: number): Promise<{ ok: true; wasShared: boolean }> {
+  const b = bridgeOf(person);
+  const set = b.shares.get(taskId);
+  const wasShared = !!set?.delete(tabId);
+  if (set && !set.size) b.shares.delete(taskId);
+  for (const c of b.clients.values()) {
+    if (c.taskId !== taskId) continue;
+    await ctlRequest(b, { cid: c.cid, unshareTab: tabId }).catch(() => {});
+  }
+  return { ok: true, wasShared };
 }
 
 /** Sends a remote reload command to `person`'s connected extension (zero clicks on the Mac). */

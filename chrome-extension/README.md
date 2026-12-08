@@ -1,7 +1,7 @@
 # Taskdesk for Chrome
 
-Lets agents on a Taskdesk server see and control **all tabs** of the person's own Chrome (also tabs the person opened),
-in the background, with **several agents at once** and **per-tab claims** so two agents never drive or close the same tab.
+Lets agents on a Taskdesk server work in the person's own Chrome: in the tabs they open themselves, and in a tab of
+the person's only when the agent shares that one tab for its task (see "Your own tabs"), in the background, with **several agents at once** and **per-tab claims** so two agents never drive or close the same tab.
 Chrome stays in the background; new tabs open inactive; nothing steals focus.
 
 ```
@@ -65,6 +65,20 @@ directly.
   sends a tab command, or closes a tab (`Target.closeTarget`). If another live agent holds the tab, the call is refused
   with a clear error naming the claiming task.
 - Claims release automatically on `Target.detachFromTarget`, client disconnect, tab close, debugger detach, or 5 minutes idle.
+
+## Your own tabs (opt-in per tab)
+
+An agent sees only the tabs it opened (and their popups); no debugger touches the person's other tabs. When a task
+needs one of them, its agent asks through Taskdesk's API (agents may call it; only the task's owner's Chrome):
+
+- `GET /api/chromebridge/tabs` lists the open tabs (`id`, `title`, `url`, `active`, `shared`, `claimedBy`), with no debugger.
+- `POST /api/chromebridge/tabs/<id>/share` shares that one tab with the task's `browser_mac`, also with its clients that
+  connect later. A tab another agent uses is refused.
+- `DELETE /api/chromebridge/tabs/<id>/share` takes it back: the session detaches and the claim ends.
+
+`?task=<id>` names another task of the same person (default: the asking agent's own). The server sends `shareTab` /
+`unshareTab` / `listTabs` to the extension as control requests (`{ctl}` ... `{ctlReply}`); a client can never send them
+itself. Needs extension 1.1.0 or newer.
 
 ## Standalone bridge (manual / testing)
 
