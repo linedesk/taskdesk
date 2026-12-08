@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { can, unsupported, type Engine } from './engines.ts';
+import { can, foreignSession, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -61,7 +61,8 @@ import { linkedLabels } from './channels.ts';
 import { kitHome, kitText } from './kit.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
-import { loopFunctionName, loopEndpoint, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
+import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
+import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
@@ -92,7 +93,7 @@ import {
 } from './store.ts';
 import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { heavyHooks, heavyOn, heavyPoll } from './heavy.ts';
+import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 export const claudeBin = () => process.env.TASKDESK_CLAUDE ?? findClaude();
 const MAX_AUTO_TURNS = 8;
@@ -1271,7 +1272,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     message = `[Taskdesk: the earlier Claude Code session of this task could not be resumed. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
     task = { ...task, sessionId: null };
     updateTask(task.id, { lostSession: null });
-  } else if (!removed && task.sessionId && (task.sessionProvider ?? 'claude') !== provider.id) {
+  } else if (!removed && task.sessionId && ((task.sessionProvider ?? 'claude') !== provider.id || foreignSession(task.sessionId, engineOf(provider)))) {
+    // Another provider, or the same provider on another engine (Claude Code ⇄ Taskdesk's own loop, `ownLoop`): a loop
+    // session id (loop-…) never goes to Claude Code as --resume, and a Claude session never to the loop.
     message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     // Another engine has other slash commands (or none): the "/" menu waits for its list.
     updateTask(task.id, { sessionId: null, commands: undefined });
@@ -2106,10 +2109,18 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
       return [];
     }
   };
+  // Two tools whose names differ only in characters the API does not take (a.b and a_b) would get one name.
+  const taken = new Set<string>();
+  const unique = (name: string) => {
+    let n = name;
+    for (let i = 2; taken.has(n); i++) n = `${name.slice(0, 60)}_${i}`;
+    taken.add(n);
+    return n;
+  };
   const fn = (server: string, t: McpTool): ExternalTool & { display: string } => {
     const { $schema: _, ...schema } = (t.inputSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>;
     return {
-      name: loopFunctionName(server, t.name),
+      name: unique(loopFunctionName(server, t.name)),
       display: `mcp__${server}__${t.name}`,
       description: `${server === 'taskdesk' ? '' : `[${server}] `}${t.description ?? t.name}`,
       parameters: { type: 'object', properties: {}, ...schema },
@@ -2143,7 +2154,8 @@ function loopTarget(task: Task, provider: Provider, model = task.model || provid
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
   if (provider.key && !ep.apiKey && !KINDS[provider.kind].keyOptional) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
   if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
-  return { ...ep, model };
+  // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
+  return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
 }
 
 function loopUsage(task: Task, kind: 'task' | 'workflow' | 'orchestrator' | 'taskdesk', provider: Provider) {
@@ -2175,16 +2187,20 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
-    const system = loopIntro(task.cwd, ownerName(task)) + agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE;
+    const system = loopIntro(task.cwd, ownerName(task)) + agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
     const window = await loopWindow(provider, target.model, target.apiKey);
+    const env = loopEnv(task);
     const opts: LoopOptions = {
       ...target,
       system,
       sessionFile: path.join(DATA_DIR, 'loop', `${sessionId}.json`),
       cwd: task.cwd,
       tools,
-      env: loopEnv(task),
+      env,
       signal: run.abort.signal,
+      // The checks Claude Code runs before a tool call: the person's and the project's PreToolUse hooks, the Bot's level,
+      // and on a server the heavy-job slots (loophooks.ts).
+      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input) : null) : undefined }),
       contextWindow: window,
       onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
       onTool: (id, display, input, result) => {

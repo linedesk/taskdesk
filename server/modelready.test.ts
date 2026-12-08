@@ -96,12 +96,12 @@ test('nothing set up: not ready, and new tasks stay on Claude (the task then say
   assert.deepEqual(r.def, { provider: 'claude' });
 });
 
-test('without the Claude Code binary a custom endpoint still counts: it runs on the own agent loop', () => {
+test('without the Claude Code binary a custom endpoint counts only when it runs on the own agent loop by its setting', () => {
+  // It may speak only Anthropic's API: never on the loop by itself, so without Claude Code it cannot run.
   const r = run({ BIN: '/nonexistent/claude' }, [CUSTOM], probe);
-  assert.deepEqual(r.ready, { ready: true, which: ['Gateway'] });
-  // Turned off by hand: only Codex and Antigravity could count then.
-  const off = run({ BIN: '/nonexistent/claude', TASKDESK_OWN_LOOP: '0' }, [CUSTOM], probe);
-  assert.deepEqual(off.ready, { ready: false, which: [] });
+  assert.deepEqual(r.ready, { ready: false, which: [] });
+  const on = run({ BIN: '/nonexistent/claude' }, [{ ...CUSTOM, loop: true }], probe);
+  assert.deepEqual(on.ready, { ready: true, which: ['Gateway'] });
 });
 
 test('Linux desktop reads a provider key through the kit file store', { skip: process.platform !== 'linux' }, () => {

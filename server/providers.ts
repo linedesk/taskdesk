@@ -127,7 +127,9 @@ function save(list: Provider[]) {
 export const listProviders = (): Provider[] => [CLAUDE, ...load()];
 export const getProvider = (id: string | undefined): Provider => listProviders().find((p) => p.id === (id || 'claude')) ?? CLAUDE;
 /** Provider kinds that can run on Taskdesk's own agent loop (agentloop.ts) instead of Claude Code: they speak the
- *  OpenAI-compatible chat completions API too. */
+ *  OpenAI-compatible chat completions API too. A custom endpoint (`anthropic`) may speak only Anthropic's API, so it
+ *  runs there only with its own `loop` setting (OPT_IN_LOOP), never by the env or because Claude Code is missing. */
+export const OPT_IN_LOOP: ReadonlySet<Kind> = new Set<Kind>(['anthropic']);
 export const LOOP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['openrouter', 'ollama', 'lmstudio', 'anthropic']);
 
 let claudeSeen: { at: number; bin: string; value: boolean } | null = null;
@@ -152,9 +154,11 @@ function onPath(bin: string): boolean {
  * Does this provider run on Taskdesk's own agent loop? Only the kinds that speak chat completions, never on a shared
  * server (the loop's tools would run as the service user). TASKDESK_OWN_LOOP=1 turns it on for all of them, =0 off;
  * else the provider's own setting (`loop`), and always when Claude Code is not installed (no other way to run them).
+ * A custom endpoint (OPT_IN_LOOP) only by its own setting.
  */
 export function ownLoop(p: Provider): boolean {
   if (!LOOP_KINDS.has(p.kind) || isMultiplayer()) return false;
+  if (OPT_IN_LOOP.has(p.kind)) return !!p.loop;
   const env = process.env.TASKDESK_OWN_LOOP;
   if (env === '1') return true;
   if (env === '0') return false;

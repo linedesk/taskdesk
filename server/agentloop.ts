@@ -16,7 +16,7 @@ export type ToolCall = { id: string; type: 'function'; function: { name: string;
 export type Msg =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
 export type Session = { id: string; messages: Msg[]; updatedAt: number };
@@ -60,6 +60,11 @@ export type LoopOptions = LoopHooks & {
   /** Model calls per turn at most (a model stuck in a loop of tool calls). */
   maxSteps?: number;
   maxTokens?: number;
+  /** More fields of every request body (OpenRouter: `usage: {include: true}` for the cost). */
+  extraBody?: Record<string, unknown>;
+  /** Before each tool call (`tool`: the name Claude Code would see, Bash or mcp__server__tool): `block` refuses it with
+   *  that text, `input` runs it with other arguments (loophooks.ts: the person's PreToolUse hooks, Bot levels). */
+  guard?: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string; input?: Record<string, unknown> } | null>;
   fetch?: typeof fetch;
 };
 
@@ -104,11 +109,13 @@ export function saveSession(file: string, s: Session) {
 }
 
 /** Tool calls without a result (a turn cut off between steps): each gets one that says so, else the API refuses the
- *  conversation. Pure. */
+ *  conversation; empty answers without tool calls go. Pure. */
 export function repair(messages: Msg[]): Msg[] {
   const out: Msg[] = [];
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
+    // An empty answer without tool calls (saved as content null by an older version): most APIs refuse it.
+    if (m.role === 'assistant' && !m.tool_calls?.length && !m.content) continue;
     out.push(m);
     if (m.role !== 'assistant' || !m.tool_calls?.length) continue;
     const answered = new Set<string>();
@@ -122,13 +129,13 @@ export function repair(messages: Msg[]): Msg[] {
 
 // ---- the model call ----
 
-type Delta = { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+type Delta = { content?: string | null; reasoning_details?: unknown[]; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
 type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; cost?: number }; error?: { message?: string; code?: number | string } };
 
-type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null };
+type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[] };
 
 /** One streamed chat completion. Network errors and 5xx are tried again (3 times); other errors throw. */
-export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
+export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const f = o.fetch ?? fetch;
   const body = JSON.stringify({
     model: o.model,
@@ -136,9 +143,8 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
     ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
     stream: true,
     stream_options: { include_usage: true },
-    // OpenRouter: the cost of the call in the usage (other servers ignore it).
-    usage: { include: true },
     ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}),
+    ...(o.extraBody ?? {}),
   });
   for (let attempt = 0; ; attempt++) {
     let res: Response;
@@ -173,9 +179,25 @@ function sleep(ms: number, signal?: AbortSignal) {
   });
 }
 
+/** Streamed reasoning_details come in pieces: a piece with the index and type of the last one continues it (its text,
+ *  summary or data appended, other fields such as the signature taken over). */
+export function mergeDetail(list: unknown[], piece: unknown) {
+  const p = piece as Record<string, unknown>;
+  const last = list[list.length - 1] as Record<string, unknown> | undefined;
+  if (!p || typeof p !== 'object') return;
+  if (!last || last.type !== p.type || (last.index ?? 0) !== (p.index ?? 0)) {
+    list.push({ ...p });
+    return;
+  }
+  for (const [k, v] of Object.entries(p)) {
+    if ((k === 'text' || k === 'summary' || k === 'data') && typeof v === 'string' && typeof last[k] === 'string') last[k] = (last[k] as string) + v;
+    else if (v !== null && v !== undefined) last[k] = v;
+  }
+}
+
 /** Reads an SSE stream (or a plain JSON answer from a server that does not stream) into one answer. */
 async function readStream(res: Response, model: string): Promise<Answer> {
-  const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null };
+  const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [] };
   const calls: { id: string; name: string; args: string }[] = [];
   let id = '';
   let usedModel = model;
@@ -186,8 +208,13 @@ async function readStream(res: Response, model: string): Promise<Answer> {
     for (const ch of c.choices ?? []) {
       const d = ch.delta ?? ch.message;
       if (d?.content) ans.content += d.content;
-      for (const [k, t] of (d?.tool_calls ?? []).entries()) {
-        const i = t.index ?? k;
+      // Reasoning models (OpenRouter): reasoning_details go back with the assistant message, else some refuse the
+      // next call (thought signatures) or lose their thread.
+      if (Array.isArray(d?.reasoning_details)) for (const r of d.reasoning_details) mergeDetail(ans.reasoningDetails, r);
+      for (const t of d?.tool_calls ?? []) {
+        // A delta without an index (some servers): a new call when it brings a new id, else the last one goes on.
+        const last = calls.length - 1;
+        const i = t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
         calls[i] ??= { id: '', name: '', args: '' };
         if (t.id) calls[i].id = t.id;
         if (t.function?.name) calls[i].name += t.function.name;
@@ -266,7 +293,15 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
 const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n… [${s.length - max} characters cut] …\n${s.slice(-max / 2)}`);
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
-/** Runs a command; the process group ends at the timeout or the abort. */
+/** After the command's own process exits, output still in the pipes is read this long. A child it started in the
+ *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
+const DRAIN_MS = 200;
+
+/**
+ * Runs a command. It is done when its own process exits (plus a short drain of the pipes), like Claude Code's Bash:
+ * a child started in the background keeps running and is not waited for. At the timeout or the abort the whole process
+ * group ends (background children too, since the command did not finish).
+ */
 export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: Record<string, string>; timeoutMs: number; signal?: AbortSignal; shell?: boolean }): Promise<{ out: string; code: number | null; timedOut: boolean }> {
   return new Promise((resolve) => {
     let out = '';
@@ -287,14 +322,28 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     };
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
+    let drain: NodeJS.Timeout | null = null;
     child.on('error', (e) => ((out += String(e.message)), finish(127)));
+    // 'close' comes when the pipes close too (no background child holds them); else 'exit' plus the drain.
     child.on('close', (code) => finish(code));
+    child.on('exit', (code) => {
+      drain = setTimeout(() => finish(code), DRAIN_MS);
+    });
     let done = false;
     function finish(code: number | null) {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (drain) clearTimeout(drain);
       o.signal?.removeEventListener('abort', kill);
+      // A background child that still writes no longer reaches this output: its writes are read and dropped (no
+      // SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting.
+      for (const p of [child.stdout, child.stderr]) {
+        p.removeListener('data', add);
+        p.resume();
+        (p as unknown as { unref?: () => void }).unref?.();
+      }
+      child.unref();
       resolve({ out, code, timedOut });
     }
   });
@@ -406,7 +455,7 @@ export async function compactSession(o: LoopOptions, s: Session): Promise<{ befo
     { role: 'system', content: SUMMARY_SYSTEM },
     { role: 'user', content: `The conversation so far:\n\n${text}\n\nWrite the summary now.` },
   ], []);
-  if (ans.usage) o.onUsage?.(ans.usage);
+  if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
   const summary = ans.content.trim();
   if (!summary) return null;
   const note: Msg = { role: 'user', content: `[Taskdesk: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
@@ -417,6 +466,26 @@ export async function compactSession(o: LoopOptions, s: Session): Promise<{ befo
 }
 
 // ---- the loop ----
+
+/** A usage row's id that no other call shares: the API's id (Ollama's repeat across calls, some send none) plus the
+ *  session and the call. */
+const uniqueUsage = (u: LoopUsage, call: string): LoopUsage => ({ ...u, id: `${u.id || 'call'}:${call}` });
+
+/** Races a promise against the abort: Stop ends a tool call that hangs (a connector that never answers). */
+function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.resolve(stopped);
+  return new Promise<T>((resolve, reject) => {
+    const on = () => resolve(stopped);
+    signal.addEventListener('abort', on, { once: true });
+    p.then(
+      (v) => (signal.removeEventListener('abort', on), resolve(v)),
+      (e) => (signal.removeEventListener('abort', on), reject(e)),
+    );
+  });
+}
+
+const CUT_NOTE = '\n\n[Taskdesk: this answer was cut: the model reached its output limit.]';
 
 /** One turn: `message` from the person (or Taskdesk), then model and tools until the model answers without tools. */
 export async function runLoop(o: LoopOptions, message: string, sessionId: string): Promise<LoopResult> {
@@ -435,26 +504,41 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   const builtins = o.builtins === false ? [] : BUILTINS;
   const tools = [...builtins, ...(o.tools ?? [])].map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description.slice(0, 1024), parameters: t.parameters } }));
   const builtinNames = new Set(builtins.map((t) => t.name));
-  let used = estimate(s.messages);
+  // The part of every call compaction cannot shrink: the system prompt and the tools.
+  const fixed = Math.ceil((o.system.length + JSON.stringify(tools).length) / 4);
+  let used = estimate(s.messages) + fixed;
+  // The messages' size right after the last compaction: the next one only when they grew a tenth of the window since.
+  let compactedAt = -Infinity;
   let lastText = '';
   const max = o.maxSteps ?? 150;
+  const turn = Date.now().toString(36);
   for (let step = 0; step < max; step++) {
     if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
-    if (used > limit && s.messages.length > 2) {
+    // Compact when the whole call nears the window and the messages are what fills it (a big system prompt or many
+    // tools alone are no reason; a summary would not make them smaller), at most once per step.
+    const messages = Math.max(0, used - fixed);
+    if (used > limit && messages > window * 0.2 && messages > compactedAt + window * 0.1 && s.messages.length > 2) {
       const c = await compactSession(o, s);
       if (c) {
-        used = c.after;
+        compactedAt = estimate(s.messages);
+        used = compactedAt + fixed;
         save();
       }
     }
     const ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
     if (ans.usage) {
-      o.onUsage?.(ans.usage);
+      o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:${turn}:${step}`));
       used = ans.usage.prompt + ans.usage.completion;
       o.onContext?.(used, window);
-    } else used = estimate(s.messages) + Math.ceil(ans.content.length / 4);
-    const text = ans.content.trim();
-    s.messages.push({ role: 'assistant', content: ans.content || null, ...(ans.toolCalls.length ? { tool_calls: ans.toolCalls } : {}) });
+    } else used = estimate(s.messages) + fixed + Math.ceil(ans.content.length / 4);
+    const wasCut = ans.finish === 'length' && !ans.toolCalls.length;
+    const text = ans.content.trim() + (wasCut ? CUT_NOTE : '');
+    // OpenRouter's reasoning_details (thought signatures) go back with the message; plain reasoning text does not
+    // (servers that do not know the field may refuse it).
+    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : {};
+    // An empty answer without tool calls is not kept: APIs refuse an assistant message without content.
+    if (ans.toolCalls.length) s.messages.push({ role: 'assistant', content: ans.content || null, tool_calls: ans.toolCalls, ...reasoning });
+    else if (ans.content) s.messages.push({ role: 'assistant', content: ans.content, ...reasoning });
     save();
     if (text) {
       lastText = text;
@@ -470,9 +554,14 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         const parsed = JSON.parse(c.function.arguments || '{}') as unknown;
         args = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
         o.onTool?.(c.id, display, args);
-        if (o.signal?.aborted) result = { text: 'Stopped by the person.', isError: true };
+        const stopped = { text: 'Stopped by the person.', isError: true };
+        const known = builtinNames.has(name) || ext.has(name);
+        const g = known && o.guard && !o.signal?.aborted ? await o.guard(display, args) : null;
+        if (g?.input) args = g.input;
+        if (o.signal?.aborted) result = stopped;
+        else if (g?.block) result = { text: g.block, isError: true };
         else if (builtinNames.has(name)) result = await runBuiltin(name, args, { cwd: o.cwd, env: o.env, signal: o.signal });
-        else if (ext.has(name)) result = await ext.get(name)!.call(args);
+        else if (ext.has(name)) result = await orAbort(ext.get(name)!.call(args), o.signal, stopped);
         else result = { text: `There is no tool "${name}". Use one of: ${[...builtinNames, ...ext.keys()].join(', ')}.`, isError: true };
       } catch (e) {
         if (!(e instanceof SyntaxError)) o.onTool?.(c.id, display, args);
@@ -488,8 +577,8 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
 }
 
 /** One question without tools or a kept session (the orchestrator, summaries). */
-export async function askOnce(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'fetch' | 'onUsage' | 'maxTokens'>, system: string, prompt: string): Promise<string> {
+export async function askOnce(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'fetch' | 'onUsage' | 'maxTokens' | 'extraBody'>, system: string, prompt: string): Promise<string> {
   const ans = await complete(o, [{ role: 'system', content: system }, { role: 'user', content: prompt }], []);
-  if (ans.usage) o.onUsage?.(ans.usage);
+  if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `once:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`));
   return ans.content.trim();
 }

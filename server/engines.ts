@@ -65,3 +65,7 @@ export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, 
       return `${on} does not report its context size.`;
   }
 }
+
+/** A session id that belongs to another engine than the one that runs now: the own loop's ids start with `loop-`, so
+ *  one never goes to Claude Code as --resume (and a Claude Code session never to the loop). */
+export const foreignSession = (sessionId: string, engine: Engine): boolean => sessionId.startsWith('loop-') !== (engine === 'loop');
