@@ -77,7 +77,6 @@ close_task() { touch "$(xcrun simctl get_app_container "$DEV" dev.taskdesk.mobil
 # A shot of a screen that has drawn: right after a pose change the screen is still black, and a busy Mac needs more than
 # the launch's wait before the app draws (a blank page). Up to a minute, then the shot as it is.
 snap() {
-  local i
   for _ in $(seq 1 30); do
     xcrun simctl io "$DEV" screenshot --display="$1" --mask=black "$OUT/$2.png" >/dev/null 2>&1 || true
     if [ -f "$OUT/check.py" ] && python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) > 0.02 else 1)" \
