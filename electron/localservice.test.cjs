@@ -187,3 +187,42 @@ test('a bundled Mac service is replaced only once its tasks are idle', async () 
   await r.retry();
   assert.equal(calls.length, 3);
 });
+
+test('a launchd load that failed is tried again: by retry() and at the next start with the same plist on disk', async () => {
+  const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
+  const args = { bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501 };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  let fail = true;
+  const calls = [];
+  const execFile = (cmd, a, cb) => {
+    calls.push(a[0]);
+    const bad = (a[0] === 'bootstrap' && fail) || a[0] === 'print';
+    cb && cb(bad ? new Error(`${a[0]} failed`) : null);
+  };
+  // First start: the plist is written, the bootstrap fails (a transient launchd error).
+  const fs = fakeFs();
+  const r = L.start({ ...args, deps: { execFile, spawn: () => assert.fail('no child'), log: () => {}, fs, fetchOk: async () => false } });
+  await tick();
+  assert.deepEqual(calls, ['bootout', 'bootstrap']);
+  // The start page's retry loads it once launchd works again.
+  fail = false;
+  await r.retry();
+  await tick();
+  assert.deepEqual(calls.slice(2), ['print', 'bootstrap', 'kickstart']);
+  await r.retry();
+  assert.equal(calls.length, 5);
+
+  // Next app start with the desired plist already on disk and no loaded job: it is loaded, not skipped as "same".
+  const calls2 = [];
+  const exec2 = (cmd, a, cb) => (calls2.push(a[0]), cb && cb(a[0] === 'print' ? new Error('not loaded') : null));
+  const fs2 = fakeFs({ [plist]: fs.files[plist] });
+  L.start({ ...args, deps: { execFile: exec2, spawn: () => assert.fail('no child'), log: () => {}, fs: fs2, fetchOk: async () => false } });
+  await tick();
+  assert.deepEqual(calls2, ['print', 'bootstrap', 'kickstart']);
+
+  // Same plist and the job is loaded: nothing to do.
+  const calls3 = [];
+  L.start({ ...args, deps: { execFile: (cmd, a, cb) => (calls3.push(a[0]), cb && cb(null)), spawn: () => assert.fail('no child'), log: () => {}, fs: fakeFs({ [plist]: fs.files[plist] }), fetchOk: async () => false } });
+  await tick();
+  assert.deepEqual(calls3, ['print']);
+});
