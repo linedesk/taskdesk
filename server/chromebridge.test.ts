@@ -193,6 +193,10 @@ test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra 
   // Rejects a missing or short token
   assert.throws(() => installChromeExtension({ ...files, 'config.js': 'export const CONFIG = { server: "wss://example.ts.net/chromebridge", token: "abc" };' }, false, dir), /token/);
 
+  // Plain ws:// only for a local dev server
+  installChromeExtension(cb.extensionFiles('ws://127.0.0.1:5173/chromebridge', 'abcdef01'.repeat(6)), false, dir);
+  assert.throws(() => installChromeExtension(cb.extensionFiles('ws://evil.example/chromebridge', 'abcdef01'.repeat(6)), false, dir), /chromebridge/);
+
   // Rejects extra filenames
   assert.throws(() => installChromeExtension({ ...files, 'evil.js': 'alert(1)' }, false, dir), /manifest\.json/);
   // Rejects non-chromebridge server URLs

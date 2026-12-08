@@ -339,7 +339,7 @@ const CHROME_EXT_SRC = path.join(REPO, 'chrome-extension', 'extension');
  *  else in the server's config.js is ignored: this computer writes config.js itself from these two values. */
 export function chromeConfigFrom(cfg: unknown): { server: string; token: string } {
   const text = typeof cfg === 'string' ? cfg : '';
-  const server = /server:\s*"(wss:\/\/[A-Za-z0-9.:\-\[\]]+\/chromebridge)"/.exec(text)?.[1];
+  const server = /server:\s*"(wss:\/\/[A-Za-z0-9.:\-\[\]]+\/chromebridge|ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/chromebridge)"/.exec(text)?.[1];
   if (!server) throw new Error('config.js must point to a /chromebridge endpoint');
   const token = /token:\s*"([A-Za-z0-9_-]{32,128})"/.exec(text)?.[1];
   if (!token) throw new Error('config.js has no valid pairing token');
