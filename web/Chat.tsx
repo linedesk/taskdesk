@@ -1814,6 +1814,20 @@ export function Chat(props: {
     },
     onImageRemoved: (n) => setDraft((cur) => dropRef(cur, n)),
   }, keptKey(task.id));
+  // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box, with its
+  // quote above the box and its files as tiles (images renumbered after those already there); text in the box stays below.
+  const editQueued = (ev: Extract<ChatEvent, { kind: "user" }>) => {
+    cancelQueued(ev.id);
+    const { files: paths, refs } = splitAttachments(ev.text);
+    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
+    const others = paths.filter((p) => !images.includes(p));
+    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
+    const { quote: q, body } = splitQuote(bodyOf(ev.text));
+    if (q) setQuote({ ...q, id: sourceOf(quotable, q)?.id ?? "" });
+    const text = (q ? body.trim() : bodyOf(ev.text)).replace(/\[image #(\d+)\]/g, (_, n: string) => `[image #${Number(n) + before}]`);
+    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
+    onOpenComposer();
+  };
   // An element picked in this task's preview (Artifact.tsx): its screenshot as an image chip at the cursor (or the end),
   // with its description for the agent (picker.ts, the block before the file list).
   const addFiles = files.add;
@@ -2124,7 +2138,19 @@ export function Chat(props: {
           </div>
         );
       return (
-        <div key={ev.id} className="msg-row user" data-ev={ev.id}>
+        <div key={ev.id} className={`msg-row user${ev.queued ? " queued" : ""}`} data-ev={ev.id}>
+        <div className="msg-line">
+        {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
+          <div className="queued-tools">
+            <button type="button" className="msg-act" onClick={() => editQueued(ev)} data-tip="Edit: back into the reply box, out of the queue" aria-label="Edit">
+              <I.pencil />
+            </button>
+            <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
+            <button type="button" className="msg-act" onClick={() => cancelQueued(ev.id)} data-tip="Delete: take this message back before the agent reads it" aria-label="Delete">
+              <I.close />
+            </button>
+          </div>
+        )}
         <UserMsg
           onQuote={jumpToQuote}
           quoteSource={(q) => sourceOf(quotable, q)?.text}
@@ -2135,35 +2161,27 @@ export function Chat(props: {
         >
           {ev.mode === "wait" && !ev.explain && <span className="msg-mode">question only</span>}
         </UserMsg>
+        </div>
         <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
         {replies[ev.id] && (
           <button type="button" className="msg-replies" onClick={() => scrollToEvent(replies[ev.id][0])} data-tip="Show the agent's answer">
             {replies[ev.id].length === 1 ? "1 reply" : `${replies[ev.id].length} replies`}
           </button>
         )}
-        {(ev.queued || ev.local) && (
-        <div className="msg-actions show">
-          {ev.local && <span className="msg-queued" data-tip="Shown now; it reaches the server in the background">Sending</span>}
-          {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
-            <span className="msg-queued" data-tip="The agent's current step is being stopped; it reads this at once">Sending now…</span>
-          )}
-          {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && (
-            <>
-              <span className="msg-queued" data-tip="Sent while the agent works; it reads it at its next step">Queued</span>
-              {live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
-                <>
-                  <button type="button" className="msg-act text" onClick={() => sendNow(ev.id)} data-tip="Stop the agent's current step and send this now">
-                    Send now
-                  </button>
-                  <button type="button" className="msg-act text" onClick={() => cancelQueued(ev.id)} data-tip="Take this message back before the agent reads it">
-                    Cancel
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </div>
+        {ev.local && (
+          <div className="msg-actions show">
+            <span className="msg-queued" data-tip="Shown now; it reaches the server in the background">Sending</span>
+          </div>
         )}
+        {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
+          <span className="queued-send busy" data-tip="The agent's current step is being stopped; it reads this at once">Sending now…</span>
+        )}
+        {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
+          <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip="Queued: the agent reads it at its next step. Send now stops its current step and sends this at once">
+            Send now
+          </button>
+        )}
+        {!ev.queued && (
         <div className="msg-toolbar">
           {canReact && !ev.local && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
           {canQuote(ev) && (
@@ -2183,6 +2201,7 @@ export function Chat(props: {
             </button>
           )}
         </div>
+        )}
         </div>
       );
     case "assistant":
