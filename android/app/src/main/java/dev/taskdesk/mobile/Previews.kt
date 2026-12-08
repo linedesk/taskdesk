@@ -78,7 +78,9 @@ object Previews {
     }
 
     /** Where the page is, short: the file's name of a task's file, else the host (with a port). */
-    fun whereOf(url: String): String {
+    fun whereOf(address: String): String {
+        // A page of the task's files the person went on to: its file's name, like the agent's page.
+        val url = if (address.startsWith("$ORIGIN/preview/")) address.removePrefix(ORIGIN) else address
         if (kindOf(url) == Kind.TASK_FILE) {
             val path = url.substringBefore('?').substringBefore('#').trimEnd('/')
             return java.net.URLDecoder.decode(path.substringAfterLast('/').replace("+", "%2B"), "UTF-8")

@@ -144,10 +144,12 @@ class MainActivity : ComponentActivity() {
                 var newTask by rememberSaveable { mutableStateOf(false) }
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
-                var preview by remember { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
+                // Kept across folding and unfolding (the activity starts again), so the page stays open.
+                var preview by rememberSaveable(stateSaver = dev.taskdesk.mobile.ui.PreviewRefSaver) { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
                 val split = dev.taskdesk.mobile.ui.rememberSplit()
-                // Another task, or no task: the preview beside the chat closes.
-                LaunchedEffect(open) { preview = null }
+                // Another task, or no task: the preview closes.
+                var previewFor by rememberSaveable { mutableStateOf(open) }
+                if (open != previewFor) { previewFor = open; preview = null }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 var addAccount by rememberSaveable { mutableStateOf(false) }
                 var notifications by rememberSaveable { mutableStateOf(false) }

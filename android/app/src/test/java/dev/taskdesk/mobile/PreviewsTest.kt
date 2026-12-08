@@ -66,6 +66,7 @@ class PreviewsTest {
     @Test
     fun namesWhereAndAgo() {
         assertEquals("index.html", Previews.whereOf("/preview/abc123/report/index.html?x=1"))
+        assertEquals("page.html", Previews.whereOf("${Previews.ORIGIN}/preview/abc123/sub/page.html"))
         assertEquals("box.tailXXXX.ts.net:8443", Previews.whereOf("https://box.tailXXXX.ts.net:8443/versions.html"))
         assertEquals("claude.ai", Previews.whereOf("https://claude.ai/public/artifacts/1"))
         assertEquals("Checkout", Previews.nameOf("https://x.example/a", "  Checkout "))
