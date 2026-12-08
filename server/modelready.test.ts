@@ -18,7 +18,8 @@ function run(env: Record<string, string>, providers: unknown[], code: string): R
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_)/.test(k)));
   const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], {
     cwd: here,
-    env: { ...clean, HOME: home, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_ACCOUNT_USAGE: 'off', ...env } as NodeJS.ProcessEnv,
+    // BIN is the Claude Code binary of the case: the engine choice (ownLoop) sees the same one, not this machine's.
+    env: { ...clean, HOME: home, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_ACCOUNT_USAGE: 'off', TASKDESK_CLAUDE: env.BIN ?? '/nonexistent/claude', ...env } as NodeJS.ProcessEnv,
     encoding: 'utf8',
   });
   fs.rmSync(data, { recursive: true, force: true });
@@ -95,9 +96,12 @@ test('nothing set up: not ready, and new tasks stay on Claude (the task then say
   assert.deepEqual(r.def, { provider: 'claude' });
 });
 
-test('without the Claude Code binary only Codex can count', () => {
+test('without the Claude Code binary a custom endpoint still counts: it runs on the own agent loop', () => {
   const r = run({ BIN: '/nonexistent/claude' }, [CUSTOM], probe);
-  assert.deepEqual(r.ready, { ready: false, which: [] });
+  assert.deepEqual(r.ready, { ready: true, which: ['Gateway'] });
+  // Turned off by hand: only Codex and Antigravity could count then.
+  const off = run({ BIN: '/nonexistent/claude', TASKDESK_OWN_LOOP: '0' }, [CUSTOM], probe);
+  assert.deepEqual(off.ready, { ready: false, which: [] });
 });
 
 test('Linux desktop reads a provider key through the kit file store', { skip: process.platform !== 'linux' }, () => {
