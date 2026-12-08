@@ -601,6 +601,7 @@ export function InboxThreadPane(props: {
   const [draft, setDraft] = useState("");
   const [dirty, setDirty] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
+  const [posting, setPosting] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const list = useMemo(() => viewThreads(data.threads, "inbox", now), [data.threads, now]);
@@ -654,12 +655,17 @@ export function InboxThreadPane(props: {
     const text = draft.trim();
     if (!text) return flash("Nothing to send: write a reply or ask the agent for a draft.");
     setDirty(false);
+    setPosting(true);
+    const via = source ? channelName(source.channel) : "the channel";
     api.inboxSend(t.id, text).then(
-      () => {
-        flash(`Sending via ${source ? channelName(source.channel) : "the channel"}…`);
+      (r) => {
+        setPosting(false);
+        // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
+        if (r?.draft?.state === "failed") return flash(`Not sent: ${r.draft.error ?? "failed"}`);
+        flash(r?.draft?.state === "sending" ? `Sending via ${via}…` : `Sent via ${via}`);
         goNext();
       },
-      (e: Error) => flash(e.message),
+      (e: Error) => (setPosting(false), flash(e.message)),
     );
   }, [t, draft, source, flash, goNext]);
   const saveDraft = useCallback(() => {
@@ -749,7 +755,7 @@ export function InboxThreadPane(props: {
     );
   }
   const shown = threadOrder(full?.messages ?? t.messages);
-  const sending = t.draft?.state === "sending";
+  const sending = posting || t.draft?.state === "sending";
   return (
     <section className="ib-thread" aria-label="Conversation">
       <header className="ib-thread-head">

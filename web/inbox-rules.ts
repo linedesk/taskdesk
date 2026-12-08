@@ -28,6 +28,8 @@ export type InboxDraft = {
   at: number;
   by: "agent" | "person";
   state: "ready" | "sending" | "failed";
+  /** When Send started (a send left "sending" over 5 minutes counts as failed). */
+  sendingAt?: number;
   /** What the agent used or why (one line), shown under the draft. */
   note?: string;
   to?: string;

@@ -403,8 +403,142 @@ export async function readable({ fetcher = fetch, dir = CONFIG_DIR } = {}) {
   return { connectors: out }
 }
 
+// ---- sending (the person's Send: exactly the approved text, in the same conversation) ----
+
+/** "A <a@x>, \"B, C\" <b@x>" → its addresses, commas inside quotes kept. */
+export function splitAddresses(v) {
+  const out = []
+  let cur = ''
+  let quoted = false
+  for (const ch of String(v ?? '')) {
+    if (ch === '"') quoted = !quoted
+    if (ch === ',' && !quoted) {
+      if (cur.trim()) out.push(cur.trim())
+      cur = ''
+    } else cur += ch
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out
+}
+
+/** A header value that is not plain ASCII as an RFC 2047 word. */
+const mimeWord = s => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
+const noBreaks = s => String(s ?? '').replace(/[\r\n]+/g, ' ').trim()
+
+/**
+ * The reply to a Gmail thread, like "Reply all": to the newest message from someone else (its Reply-To, else From),
+ * the others it went to in Cc (never the person), "Re: " subject, In-Reply-To and References, so it lands in the same
+ * thread for everyone. `to` (a draft's own recipient) replaces the To. Pure, tested.
+ */
+export function gmailReply(th, me, text, to) {
+  const msgs = th?.messages ?? []
+  if (!msgs.length) throw new Error('the mail thread is empty or gone')
+  const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
+  const last = [...msgs].reverse().find(m => !mine(m)) ?? msgs.at(-1)
+  const h = n => noBreaks(header(last.payload, n))
+  const key = a => parseAddress(a).email
+  // Reply to all, never to the person themselves (their own newest message: its recipients again, as Gmail does).
+  let primary = (to ? splitAddresses(noBreaks(to)) : splitAddresses(h('Reply-To') || h('From'))).filter(a => key(a) && key(a) !== me)
+  if (!primary.length && !to) primary = splitAddresses(h('To')).filter(a => key(a) && key(a) !== me)
+  const seen = new Set([me, ...primary.map(key)])
+  const cc = []
+  for (const a of to ? [] : [...splitAddresses(h('To')), ...splitAddresses(h('Cc'))]) {
+    const k = key(a)
+    if (!k || seen.has(k)) continue
+    seen.add(k)
+    cc.push(a)
+  }
+  if (!primary.length) throw new Error('no one to reply to in this mail thread')
+  const subject0 = noBreaks(header(msgs[0].payload, 'Subject'))
+  const subject = /^(re|aw)\s*:/i.test(subject0) ? subject0 : `Re: ${subject0}`
+  const mid = h('Message-ID') || h('Message-Id')
+  const refs = [h('References'), mid].filter(Boolean).join(' ').trim()
+  const lines = [
+    `To: ${primary.join(', ')}`,
+    ...(cc.length ? [`Cc: ${cc.join(', ')}`] : []),
+    `Subject: ${mimeWord(subject)}`,
+    ...(mid ? [`In-Reply-To: ${mid}`] : []),
+    ...(refs ? [`References: ${refs}`] : []),
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(String(text).replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n'),
+  ]
+  return { raw: Buffer.from(lines.join('\r\n'), 'utf8').toString('base64url'), to: primary, cc }
+}
+
+export const UNSURE = 'Not sure it went out'
+/** The send request itself: a clear refusal (4xx, not 429) was not sent; a timeout, a network error or a 5xx after the
+ * request left may have gone out, so the person checks the thread before sending again (never a blind second send). */
+async function posted(fn) {
+  try {
+    return await fn()
+  } catch (e) {
+    const s = e?.status
+    if (s && s >= 400 && s < 500 && s !== 429) throw e
+    throw new Error(`${UNSURE} (${e?.message ?? 'no answer'}). Check the conversation before you send again.`)
+  }
+}
+
+async function sendGmail(s, c, { fetcher, dir }) {
+  const token = await googleToken(c, fetcher, dir)
+  const get = p => getJson(fetcher, `${GMAIL}${p}`, token)
+  const me = String((await get('/profile')).emailAddress ?? s.account ?? '').toLowerCase()
+  const meta = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Message-ID', 'Message-Id', 'References'].map(n => `metadataHeaders=${n}`).join('&')
+  const th = await get(`/threads/${encodeURIComponent(s.ext)}?format=metadata&${meta}`)
+  const reply = gmailReply(th, me, s.text, s.to)
+  const sent = await posted(() => getJson(fetcher, `${GMAIL}/messages/send`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ raw: reply.raw, threadId: s.ext }) }))
+  return { messageId: sent.id, url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(me)}#all/${sent.threadId ?? s.ext}`, to: [...reply.to, ...reply.cc] }
+}
+
+async function sendSlack(s, c, { fetcher }) {
+  if (!s.channelId || !s.threadTs) throw new Error('no Slack thread to reply in')
+  const token = slackToken(c)
+  // A form POST: Slack's write methods take their arguments in the body. Always in the thread, never top level.
+  const j = await posted(async () => {
+    const r = await fetcher(`${SLACK}chat.postMessage`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
+      body: new URLSearchParams({ channel: s.channelId, thread_ts: s.threadTs, text: s.text, unfurl_links: 'false' }),
+      signal: AbortSignal.timeout(20_000),
+    })
+    const j = await r.json().catch(() => null)
+    if (j && !j.ok) {
+      const e = new Error(`Slack chat.postMessage: ${j.error ?? r.status}`)
+      e.status = 400
+      throw e
+    }
+    if (!j) {
+      const e = new Error(`Slack chat.postMessage: ${r.status}`)
+      e.status = r.status
+      throw e
+    }
+    return j
+  })
+  let url
+  try {
+    url = (await slackCall(fetcher, token, 'chat.getPermalink', { channel: s.channelId, message_ts: j.ts })).permalink
+  } catch {}
+  return { messageId: j.ts, url }
+}
+
+/** One Send: {channel, connector, account, text, ext (Gmail thread) | channelId + threadTs (Slack), to?}. */
+export async function sendReply(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  if (!String(s?.text ?? '').trim()) return { ok: false, error: 'nothing to send' }
+  const c = s.connector ? connectorsOf(dir)[s.connector] : null
+  const kind = adapterOf(s, c)
+  if (!kind) return { ok: false, unsupported: true, error: c ? `cannot send through ${c.recipe ?? s.connector}` : `no connector ${s.connector ?? ''}` }
+  try {
+    return { ok: true, ...(kind === 'gmail' ? await sendGmail(s, c, { fetcher, dir }) : await sendSlack(s, c, { fetcher })) }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+}
+
 export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
   if (input?.list) return readable({ fetcher, dir })
+  if (input?.send) return sendReply(input.send, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   for (const src of input?.sources ?? []) {
