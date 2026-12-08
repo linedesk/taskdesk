@@ -4021,7 +4021,7 @@ export function App() {
               <SetGroup>
                 <SetRow label="Show all reported bugs" tip="Your sent bugs and ideas with their state">
                   <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
-                    {bugRows.length} {bugRows.length === 1 ? "report" : "reports"} ›
+                    {bugRows.length} ›
                   </button>
                 </SetRow>
               </SetGroup>
