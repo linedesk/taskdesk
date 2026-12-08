@@ -87,9 +87,12 @@ follow "Install on a server instead" below; the app's start page takes the join 
 
 ## 3. Open the welcome tour
 
-Tell the person, in two lines: the app opens a short welcome tour. It asks their name and how they use Taskdesk, then
-connects the model account the agents think with (Claude, Codex, Antigravity, OpenRouter or a local model). The
-sign-in happens in the app. Claude Code is recommended. They can connect a model later, skip GitHub, and skip keyboard practice.
+Tell the person the welcome tour asks their name, how they use Taskdesk, and which model they want to connect.
+Claude Code is recommended. Codex, Antigravity, OpenRouter and local models are also supported.
+
+Taskdesk opens the provider’s sign-in page and checks the connection when sign-in finishes. Use **Copy link** if the
+tab does not open. For Claude Code, use the code field only if automatic sign-in does not complete. They can connect
+a model later, skip GitHub, and skip keyboard practice.
 
 Wait until the person says the tour is done. Check that the service answers (macOS and Linux):
 
@@ -99,7 +102,10 @@ curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup-items | head -c 300
 
 ## 4. What happens next
 
-With a model connected, the tour opens a setup chat. The setup agent asks what the person wants to do first and walks them through the checklist one step at a time. It can help them set up GitHub, connect services they use, or create a private server so agents can keep working when their computer sleeps. Every step can be skipped. If the person connects a model later, they can start the setup chat from the checklist.
+With a model connected, the tour opens a setup chat. The setup agent asks what the person wants to do first and
+walks them through the checklist one step at a time. It can help them set up GitHub, connect services they use, or
+create a private server so agents can keep working when their computer sleeps. Every step can be skipped. If the
+person connects a model later, they can start the setup chat from the checklist.
 
 ## 5. Hand over and stop
 
