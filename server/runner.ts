@@ -1277,6 +1277,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     // Another engine has other slash commands (or none): the "/" menu waits for its list.
     updateTask(task.id, { sessionId: null, commands: undefined });
+    // Also this turn's copy (the automatic model's route copies `task` above): else the other engine's session id
+    // goes to Claude Code as --resume ("No conversation found with session ID").
+    task = { ...task, sessionId: null };
   } else if (task.sessionId && (task.sessionPlace ?? 'mac') !== (task.place ?? 'mac')) {
     // A session lives on the machine that ran it. On another place the agent starts a new session.
     const place = getPlace(task.place);
@@ -1484,11 +1487,17 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
   if (isServer() && !remote && !onMac && !incog) {
     // Right after a restart the browser is not up yet: wait for it, so the session gets its browser tools.
     if (browserExpected()) await browserReady(owner?.id ?? null);
-    const online = (await macOnline()).online;
-    const browsers = browserFor(owner?.id ?? null, online);
+    const online = (await macOnline(owner?.id ?? null)).online;
+    const browsers = browserFor(owner?.id ?? null, online, { id: task.id, label: task.title || task.id });
     for (const [name, cfg] of Object.entries(browsers)) {
+      if (name === 'browser_mac') {
+        // Each task gets its own upstream chrome-devtools-mcp connection (isolated selectedPage + per-tab claim cid),
+        // while sharing the initialize/tools/list cache so tasks that never call browser_mac spawn nothing.
+        servers[name] = proxyServer(owner ? `${name}@${owner.id}@${task.id}` : `${name}@${task.id}`, cfg, os.homedir(), { cacheKey: 'browser_mac' });
+        continue;
+      }
       // The server browser's own profiles (not browser_mac): the tabs this task's agent uses belong to this task.
-      const profile = name === 'browser' ? profileFor(owner?.id ?? null) : name.startsWith('browser_') && name !== 'browser_mac' ? name.slice(8) : null;
+      const profile = name === 'browser' ? profileFor(owner?.id ?? null) : name.startsWith('browser_') ? name.slice(8) : null;
       const tabs = profile ? { task: task.id, mark: (t: string | null, tool?: string) => setCallingTask(profile, t, tool) } : undefined;
       servers[name] = proxyServer(owner ? `${name}@${owner.id}` : name, cfg, os.homedir(), { tabs });
     }

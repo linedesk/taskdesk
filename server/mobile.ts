@@ -13,6 +13,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
+import { isPlanTool } from '../web/plan.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } from './store.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
@@ -34,7 +35,7 @@ import { approveOnPhone } from './itemsonmac.ts';
 import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
 
-type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
+type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) => unknown;
 type ApiHandler = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
 
 export const MOBILE_PORT = Number(process.env.TASKDESK_MOBILE_PORT ?? 5272);
@@ -218,10 +219,16 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-/** Chat events for the phone: tool calls without their (large) input and output. */
-function slimEvents(list: ChatEvent[]) {
+/** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs
+ *  (small) as `args` and `result`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
+export function slimEvents(list: ChatEvent[]) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
-  return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => (e.kind === 'tool' ? { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError } : e));
+  return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => {
+    if (e.kind !== 'tool') return e;
+    const slim = { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError };
+    if (!isPlanTool(e.name)) return slim;
+    return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+  });
 }
 
 const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command',
@@ -256,13 +263,14 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';
   if (parts[1] === 'accounts' && parts.length === 4 && parts[3] === 'relogin') return method === 'POST' && parts[2] !== 'add';
   // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
-  // ask for its state, send the code Claude's page shows, cancel. Shared server only (accounts.ts startAddAccount
-  // refuses elsewhere; a single-user computer adds accounts in a terminal). The routes check who may add or manage.
+  // ask for its state, send the code Claude's page shows, cancel. On a shared server and on a single computer
+  // (accounts.ts startAddAccount, startAddAccountLocal); the routes check who may add or manage.
   if (parts[1] === 'accounts' && parts[2] === 'add') return method === 'POST' && (parts.length === 3 || parts.length === 4 || (parts.length === 5 && (parts[4] === 'code' || parts[4] === 'cancel')));
   // Providers from the phone: add one of a fixed kind with its own address and key name (the route lets only an admin
   // add anything else), and on a shared server the person's own key for it (kept in the token store, never sent back).
-  // A single-user computer takes keys only in a terminal there, so that call stays off the phone.
-  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'key') return method === 'POST' && isServer() && isMultiplayer();
+  // A single computer takes the key the same way (its Keychain, providers.ts setLocalKey); a single-user server only in
+  // its env file, so there the call stays off the phone.
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'key') return method === 'POST' && (!isServer() || isMultiplayer());
   // Dictation: the same whisper.cpp transcription and AI clean-up as on the Mac.
   // Voice messages: the recording, transcribed after it was sent (voice.ts).
   if (parts[1] === 'voice') return method === 'POST' && parts.length === 2;
@@ -526,7 +534,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (Number(req.headers['content-length'] ?? 0) > limit) return json(res, 413, { error: 'Too large' });
         const method = req.method ?? 'GET';
         const parts = url.pathname.split('/').filter(Boolean);
-        if (url.pathname === '/media' && method === 'GET') return void media(req, res, url);
+        if (url.pathname === '/media' && method === 'GET') return void media(req, res, url, ctx);
         if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, shownTasks().map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
         if (parts[0] === 'api' && parts[1] === 'tasks' && parts[3] === 'events' && parts.length === 4 && method === 'GET') {
           const task = getTask(parts[2]);
