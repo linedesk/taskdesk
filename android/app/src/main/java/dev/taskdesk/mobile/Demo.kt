@@ -87,10 +87,10 @@ object Demo {
                 said("a2", "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over."),
                 mutableMapOf(
                     "id" to "a3", "at" to 5, "kind" to "ask", "question" to "Where should the new database run?",
-                    "context" to "Most of your customers are in Europe. Both regions cost the same.",
+                    "context" to "Most of your customers are in the US. Both regions cost the same.",
                     "options" to listOf(
-                        option("EU · Frankfurt (Recommended)", "reply" to "EU", "description" to "Lowest latency for most customers"),
-                        option("US · Virginia", "reply" to "US", "description" to "Next to the analytics jobs"),
+                        option("US · Virginia (Recommended)", "reply" to "US", "description" to "Closest to most customers"),
+                        option("EU · Frankfurt", "reply" to "EU", "description" to "Next to the analytics jobs"),
                         option("Ask me tomorrow", "kind" to "remind", "at" to "tomorrow 9:00"),
                     ),
                     "links" to listOf<Any>(), "commands" to listOf<Any>(),

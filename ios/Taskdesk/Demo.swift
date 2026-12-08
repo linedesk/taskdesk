@@ -53,9 +53,9 @@ enum Demo {
                 user("a1", "Upgrade the database to Postgres 17 and move it to managed hosting."),
                 said("a2", "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over."),
                 ["id": "a3", "at": 5, "kind": "ask", "question": "Where should the new database run?",
-                 "context": "Most of your customers are in Europe. Both regions cost the same.",
-                 "options": [option("EU · Frankfurt (Recommended)", ["reply": "EU", "description": "Lowest latency for most customers"]),
-                             option("US · Virginia", ["reply": "US", "description": "Next to the analytics jobs"]),
+                 "context": "Most of your customers are in the US. Both regions cost the same.",
+                 "options": [option("US · Virginia (Recommended)", ["reply": "US", "description": "Closest to most customers"]),
+                             option("EU · Frankfurt", ["reply": "EU", "description": "Next to the analytics jobs"]),
                              option("Ask me tomorrow", ["kind": "remind", "at": "tomorrow 9:00"])],
                  "links": [Any](), "commands": [Any]()],
             ]
