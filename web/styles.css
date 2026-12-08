@@ -1218,6 +1218,9 @@ div.out-row { cursor: default; }
 .sys-line .bad { color: var(--danger); font-weight: 600; }
 /* More than one host: one line each, the label in a fixed column; at most about six lines, then it scrolls. */
 .sys-hosts.multi { max-height: 112px; overflow-y: auto; margin-bottom: 6px; }
+/* A divider line between the session list and the server lines, like Claude desktop's sidebar footer. */
+.sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 8px; }
+.sys-hosts .sys-line { margin-left: 0; margin-right: 0; }
 .sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 6px; }
 .sys-host { flex: 0 0 72px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
 .sys-line { align-items: center; }
