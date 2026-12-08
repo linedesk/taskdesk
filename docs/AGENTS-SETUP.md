@@ -105,6 +105,38 @@ Wait until the person says the tour is done. Check that the service answers (mac
 curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup-items | head -c 300
 ```
 
+### Drive the welcome tour as an agent
+
+Every step of the tour can also be done or skipped over the service's API, by you from a terminal or by a Taskdesk
+task's agent with its `api` tool. The open tour follows: when you do or skip the step it shows, it moves on by itself,
+and when you finish the tour, it closes. Every request needs the header `x-taskdesk: 1`; add `"by":"agent"` to a
+POST so the tour shows the step as done by an agent (a task's `api` tool is marked so by itself).
+
+```bash
+td() { curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' "http://127.0.0.1:5270/api/onboarding" "$@"; }
+td                                                    # steps (open, done, skipped; by person or agent), current, finished, each step's "how"
+td -d '{"step":"hello","action":"done","value":"Alex","by":"agent"}'          # saves the name
+td -d '{"step":"use","action":"done","value":{"everyday":true,"dev":true}}'   # dev turns on Settings › Features › Developer
+td -d '{"step":"model","action":"done"}'      # only when a model is ready (GET /api/setup: models.ready), else 409
+td -d '{"step":"github","action":"done"}'     # only when `gh` is signed in, else 409
+td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on ("off" also skips "access")
+td -d '{"step":"access","action":"done"}'     # Mac only: after the two macOS permissions for Cua Driver
+td -d '{"step":"practice","action":"done"}'
+td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup task
+```
+
+Skip any step with `"action":"skip"` (model and GitHub then stay on the setup checklist as Later; computer is the
+tour's "Not now": computer use off, no permissions asked), for example:
+
+```bash
+for s in hello use model github practice; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
+td -d '{"action":"finish","then":"none"}'
+```
+
+`"action":"reopen"` opens a step again. The steps a computer has: `computer` and `access` only in the desktop app on
+a Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model and signing in to GitHub stay
+the person's: you only mark them done once they work.
+
 ## 4. What happens next
 
 With a model connected, the tour opens a setup chat. The setup agent asks what the person wants to do first and

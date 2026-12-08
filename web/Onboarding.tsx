@@ -1,9 +1,9 @@
 // The welcome tour. First start: name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
-import { keyText } from './keys.ts';
+import { keyText, modKey } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type SetupInfo } from './api.ts';
+import { api, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel, TOUR_MODEL_NEXT } from './TourModel.tsx';
@@ -39,7 +39,8 @@ export function Onboarding({
   onFinish,
   firstRun = false,
 }: {
-  onFinish: (then: TourEnd) => void;
+  /** `task`: the setup task an outside agent already started when it finished the tour. */
+  onFinish: (then: TourEnd, task?: string) => void;
   firstRun?: boolean;
 }) {
   const SCREENS = firstRun ? FIRST_RUN : TOUR;
@@ -51,6 +52,30 @@ export function Onboarding({
   }, [firstRun, screen, store]);
   const [name, setName] = useState('');
   const [setup, setSetup] = useState<SetupInfo | null>(null);
+  // The tour's state on the server (server/onboarding.ts, first start only): an outside agent can do or skip a step
+  // there (POST /api/onboarding), and the open tour follows it. `remote` false: an older server without it (local storage only).
+  const remote = useRef<boolean | null>(null);
+  const last = useRef<OnboardingState | null>(null);
+  // The server's mark of the screen shown, as it was when the screen opened: only a new mark by an agent moves the tour.
+  const base = useRef<{ screen: Screen; mark: string } | null>(null);
+  const markOf = (st: OnboardingState | null, s: Screen) => {
+    const m = st?.steps.find((x) => x.id === s);
+    return m ? `${m.state}:${m.at ?? ''}` : '';
+  };
+  useEffect(() => {
+    base.current = { screen, mark: markOf(last.current, screen) };
+  }, [screen]);
+  /** Records the person's done or skip on the server (the step's effect runs there too; it is the same as the app's). */
+  const record = useCallback((step: Screen, action: 'done' | 'skip', value?: unknown) => {
+    if (!firstRun || remote.current === false || step === 'ready') return;
+    void api
+      .onboardingStep(step, action, value)
+      .then((st) => {
+        last.current = st;
+        if (base.current?.screen === step) base.current = { screen: step, mark: markOf(st, step) };
+      })
+      .catch(() => {});
+  }, [firstRun]);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
   const [connecting, setConnecting] = useState(false);
   // The GitHub step: its terminal owns the keys while it runs; the login once known.
@@ -94,26 +119,44 @@ export function Onboarding({
       forgetScreen(store);
       onFinish(then);
       void api.saveSettings({ name: name.trim() || setup?.name, onboarded: true }).catch(() => {});
+      // The server's tour ends too; the app starts the setup task itself (onFinish), so the server starts none.
+      if (firstRun && remote.current !== false) void api.onboardingFinish('none').catch(() => {});
     },
-    [name, setup, onFinish, store],
+    [name, setup, onFinish, store, firstRun],
   );
   // Open the setup task only when a connected model can run it.
   const end = useCallback(() => {
     finish(firstRun && ready ? 'agent' : 'none');
   }, [finish, firstRun, ready]);
 
-  const next = useCallback(() => {
+  // On to the next screen (the permissions screen is left out after a no to computer use).
+  const go = useCallback(() => {
     const i = SCREENS.indexOf(screen);
-    // The name is kept as soon as the person goes on, so a restart later in the tour does not ask it again.
-    if (screen === 'hello') void api.saveSettings({ name: name.trim() || setup?.name }).catch(() => {});
     const to = SCREENS[i + 1] === 'access' && cu === false ? i + 2 : i + 1;
     if (to > SCREENS.length - 1) return end();
     setScreen(SCREENS[to]);
-  }, [SCREENS, screen, end, name, setup, cu]);
+  }, [SCREENS, screen, end, cu]);
+  const next = useCallback(() => {
+    // The name is kept as soon as the person goes on, so a restart later in the tour does not ask it again.
+    if (screen === 'hello') void api.saveSettings({ name: name.trim() || setup?.name }).catch(() => {});
+    if (screen === 'hello') record('hello', 'done', name.trim() || undefined);
+    else if (screen === 'model' && ready) record('model', 'done');
+    else if (screen === 'github' && ghLogin) record('github', 'done');
+    else if (screen === 'access' || screen === 'practice') record(screen, 'done');
+    go();
+  }, [screen, name, setup, ready, ghLogin, record, go]);
+  // Skip on every screen: nothing of the screen is saved; the server marks it skipped (model and GitHub: Later on the checklist).
+  const skip = useCallback(() => {
+    if (screen === 'github') void api.setupItem('github', 'skip').catch(() => {});
+    record(screen, 'skip');
+    go();
+  }, [screen, record, go]);
   // Computer use or not: saved at once (Settings › Features › Computer use), then on; a no skips the permissions.
   const pickComputer = useCallback(
     (on: boolean) => {
       setCu(on);
+      // "Not now" is this screen's skip: the server turns computer use off and declines its checklist item, the same as here.
+      record('computer', on ? 'done' : 'skip', on ? 'on' : undefined);
       void api.saveSettings({ features: { computerUse: on } }).catch(() => {});
       // The setup checklist follows: a no declines its computer-use item, so its agent does not ask again.
       void api.setupItem('cua', on ? 'unskip' : 'decline').catch(() => {});
@@ -122,20 +165,71 @@ export function Onboarding({
       if (to > SCREENS.length - 1) return end();
       setScreen(SCREENS[to]);
     },
-    [SCREENS, screen, end],
+    [SCREENS, screen, end, record],
   );
   const toggleUse = useCallback((id: 'everyday' | 'dev') => setUses((u) => ({ ...u, [id]: !u[id] })), []);
   // Next on the 'use' screen: the Developer switch is saved, then on to the next screen.
   const confirmUse = useCallback(() => {
     if (!useTicked) return;
     void api.saveSettings({ features: { developer: uses.dev } }).catch(() => {});
-    next();
-  }, [uses, useTicked, next]);
+    record('use', 'done', uses);
+    go();
+  }, [uses, useTicked, record, go]);
   // GitHub is optional: "Skip for now" puts it on the checklist as Later, so the setup agent does not ask again at once.
-  const skipGithub = useCallback(() => {
-    void api.setupItem('github', 'skip').catch(() => {});
-    next();
-  }, [next]);
+  const skipGithub = skip;
+
+  // First start: the server's tour. It knows this app's screens, the tour starts on its first open step, and every 3 s
+  // it checks again: a step an outside agent did or skipped moves the tour on, and a tour the agent finished closes.
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const close = useRef(onFinish);
+  close.current = onFinish;
+  const endRef = useRef(end);
+  endRef.current = end;
+  useEffect(() => {
+    if (!firstRun) return;
+    let gone = false;
+    const apply = (st: OnboardingState, start: boolean) => {
+      last.current = st;
+      if (st.finished) {
+        forgetScreen(store);
+        close.current(st.then === 'agent' && st.task ? 'agent' : 'none', st.task);
+        return;
+      }
+      const cur = screenRef.current;
+      const at = (st.current && (SCREENS as string[]).includes(st.current) ? st.current : null) as Screen | null;
+      if (start) {
+        if (at) setScreen(at);
+        return;
+      }
+      const m = st.steps.find((x) => x.id === cur);
+      if (!m || m.state === 'open' || base.current?.screen !== cur || base.current.mark === markOf(st, cur)) return;
+      // Someone else (an agent, another window) did or skipped the screen shown: on to the first open step, or the end.
+      if (cur === 'computer') setCu(m.state === 'done' && m.value === 'on');
+      if (at) setScreen(at);
+      else if (!st.steps.some((x) => x.state === 'open')) endRef.current();
+    };
+    api
+      .onboardingSteps(SCREENS)
+      .then((st) => {
+        remote.current = true;
+        if (!gone) apply(st, true);
+      })
+      .catch(() => {
+        remote.current = false;
+      });
+    const t = setInterval(() => {
+      if (remote.current !== true) return;
+      api
+        .onboarding()
+        .then((st) => !gone && apply(st, false))
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      gone = true;
+      clearInterval(t);
+    };
+  }, [firstRun, SCREENS, store]);
   const back = useCallback(() => {
     setScreen((s) => {
       const i = SCREENS.indexOf(s);
@@ -150,6 +244,12 @@ export function Onboarding({
       if (screen === 'model' && connecting && !ready) return;
       if (screen === 'github' && ghTerm) return;
       e.stopPropagation();
+      // Skip: ⌘S on the name screen (its field takes letters), S on the other screens without a skip key of their own.
+      if (screen === 'hello' && modKey(e) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        skip();
+        return;
+      }
       if (screen === 'computer' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const c = COMPUTER.find((x) => x.key === e.key);
         if (c) {
@@ -172,6 +272,11 @@ export function Onboarding({
         if (e.key === 'Enter') {
           e.preventDefault();
           confirmUse();
+          return;
+        }
+        if (e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          skip();
           return;
         }
       }
@@ -200,9 +305,9 @@ export function Onboarding({
       if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
         e.preventDefault();
         back();
-      } else if (screen === 'github' && !ghLogin && e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) {
+      } else if (((screen === 'github' && !ghLogin) || screen === 'access' || (screen === 'model' && !ready && !connecting)) && e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        skipGithub();
+        skip();
       } else if (screen === 'ready' && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         finish('task');
@@ -214,7 +319,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, toggleUse, confirmUse, server, cu, pickComputer, skipGithub]);
+  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, toggleUse, confirmUse, server, cu, pickComputer, skip]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -248,7 +353,7 @@ export function Onboarding({
               <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Your first name" maxLength={40} />
             </label>
             <p className="tour-note">Your assistant will use this name when it talks to you.</p>
-            <Footer onNext={next} />
+            <Footer onNext={next} onSkip={skip} skipKey="⌘S" skipTip="Skip: keep the name Taskdesk has (⌘S)" />
           </section>
         )}
 
@@ -281,9 +386,14 @@ export function Onboarding({
               <button type="button" className="btn ghost" onClick={back}>
                 Back <kbd>←</kbd>
               </button>
-              <button type="button" className="btn primary" disabled={!useTicked} onClick={confirmUse}>
-                Next <kbd>↵</kbd>
-              </button>
+              <span className="tour-foot-right">
+                <button type="button" className="btn ghost" onClick={skip} title="Skip: Taskdesk picks what to show by itself (S)">
+                  Skip <kbd>S</kbd>
+                </button>
+                <button type="button" className="btn primary" disabled={!useTicked} onClick={confirmUse}>
+                  Next <kbd>↵</kbd>
+                </button>
+              </span>
             </div>
           </section>
         )}
@@ -327,7 +437,7 @@ export function Onboarding({
               macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.
             </p>
             <AllowMac only="computer" />
-            <Footer onNext={next} onBack={back} />
+            <Footer onNext={next} onBack={back} onSkip={skip} skipTip="Skip: allow it later in System Settings (S)" />
           </section>
         )}
 
@@ -369,7 +479,9 @@ export function Onboarding({
             ) : (
               <div className="tour-foot">
                 {connecting && <button type="button" className="btn ghost" onClick={back}>Back</button>}
-                <button type="button" className="btn ghost" onClick={next}>Connect later</button>
+                <button type="button" className="btn ghost" onClick={skip} title="Connect later: it stays on the setup checklist (S)">
+                  Connect later <kbd>S</kbd>
+                </button>
               </div>
             )}
           </section>
@@ -400,7 +512,7 @@ export function Onboarding({
           </section>
         )}
 
-        {screen === 'practice' && <Practice onDone={next} onEnd={end} />}
+        {screen === 'practice' && <Practice onDone={next} onSkip={skip} onEnd={end} />}
 
         {screen === 'ready' && (
           <section className="tour-card">
@@ -442,7 +554,7 @@ export function Onboarding({
 }
 
 
-function Footer({ onNext, onBack, label = 'Continue' }: { onNext: () => void; onBack?: () => void; label?: string }) {
+function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue' }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string }) {
   return (
     <div className="tour-foot">
       {onBack ? (
@@ -452,9 +564,16 @@ function Footer({ onNext, onBack, label = 'Continue' }: { onNext: () => void; on
       ) : (
         <span />
       )}
-      <button type="button" className="btn primary" onClick={onNext}>
-        {label} <kbd>↵</kbd>
-      </button>
+      <span className="tour-foot-right">
+        {onSkip && (
+          <button type="button" className="btn ghost" onClick={onSkip} title={skipTip ?? `Skip this step (${skipKey})`}>
+            Skip <kbd>{skipKey}</kbd>
+          </button>
+        )}
+        <button type="button" className="btn primary" onClick={onNext}>
+          {label} <kbd>↵</kbd>
+        </button>
+      </span>
     </div>
   );
 }
@@ -560,7 +679,7 @@ const WHY: Record<string, string> = {
   close2: '',
 };
 
-function Practice({ onDone, onEnd }: { onDone: () => void; onEnd: () => void }) {
+function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () => void; onEnd: () => void }) {
   const [step, setStep] = useState(0);
   // After the basics: the person picks whether to learn the other keys too.
   const [more, setMore] = useState(false);
@@ -622,7 +741,7 @@ function Practice({ onDone, onEnd }: { onDone: () => void; onEnd: () => void }) 
       // S skips the practice on every step (not while typing an answer).
       if (cur?.id !== 'send' && plain(e) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        onDone();
+        onSkip();
         return;
       }
       // The basics are done: ↵ goes on, M learns the other keys.
@@ -708,7 +827,7 @@ function Practice({ onDone, onEnd }: { onDone: () => void; onEnd: () => void }) 
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [cur, composer, advance, more, onDone, onEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cur, composer, advance, more, onDone, onSkip, onEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = { input: tasks.filter((t) => t.tab === 'input').length, working: tasks.filter((t) => t.tab === 'working').length };
   const doneSteps = Math.min(step, STEPS.length);
@@ -762,7 +881,7 @@ function Practice({ onDone, onEnd }: { onDone: () => void; onEnd: () => void }) 
           </div>
         )}
         {cur && (
-          <button type="button" className="btn ghost coach-skip" onClick={onDone} title="Skip the practice (S)">
+          <button type="button" className="btn ghost coach-skip" onClick={onSkip} title="Skip the practice (S)">
             Skip practice <kbd>S</kbd>
           </button>
         )}
