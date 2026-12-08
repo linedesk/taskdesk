@@ -36,6 +36,7 @@ import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
+import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
@@ -101,7 +102,6 @@ import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
-import { BotFace } from "./BotFace.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -211,7 +211,7 @@ function RowTimer({ since }: { since: number }) {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  return <span className="srow-time" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
+  return <span className="srow-run" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
 }
 /** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
 function rowStatus(t: Task, v: View, run: number | null | undefined): string {
@@ -2138,6 +2138,9 @@ export function App() {
     if (at > 0 && out.slice(0, at).some(({ t }) => !isPinned(t, pinWho())) && (out[at].head === null || out[at].head === REST_HEAD)) out[at] = { ...out[at], head: WORKING_HEAD };
     return out;
   }, [list, tab, workingTab, now, sidebarSort, groupOfTask, issueGroups]);
+  // Right-hand columns of the rows: the Bot tag, then the run time. A column exists for every row once any row in the list needs it, so tags and times form straight lines.
+  const anyBotRow = sections.some(({ t }) => !!t.bot);
+  const anyTimerRow = sections.some(({ t }) => !!(t.busy && t.turnStartedAt && !t.placeWait));
   const folderSort = sidebarSort.sort === "folders" && sidebarSort.folders.length > 0;
 
   useEffect(() => {
@@ -5082,7 +5085,8 @@ export function App() {
                       );
                     })()}
                   </span>
-                  {t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}
+                  {anyBotRow && <span className="srow-col srow-tg">{t.bot && <span className="srow-bot" title={tr("Bot")}>{tr("Bot")}</span>}</span>}
+                  {anyTimerRow && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;

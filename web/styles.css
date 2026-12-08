@@ -3769,5 +3769,12 @@ a.ib-at:hover { text-decoration: underline; }
 .hire-bigface .bot-glyph, .hire-card-face .bot-glyph { display: inline-block; }
 
 /* A working row's run time (RowTimer in App.tsx), right of the title; the phone keeps its own layout. */
-.srow-time { flex: none; margin-left: auto; padding-left: 6px; font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
-.phone .srow-time { display: none; }
+.srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
+.srow-tg { width: 34px; }
+.srow-tm { width: 52px; }
+.srow-bot { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8b5cf6; background: color-mix(in srgb, #8b5cf6 12%, transparent); border-radius: 5px; padding: 1px 5px; }
+.phone .srow-col { display: none; }
+/* Desktop: a Bot shows the BOT tag column, not its face; the phone keeps the face before the title. */
+.srow-face { display: none; }
+.phone .srow-face { display: inline-grid; }
+.srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
