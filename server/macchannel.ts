@@ -1284,6 +1284,7 @@ export async function installChromeOnMac(
   openChrome: boolean,
   macId?: string | null,
   timeoutMs = 20_000,
+  extra: Record<string, string> = {},
 ): Promise<MacResult> {
   const conn = connFor(person, macId);
   const started = Date.now();
@@ -1293,7 +1294,8 @@ export async function installChromeOnMac(
     const id = randomUUID();
     const key = keyOf(person);
     const cid = conn.node.id;
-    const msg = { t: 'chrome-install', id, files, openChrome };
+    // `extra`: the popup, confirm page and icons (base64), for computers without their own copy (Windows, Linux).
+    const msg = { t: 'chrome-install', id, files, extra, openChrome };
     r = await new Promise<MacResult>((resolve) => {
       const timer = setTimeout(() => {
         jobsOf(key, cid).delete(id);

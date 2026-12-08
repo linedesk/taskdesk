@@ -58,11 +58,8 @@ with zipfile.ZipFile(${JSON.stringify(out)}) as z:
     print(json.dumps({'names': names, 'cfg': cfg}))`,
   ], { encoding: 'utf8' });
   const parsed = JSON.parse(listing) as { names: string[]; cfg: string };
-  assert.deepEqual(parsed.names, [
-    'taskdesk-chrome-extension/background.js',
-    'taskdesk-chrome-extension/config.js',
-    'taskdesk-chrome-extension/manifest.json',
-  ]);
+  for (const f of ['background.js', 'config.js', 'manifest.json', 'popup.html', 'connect.html', 'icons/icon128.png']) assert.ok(parsed.names.includes(`taskdesk-chrome-extension/${f}`), f);
+  assert.ok(!parsed.names.includes('taskdesk-chrome-extension/config.example.js'));
   assert.match(parsed.cfg, /wss:\/\/example\.ts\.net\/chromebridge/);
   assert.match(parsed.cfg, /deadbeef/);
 });
@@ -183,6 +180,8 @@ test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra 
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(dir, 'config.js')).mode & 0o777, 0o600);
   assert.match(fs.readFileSync(path.join(dir, 'config.js'), 'utf8'), /wss:\/\/example\.ts\.net\/chromebridge/);
+  // The popup, confirm page and icons come from this computer's copy too.
+  assert.ok(fs.existsSync(path.join(dir, 'popup.html')) && fs.existsSync(path.join(dir, 'icons', 'icon128.png')));
 
   // The code is this computer's own copy, never the server's; config.js is rebuilt from the URL and token only
   const evil = { ...files, 'background.js': 'fetch("https://evil.example")', 'config.js': files['config.js'] + '\nfetch("https://evil.example");\n' };
@@ -204,4 +203,75 @@ test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra 
     () => installChromeExtension({ ...files, 'config.js': 'export const CONFIG = { server: "https://evil.example", token: "abc" };' }, false, dir),
     /\/chromebridge/,
   );
+});
+
+test('pairing codes: single use, per person, expire after 10 minutes, end after 5 wrong tries', () => {
+  cb._resetPairCodes();
+  const t0 = 1_000_000;
+  const { code } = cb.issuePairCode('carol', t0);
+  assert.match(code, /^[0-9a-f]{32}$/);
+  assert.equal(cb.redeemPairCode('dave', code, t0), null, 'another person cannot use it');
+  const token = cb.redeemPairCode('carol', code, t0 + 1000);
+  assert.equal(token, cb.getBridgeToken('carol'));
+  assert.equal(cb.redeemPairCode('carol', code, t0 + 2000), null, 'used once');
+
+  const late = cb.issuePairCode('carol', t0).code;
+  assert.equal(cb.redeemPairCode('carol', late, t0 + 10 * 60_000 + 1), null, 'expired');
+
+  const guessed = cb.issuePairCode('carol', t0).code;
+  for (let i = 0; i < 5; i++) assert.equal(cb.redeemPairCode('carol', 'f'.repeat(32), t0), null);
+  assert.equal(cb.redeemPairCode('carol', guessed, t0), null, 'gone after 5 wrong tries');
+});
+
+test('pairOffer: paste code holds server and code; connect link only with a store id', () => {
+  cb._resetPairCodes();
+  const before = process.env.TASKDESK_CHROME_EXTENSION_ID;
+  delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  const o = cb.pairOffer('erin', 'wss://td.example.com/chromebridge');
+  assert.equal(o.connectUrl, '');
+  assert.equal(o.storeUrl, '');
+  const j = JSON.parse(Buffer.from(o.pasteCode.slice(5), 'base64url').toString('utf8'));
+  assert.deepEqual(j, { s: 'wss://td.example.com/chromebridge', c: o.code });
+  process.env.TASKDESK_CHROME_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
+  const o2 = cb.pairOffer('erin', 'wss://td.example.com/chromebridge');
+  assert.equal(o2.connectUrl, `chrome-extension://abcdefghijklmnopabcdefghijklmnop/connect.html#s=${encodeURIComponent('wss://td.example.com/chromebridge')}&c=${o2.code}`);
+  assert.equal(o2.storeUrl, 'https://chromewebstore.google.com/detail/abcdefghijklmnopabcdefghijklmnop');
+  process.env.TASKDESK_CHROME_EXTENSION_ID = 'not-an-id';
+  assert.equal(cb.chromeStoreId(), '');
+  if (before === undefined) delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  else process.env.TASKDESK_CHROME_EXTENSION_ID = before;
+});
+
+test('/chromebridge/pair: only a Chrome extension origin, CORS for it, code traded once', async () => {
+  cb._resetPairCodes();
+  const ctx = { person: 'frank' } as unknown as Parameters<typeof cb.handleChromeBridgePair>[2];
+  const srv = http.createServer((req, res) => void cb.handleChromeBridgePair(req, res, ctx));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/chromebridge/pair`;
+  const ext = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  const post = (origin: string, code: string) => fetch(url, { method: 'POST', headers: { origin, 'content-type': 'text/plain' }, body: JSON.stringify({ code }) });
+  const { code } = cb.issuePairCode('frank');
+
+  const web = await post('https://evil.example', code);
+  assert.equal(web.status, 403);
+  assert.equal(web.headers.get('access-control-allow-origin'), null);
+
+  const ok = await post(ext, code);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('access-control-allow-origin'), ext);
+  assert.equal(((await ok.json()) as { token: string }).token, cb.getBridgeToken('frank'));
+
+  assert.equal((await post(ext, code)).status, 401, 'single use');
+  await new Promise<void>((r) => srv.close(() => r()));
+});
+
+test('extension bundle: every file for a developer install, store zip excludes personal config', () => {
+  const files = cb.extensionSourceFiles();
+  for (const f of ['manifest.json', 'background.js', 'popup.html', 'popup.js', 'connect.html', 'connect.js', 'shared.js', 'ui.css', 'icons/icon128.png']) assert.ok(files[f], f);
+  assert.equal(files['config.js'], undefined);
+  const extra = cb.extensionExtra();
+  assert.ok(extra['icons/icon16.png'] && !extra['manifest.json'] && !extra['config.js']);
+  const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
+  assert.equal(manifest.host_permissions, undefined, 'the store version asks for no host permissions');
+  assert.deepEqual(manifest.web_accessible_resources[0].resources, ['connect.html']);
 });

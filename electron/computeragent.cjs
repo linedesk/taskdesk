@@ -285,6 +285,15 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         try {
           fs.chmodSync(dir, 0o700);
         } catch {}
+        // The popup, confirm page and icons come base64 in `extra` (this app has no own copy): only these names.
+        const extra = m.extra && typeof m.extra === 'object' ? m.extra : {};
+        const EXTRA_NAME = /^([a-z][a-z0-9-]*\.(js|html|css)|icons\/icon(16|32|48|128)\.png)$/;
+        for (const [name, b64] of Object.entries(extra)) {
+          if (!EXTRA_NAME.test(name) || name === 'config.js' || typeof b64 !== 'string' || b64.length > 400_000) continue;
+          const target = path.join(dir, name);
+          fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+          fs.writeFileSync(target, Buffer.from(b64, 'base64'), { mode: 0o644 });
+        }
         for (const k of allow) {
           const mode = k === 'config.js' ? 0o600 : 0o644;
           const target = path.join(dir, k);
