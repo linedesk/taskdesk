@@ -1055,6 +1055,7 @@ export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
 /** The icon of an activity row (server/activity.ts). */
 const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   page: I.globe,
+  setting: I.gear,
   widget: I.artifact,
   split: I.split,
   kept: I.keep,
