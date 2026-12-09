@@ -45,7 +45,7 @@
   },
   "hire/desktop-light": {
     "axe:button-name": 2,
-    "axe:color-contrast": 8,
+    "axe:color-contrast": 1,
     "off-token-radius": 5,
     "off-token-size": 2
   },
@@ -53,7 +53,6 @@
     "off-token-size": 1
   },
   "hire/phone-light": {
-    "axe:color-contrast": 3,
     "off-token-size": 1
   },
   "home/desktop-dark": {
@@ -133,20 +132,22 @@
   "settings-care/desktop-dark": {
     "axe:button-name": 2,
     "axe:color-contrast": 1,
-    "off-token-radius": 4
+    "off-token-radius": 5
   },
   "settings-care/desktop-light": {
     "axe:button-name": 2,
     "axe:color-contrast": 2,
-    "off-token-radius": 4
+    "off-token-radius": 5
   },
   "settings-care/phone-dark": {
     "axe:color-contrast": 1,
-    "off-token-radius": 4
+    "axe:target-size": 2,
+    "off-token-radius": 5
   },
   "settings-care/phone-light": {
     "axe:color-contrast": 2,
-    "off-token-radius": 4
+    "axe:target-size": 2,
+    "off-token-radius": 5
   },
   "settings-connectors/desktop-dark": {
     "axe:button-name": 2,
