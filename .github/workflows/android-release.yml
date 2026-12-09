@@ -112,7 +112,9 @@ jobs:
           FCM_API_KEY: ${{ vars.FCM_API_KEY }}
           FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
           FCM_SENDER_ID: ${{ vars.FCM_SENDER_ID }}
-          # Protected connectors: the Google iOS client id (public; it gives the app its sign-in redirect scheme).
+          # Protected connectors: a Google iOS client id of your own (public; it gives the app its sign-in redirect
+          # scheme). The Taskdesk Cloud's for the Play build; never in the repository (Google's API terms). Empty:
+          # Google is left out of the build.
           VAULT_GOOGLE_CLIENT_ID: ${{ vars.VAULT_GOOGLE_CLIENT_ID }}
         run: |
           ./gradlew --no-daemon bundleRelease -Ptaskdesk.versionCode="$VERSION_CODE" -Ptaskdesk.versionName="$VERSION_NAME" \

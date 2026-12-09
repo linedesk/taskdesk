@@ -10,7 +10,10 @@ fun prop(name: String): String = (findProperty(name) as String?)?.trim().orEmpty
 
 /**
  * Protected accounts (docs/android.md, "Protected"): Google's sign-in comes back to the reversed client id of the
- * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID); Microsoft's to msauth.<applicationId>.
+ * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID, on Taskdesk Cloud the Cloud's); the build takes it from the property
+ * taskdesk.vault.googleClientId (never from the repository: Google's API terms allow no client in open source
+ * projects); without it Google is left out of the build;
+ * Microsoft's to msauth.<applicationId>.
  */
 val googleClientId = prop("taskdesk.vault.googleClientId")
 val googleRedirectScheme = if (googleClientId.isEmpty()) "" else "com.googleusercontent.apps." + googleClientId.removeSuffix(".apps.googleusercontent.com")
