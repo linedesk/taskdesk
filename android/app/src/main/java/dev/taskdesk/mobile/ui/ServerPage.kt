@@ -52,7 +52,7 @@ suspend fun loadServer(api: Api, build: Long = 0): ServerState {
 /** This app's versionCode, the build the server compares with its channels (server/track.ts). */
 fun appBuild(context: android.content.Context): Long = runCatching {
     val info = context.packageManager.getPackageInfo(context.packageName, 0)
-    if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong() // i18n-ignore: annotation
 }.getOrDefault(0L)
 
 /**

@@ -147,8 +147,8 @@ struct ServerView: View {
                     Button(a.label) { openURL(url) }
                 }
             }
-        } header: { Text("One track") } footer: {
-            Text("Server, desktop app and phone app belong on the same channel. \(update?.admin == true ? "" : "Only an admin can switch the server and the desktop app. ")")
+        } header: { Text(tr("One track")) } footer: {
+            Text(update?.admin == true ? tr("Server, desktop app and phone app belong on the same channel.") : tr("Server, desktop app and phone app belong on the same channel. Only an admin can switch the server and the desktop app."))
         }
     }
 

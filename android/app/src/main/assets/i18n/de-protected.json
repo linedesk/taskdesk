@@ -646,5 +646,13 @@
   "commands and files": "Befehle und Dateien",
   "a whole task session": "eine ganze Aufgabensitzung",
   "tools (Cua Driver)": "Werkzeuge (Cua Driver)",
-  "A computer": "Ein Computer"
+  "A computer": "Ein Computer",
+  "One track": "Eine Spur",
+  "This app is not on the server's channel.": "Diese App ist nicht auf dem Kanal des Servers.",
+  "Channel: {name}. The server and the desktop app follow it from the next check.": "Kanal: {name}. Der Server und die Desktop-App folgen ihm ab der nächsten Prüfung.",
+  "Server, desktop app and phone app belong on the same channel.": "Server, Desktop-App und Handy-App gehören auf denselben Kanal.",
+  "Server, desktop app and phone app belong on the same channel. Only an admin can switch the server and the desktop app.": "Server, Desktop-App und Handy-App gehören auf denselben Kanal. Nur ein Admin kann den Server und die Desktop-App umstellen.",
+  "Not on the server's channel": "Nicht auf dem Kanal des Servers",
+  "Show the whole card": "Ganze Karte zeigen",
+  "Shows the whole card": "Zeigt die ganze Karte"
 }

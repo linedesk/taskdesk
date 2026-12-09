@@ -357,7 +357,7 @@ struct SettingsView: View {
                                 Label(Host.isServer ? "Server" : "Taskdesk", systemImage: "server.rack")
                                 Spacer()
                                 if track?.mismatch == true {
-                                    Text("Not on the server's channel").font(.caption).foregroundStyle(Color.orange).lineLimit(1)
+                                    Text(tr("Not on the server's channel")).font(.caption).foregroundStyle(Color.orange).lineLimit(1)
                                 } else {
                                     Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
                                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
