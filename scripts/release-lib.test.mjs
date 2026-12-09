@@ -173,6 +173,7 @@ test('desktop build: only the app of the promoted commit itself, with its macOS 
   // v0.3.1: tagged while the build of its own commit was still running, so the newest build was an older app.
   assert.match(desktopProblem({ build, sha: 'bbbbbbbb2222', assets: full }), /not out.*desktop-v0\.3\.60/)
   assert.equal(desktopProblem({ build, sha: 'bbbbbbbb2222', assets: full, older: true }), null)
+  assert.match(desktopProblem({ build, sha: 'bbbbbbbb2222', assets: full, stable: true }), /new beta.*older_desktop=true/)
   // A cancelled macOS job: no dmg, never on a channel, also not with older.
   assert.match(desktopProblem({ build, sha: 'aaaaaaaa1111', assets: ['TaskdeskSetup.exe'], older: true }), /no macOS files/)
   assert.equal(desktopProblem({ build: null, sha: 'aaaaaaaa1111' }), null)

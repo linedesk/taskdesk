@@ -92,8 +92,8 @@ export function releaseAssets(tag) {
 const hasMacFiles = (tag) => releaseAssets(tag).some((a) => /\.dmg$/.test(a))
 
 /** Throws when the desktop build of a plan is not the app of its commit (desktopProblem). */
-function checkDesktop(builds, sha, older) {
-  const problem = desktopProblem({ build: builds.desktop, sha, assets: builds.desktop ? releaseAssets(builds.desktop.tag) : [], older })
+function checkDesktop(builds, sha, older, stable = false) {
+  const problem = desktopProblem({ build: builds.desktop, sha, assets: builds.desktop ? releaseAssets(builds.desktop.tag) : [], older, stable })
   if (problem) throw new Error(problem)
 }
 
@@ -126,6 +126,9 @@ export function findCandidate(tags, { limit = 60, desktopOnly = false } = {}) {
     if (ci === 'red') continue
     if (!isGreen(ci)) continue
     const missing = edge.filter((b) => !contains(b.sha, c.sha))
+    // With desktopOnly the phone builds may be newer than the newest desktop build (they come from other changes):
+    // the phones then take their newest build on or before the commit, and the plan says so.
+    if (missing.length && builds) return { ...c, ci, olderPhones: missing.map((b) => b.name) }
     if (missing.length) throw new Error(`The newest commit with green checks (${c.sha.slice(0, 8)}) is older than the edge build ${missing.map((b) => b.name).join(', ')}: wait for its checks or name a commit.`)
     return { ...c, ci }
   }
@@ -150,6 +153,7 @@ export async function planBeta({ commit, olderDesktop = false } = {}) {
   } else {
     target = findCandidate(tags, { desktopOnly: true })
     if (!target) throw new Error(`No commit with green checks and a complete desktop build among the newest on ${BRANCH}.`)
+    if (target.olderPhones) warnings.push(`Newer phone builds than this commit: ${target.olderPhones.join(', ')}; they go on the next beta.`)
   }
   const last = newestBeta(names)
   const lastSha = last ? tags.find((t) => t.name === last.tag).sha : null
@@ -202,7 +206,7 @@ export async function planStable({ commit, olderDesktop = false } = {}) {
   const age = hoursSince(releaseDate(beta.tag, sha))
   if (age !== null && age < 72) warnings.push(`The beta ${beta.tag} is only ${age} h old (the rule is at least 3 days, unless it is a hotfix).`)
   const builds = await buildsOn(sha, tags)
-  checkDesktop(builds, sha, olderDesktop)
+  checkDesktop(builds, sha, olderDesktop, true)
   if (builds.desktop && builds.desktop.sha !== sha) warnings.push(`older_desktop: the desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit.`)
   return {
     to: 'stable', sha, subject: c?.subject, date: c?.date, version: beta.version, tag, prerelease: false, beta: beta.tag,

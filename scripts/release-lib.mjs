@@ -84,9 +84,10 @@ const byNumbers = (a, b) => b.n[0] - a.n[0] || b.n[1] - a.n[1] || b.n[2] - a.n[2
  * build must have its macOS files (a cancelled macOS job leaves a release without the dmg). `older` allows an older build
  * on purpose (a change after it that did not touch the app, e.g. docs).
  */
-export function desktopProblem({ build, sha, assets = [], older = false }) {
+export function desktopProblem({ build, sha, assets = [], older = false, stable = false }) {
   if (!build) return null
   if (!assets.some((a) => /\.dmg$/.test(a))) return `The desktop build ${build.tag} has no macOS files (its macOS job did not finish): promote the commit of a complete desktop build instead.`
+  if (build.sha !== sha && !older && stable) return `The beta on ${sha.slice(0, 8)} has an older desktop build (${build.tag} from ${build.sha.slice(0, 8)}): make a new beta from the commit of a desktop build, or run with older_desktop=true when nothing after ${build.tag} changed the app.`
   if (build.sha !== sha && !older) return `The desktop build of ${sha.slice(0, 8)} is not out: the newest one on or before it, ${build.tag}, is from ${build.sha.slice(0, 8)}, an older app. Wait for desktop-release.yml on this commit, or promote the commit of a desktop build (git rev-list -n1 ${build.tag}); older_desktop allows it when nothing after it changed the app.`
   return null
 }
