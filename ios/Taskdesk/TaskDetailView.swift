@@ -8,6 +8,8 @@ struct TaskDetailView: View {
     var close: () -> Void = {}
     /// After a card is answered: the next task that waits for the person opens (else the list).
     var next: (() -> Void)? = nil
+    /// Opens another task (Undo's or Next's task of the note after a decision).
+    var openTask: (String) -> Void = { _ in }
     @EnvironmentObject var store: Store
     @State private var events: [ChatEvent]
     /// The chat from the Mac is in (until then the saved copy or the loading look shows).
@@ -456,6 +458,30 @@ struct TaskDetailView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 topicBar
+                    // The note after a decision ("Sent · nothing else needs you", Undo, Next) as a small pill in the title
+                    // line for 3 s: it covers no button of the top bar and no option of a card. A swipe or a tap on it
+                    // puts it away at once.
+                    .overlay {
+                        if let f = store.flash {
+                            FlashBar(flash: f, undo: {
+                                store.flash = nil
+                                f.undo?()
+                                if let id = f.reopen, id != taskId { openTask(id) }
+                            }, next: {
+                                store.flash = nil
+                                if let id = f.next { openTask(id) }
+                            }, compact: true)
+                            .padding(.horizontal, 12).padding(.bottom, 3)
+                            .gesture(DragGesture(minimumDistance: 8).onEnded { _ in store.flash = nil })
+                            .onTapGesture { store.flash = nil }
+                            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                            .task(id: f.id) {
+                                try? await Task.sleep(for: .seconds(3))
+                                if store.flash?.id == f.id { store.flash = nil }
+                            }
+                        }
+                    }
+                    .animation(.snappy, value: store.flash)
                 // A page the agent just opened in the preview (one page on screen; on two it opens beside the chat).
                 if let p = freshPreview, previewBeside == nil {
                     PreviewBanner(preview: p, open: { openPreview(p.url) }, dismiss: { withAnimation(.snappy) { freshPreview = nil } })
