@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Notice, Empty, Button } from "./ui.tsx";
+import { Select, Notice, Empty, Button, Segmented, Chip } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -308,13 +308,7 @@ export function InboxList(props: {
     <div className="ib-page">
       <header className="ib-head">
         <h1>{tr("Inbox")}</h1>
-        <nav className="ib-views" role="tablist">
-          {(["inbox", "done", "snoozed"] as const).map((v) => (
-            <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
-              {v === "inbox" ? tr("Inbox") : v === "done" ? tr("Done") : tr("Snoozed")}
-            </button>
-          ))}
-        </nav>
+        <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Done") }, { value: "snoozed", label: tr("Snoozed") }]} />
         <span className="ib-sp" />
         <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label={tr("Channels and style")} data-tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
           <I.gear /> <span className="ib-chan-label">{tr("Channels and style")}</span>
@@ -322,14 +316,14 @@ export function InboxList(props: {
       </header>
       {view !== "channels" && sources.length > 1 && (
         <div className="ib-filter">
-          <button type="button" className={`ib-chip ${!src ? "on" : ""}`} onClick={() => setSource(null)}>
+          <Chip on={!src} onClick={() => setSource(null)}>
             {tr("All")}
-          </button>
+          </Chip>
           {sources.map((s) => (
-            <button key={s.id} type="button" className={`ib-chip ${src === s.id ? "on" : ""}`} onClick={() => setSource(src === s.id ? null : s.id)}>
+            <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
               <SrcBadge s={s} small /> {s.label || s.account}
               {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
-            </button>
+            </Chip>
           ))}
         </div>
       )}
