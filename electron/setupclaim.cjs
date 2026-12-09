@@ -257,25 +257,32 @@
     { id: 'other', name: 'Other provider', where: 'Any Ubuntu 24.04 machine', url: '', kind: 'cloud', field: 'its “user data”, “cloud-init” or “startup script” field', plan: '', more: true },
   ];
   const createOf = (id) => CREATE.find((x) => x.id === id) || CREATE[CREATE.length - 1];
-  const KIND_WORD = { cloud: 'user data', bash: 'script', line: 'one line' };
+  /** English with its {marks} filled: createSteps' words when no translator is passed (the website). */
+  const english = (key, vars) => String(key).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars ? String(vars[k]) : m));
 
-  /** The provider's 3 or 4 short steps, from its facts above. */
-  function createSteps(id) {
+  /**
+   * The provider's 3 or 4 short steps, from its facts above. `L`: the desktop app's translator (electron/i18n.cjs t),
+   * so the tour shows them in the person's language; the provider's own field names and plans stay as its console
+   * shows them.
+   */
+  function createSteps(id, L = english) {
     const p = createOf(id);
     const steps = [
       p.prefilled
-        ? `The page has Ubuntu 24.04 and ${p.plan} picked already. Choose a region near you.`
-        : `Pick Ubuntu 24.04, ${p.plan ? `${p.plan} (${SIZE})` : SIZE}, and a region near you.`,
+        ? L('The page has Ubuntu 24.04 and {plan} picked already. Choose a region near you.', { plan: p.plan })
+        : L('Pick Ubuntu 24.04, {size}, and a region near you.', { size: p.plan ? `${p.plan} (${L(SIZE)})` : L(SIZE) }),
     ];
     if (p.kind === 'line') {
-      steps.push('Create the server with your SSH key or a password as usual.');
-      steps.push('Once it runs, open the server’s browser terminal (console) and paste the one line there (it is on your clipboard).');
+      steps.push(L('Create the server with your SSH key or a password as usual.'));
+      steps.push(L('Once it runs, open the server’s browser terminal (console) and paste the one line there (it is on your clipboard).'));
     } else {
-      steps.push(`${p.id === 'other' ? 'Paste the user data into ' + p.field : `${p.field}: paste the ${KIND_WORD[p.kind]}`} (it is on your clipboard).`);
-      steps.push('Add your SSH key as usual, then create the server.');
+      if (p.id === 'other') steps.push(L('Paste the user data into its “user data”, “cloud-init” or “startup script” field (it is on your clipboard).'));
+      else if (p.kind === 'bash') steps.push(L('{field}: paste the script (it is on your clipboard).', { field: p.field }));
+      else steps.push(L('{field}: paste the user data (it is on your clipboard).', { field: p.field }));
+      steps.push(L('Add your SSH key as usual, then create the server.'));
     }
-    if (p.fw) steps.push(`Its firewall must let in ${PORTS}: ${PROVIDERS[p.fw].name}’s fix shows here if the check finds them closed.`);
-    else if (p.id === 'other') steps.push(`A firewall in front of it must let in ${PORTS} from anywhere.`);
+    if (p.fw) steps.push(L('Its firewall must let in {ports}: {name}’s fix shows here if the check finds them closed.', { ports: L(PORTS), name: PROVIDERS[p.fw].name }));
+    else if (p.id === 'other') steps.push(L('A firewall in front of it must let in {ports} from anywhere.', { ports: L(PORTS) }));
     return steps;
   }
 

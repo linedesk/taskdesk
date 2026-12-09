@@ -22,6 +22,7 @@ import { Mascot } from './Mascot.tsx';
 import { WhereFlow, setupApp } from './TourWhere.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
+import { t, useT, useTN } from './i18n.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -39,13 +40,18 @@ const SERVER_RUN: Screen[] = ['model', 'github', 'import', ...MAC, 'intro'];
 const ANY_FIRST: Screen[] = [...FIRST_RUN, ...SERVER_RUN.filter((x) => !FIRST_RUN.includes(x))];
 /** The answers of the "Let agents use apps on this computer?" screen: yes first, recommended and preselected. */
 const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: boolean }[] = [
+  // i18n-ignore (English keys, translated where they show)
   { on: true, key: '1', rec: true, title: 'Yes, let agents use apps', about: 'Agents can also finish work in desktop apps, not only on websites. They click and type in the background with Cua Driver, so you keep your mouse and keyboard. The next screen turns on the two macOS permissions it needs.' },
+  // i18n-ignore (English keys, translated where they show)
   { on: false, key: '2', title: 'Not now', about: 'Agents use their own browser and tools. You can turn it on any time in Settings › Features.' },
 ];
 /** The three short cards after a server's setup (and in ⌘K › Welcome tour). The last one also says Nightly care is on. */
 const INTRO: { title: string; text: string; icon: 'plus' | 'tray' | 'phone' }[] = [
+  // i18n-ignore (English keys, translated where they show)
   { icon: 'plus', title: 'A task is an agent at work', text: 'Write what you want, like you would to a colleague. Each task is its own agent that works in the background until it is done or needs you. C starts one.' },
+  // i18n-ignore (English keys, translated where they show)
   { icon: 'tray', title: 'Cards bring you what needs you', text: 'When an agent has a question or is done, its task moves to Needs you with a card: pick an answer with 1 to 9, or write your own. Everything else keeps working.' },
+  // i18n-ignore (English keys, translated where they show)
   { icon: 'phone', title: 'Your phone too', text: 'The phone app shows the same tasks and cards and tells you when one needs you. The setup chat helps you pair it.' },
 ];
 const TOUR: Screen[] = [...MAC, 'intro', 'ready'];
@@ -61,6 +67,8 @@ export function Onboarding({
   firstRun?: boolean;
 }) {
   // The steps the server's tour knows (server/onboarding.ts). The 'where' screen is this desktop app's own, not one of them.
+  const tr = useT();
+  const tn = useTN();
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // On a server the first run has the import screen after the model (not a server step, this app's own).
   const STEPS = useMemo(() => (firstRun ? (setup?.mode === 'server' ? SERVER_RUN : FIRST_RUN) : TOUR), [firstRun, setup?.mode]);
@@ -376,14 +384,14 @@ export function Onboarding({
         <span className="tour-brand">
           <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg> Taskdesk
         </span>
-        <span className="tour-dots" aria-label={`Step ${SCREENS.indexOf(screen) + 1} of ${SCREENS.length}`}>
+        <span className="tour-dots" aria-label={tr('Step {n} of {total}', { n: SCREENS.indexOf(screen) + 1, total: SCREENS.length })}>
           {SCREENS.map((s) => (
             <span key={s} className={`tour-dot ${s === screen ? 'on' : SCREENS.indexOf(s) < SCREENS.indexOf(screen) ? 'done' : ''}`} />
           ))}
         </span>
         {/* On the 'where' screen skipping means this computer: the same warning as its small link. */}
-        <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title="Skip the tour (esc)">
-          Skip tour <kbd>esc</kbd>
+        <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title={tr('Skip the tour (esc)')}>
+          {tr('Skip tour')} <kbd>esc</kbd>
         </button>
       </div>
 
@@ -394,12 +402,12 @@ export function Onboarding({
         {screen === 'install' && setup && setup.mode !== 'server' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">This computer</p>
-            <h1>{installReady ? 'Everything Taskdesk needs is here.' : 'Install what Taskdesk needs.'}</h1>
+            <p className="tour-eyebrow">{tr('This computer')}</p>
+            <h1>{installReady ? tr('Everything Taskdesk needs is here.') : tr('Install what Taskdesk needs.')}</h1>
             <p className="tour-lede">
               {installReady
-                ? 'Next you connect the model your agents think with.'
-                : 'Agents need a few free tools on this computer. Taskdesk installs them for you, one after the other. You can watch here; nothing else on this computer changes.'}
+                ? tr('Next you connect the model your agents think with.')
+                : tr('Agents need a few free tools on this computer. Taskdesk installs them for you, one after the other. You can watch here; nothing else on this computer changes.')}
             </p>
             <InstallList onStatus={setInst} enterStarts />
             {installReady ? (
@@ -408,13 +416,13 @@ export function Onboarding({
               <div className="tour-foot">
                 {askWhere ? (
                   <Button variant="ghost" kbd="←" onClick={back}>
-                    Back
+                    {tr('Back')}
                   </Button>
                 ) : (
                   <span />
                 )}
-                <Button variant="ghost" kbd="S" onClick={skip} tip="Skip: install later; the model step offers Claude Code alone (S)">
-                  Skip
+                <Button variant="ghost" kbd="S" onClick={skip} tip={tr('Skip: install later; the model step offers Claude Code alone (S)')}>
+                  {tr('Skip')}
                 </Button>
               </div>
             )}
@@ -424,50 +432,50 @@ export function Onboarding({
         {screen === 'computer' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">Computer use</p>
-            <h1>Let agents use apps on this computer?</h1>
-            <p className="tour-lede">With it, agents finish more on their own: they can work in desktop apps too, in the background, while you keep using this computer. We recommend it.</p>
-            <div className="tour-uses stack" role="radiogroup" aria-label="Let agents use apps on this computer?">
+            <p className="tour-eyebrow">{tr('Computer use')}</p>
+            <h1>{tr('Let agents use apps on this computer?')}</h1>
+            <p className="tour-lede">{tr('With it, agents finish more on their own: they can work in desktop apps too, in the background, while you keep using this computer. We recommend it.')}</p>
+            <div className="tour-uses stack" role="radiogroup" aria-label={tr('Let agents use apps on this computer?')}>
               {COMPUTER.map((c) => (
-                <TourChoice key={c.key} on={(cu ?? true) === c.on} k={c.key} title={c.title} badge={c.rec && <span className="tm-rec">Recommended</span>} onPick={() => pickComputer(c.on)}>
-                  {c.about}
+                <TourChoice key={c.key} on={(cu ?? true) === c.on} k={c.key} title={tr(c.title)} badge={c.rec && <span className="tm-rec">{tr('Recommended')}</span>} onPick={() => pickComputer(c.on)}>
+                  {tr(c.about)}
                 </TourChoice>
               ))}
             </div>
-            <Footer onNext={() => pickComputer(cu ?? true)} onBack={back} label={(cu ?? true) ? 'Yes, continue' : 'Continue'} />
+            <Footer onNext={() => pickComputer(cu ?? true)} onBack={back} label={(cu ?? true) ? tr('Yes, continue') : tr('Continue')} />
           </section>
         )}
 
         {screen === 'access' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">Computer use</p>
-            <h1>Allow computer use on this computer.</h1>
+            <p className="tour-eyebrow">{tr('Computer use')}</p>
+            <h1>{tr('Allow computer use on this computer.')}</h1>
             <p className="tour-lede">
-              macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.
+              {tr('macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.')}
             </p>
             <AllowMac only="computer" />
-            <Footer onNext={next} onBack={back} onSkip={skip} skipTip="Skip: allow it later in System Settings (S)" />
+            <Footer onNext={next} onBack={back} onSkip={skip} skipTip={tr('Skip: allow it later in System Settings (S)')} />
           </section>
         )}
 
         {screen === 'model' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">Agent connection</p>
-            <h1>{ready ? 'Your agents can think.' : 'Connect the model your agents use.'}</h1>
+            <p className="tour-eyebrow">{tr('Agent connection')}</p>
+            <h1>{ready ? tr('Your agents can think.') : tr('Connect the model your agents use.')}</h1>
             <p className="tour-lede">
               {ready
-                ? 'That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.'
-                : 'Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.'}
+                ? tr('That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.')
+                : tr('Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.')}
             </p>
             {!setup ? (
-              <p className="muted">Checking…</p>
+              <p className="muted">{tr('Checking…')}</p>
             ) : (
               ready && (
                 <ul className="tour-checks">
                   {(setup.models?.which ?? [setup.login?.email ?? 'Claude']).map((m) => (
-                    <Check key={m} ok label={m} detail={m === 'Claude' && setup.login ? [setup.login.email, setup.login.plan].filter(Boolean).join(' · ') : 'Ready'} fix="" />
+                    <Check key={m} ok label={m} detail={m === 'Claude' && setup.login ? [setup.login.email, setup.login.plan].filter(Boolean).join(' · ') : tr('Ready')} fix="" />
                   ))}
                 </ul>
               )
@@ -477,11 +485,11 @@ export function Onboarding({
               <Footer onNext={next} onBack={back} />
             ) : (
               <div className="tour-foot">
-                {connecting ? <Button variant="ghost" onClick={back}>Back</Button> : <span />}
+                {connecting ? <Button variant="ghost" onClick={back}>{tr('Back')}</Button> : <span />}
                 {/* On a server the model is required: its agents run nowhere else. */}
                 {!server && (
-                  <Button variant="ghost" kbd="S" onClick={skip} tip="Connect later: it stays on the setup checklist (S)">
-                    Connect later
+                  <Button variant="ghost" kbd="S" onClick={skip} tip={tr('Connect later: it stays on the setup checklist (S)')}>
+                    {tr('Connect later')}
                   </Button>
                 )}
               </div>
@@ -492,15 +500,15 @@ export function Onboarding({
         {screen === 'import' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">Your computer</p>
-            <h1>Bring your setup along.</h1>
-            <p className="tour-lede">Connectors, keys, memory and rules from your computer, so agents here work as they do there. Logins are not copied. Later: Settings › Your computer.</p>
+            <p className="tour-eyebrow">{tr('Your computer')}</p>
+            <h1>{tr('Bring your setup along.')}</h1>
+            <p className="tour-lede">{tr('Connectors, keys, memory and rules from your computer, so agents here work as they do there. Logins are not copied. Later: Settings › Your computer.')}</p>
             <div className="import-list">
               <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} />
             </div>
             <div className="tour-foot">
               <button type="button" className="btn ghost" onClick={back}>
-                Back <kbd>←</kbd>
+                {tr('Back')} <kbd>←</kbd>
               </button>
               <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
                 {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
@@ -512,61 +520,61 @@ export function Onboarding({
         {screen === 'github' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">GitHub · optional</p>
-            <h1>{ghLogin ? 'GitHub is connected.' : 'Sign in to GitHub.'}</h1>
-            <p className="tour-lede">Agents report bugs as issues for you, and code only in the repositories you pick. You can do it later too: it stays on the setup checklist.</p>
+            <p className="tour-eyebrow">{tr('GitHub · optional')}</p>
+            <h1>{ghLogin ? tr('GitHub is connected.') : tr('Sign in to GitHub.')}</h1>
+            <p className="tour-lede">{tr('Agents report bugs as issues for you, and code only in the repositories you pick. You can do it later too: it stays on the setup checklist.')}</p>
             <ConnectGithub onKeys={setGhKeys} onLogin={setGhLogin} />
-            {ghLogin ? <Footer onNext={next} onBack={back} /> : <Footer onNext={next} onBack={back} label="Skip for now" skipKey="S" />}
+            {ghLogin ? <Footer onNext={next} onBack={back} /> : <Footer onNext={next} onBack={back} label={tr('Skip for now')} skipKey="S" />}
           </section>
         )}
 
         {screen === 'intro' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">
-              How it works · {card + 1} of {INTRO.length}
-            </p>
+            <p className="tour-eyebrow">{tr('How it works · {n} of {total}', { n: card + 1, total: INTRO.length })}</p>
             <div className="tw-intro" key={card}>
               <span className="tw-intro-icon">{(() => { const Glyph = I[INTRO[card].icon]; return <Glyph />; })()}</span>
-              <h1>{INTRO[card].title}</h1>
-              <p className="tour-lede">{INTRO[card].text}</p>
+              <h1>{tr(INTRO[card].title)}</h1>
+              <p className="tour-lede">{tr(INTRO[card].text)}</p>
             </div>
-            {card === INTRO.length - 1 && firstRun && <p className="tour-note">Nightly care is on: every night an agent checks that Taskdesk runs well and fixes what it can. Settings › Care can pause it.</p>}
-            <Footer onNext={() => (card < INTRO.length - 1 ? setCard(card + 1) : next())} onBack={card > 0 ? () => setCard(card - 1) : SCREENS.indexOf(screen) > 0 ? back : undefined} label={card < INTRO.length - 1 ? 'Next' : firstRun ? 'Open Taskdesk' : 'Continue'} />
+            {card === INTRO.length - 1 && firstRun && <p className="tour-note">{tr('Nightly care is on: every night an agent checks that Taskdesk runs well and fixes what it can. Settings › Care can pause it.')}</p>}
+            <Footer onNext={() => (card < INTRO.length - 1 ? setCard(card + 1) : next())} onBack={card > 0 ? () => setCard(card - 1) : SCREENS.indexOf(screen) > 0 ? back : undefined} label={card < INTRO.length - 1 ? tr('Next##step') : firstRun ? tr('Open Taskdesk') : tr('Continue')} />
           </section>
         )}
 
         {screen === 'ready' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">You’re ready</p>
-            <h1>Nice work{first ? `, ${first}` : ''}. Now a real one.</h1>
-            <p className="tour-lede">A few things that help in the first days:</p>
+            <p className="tour-eyebrow">{tr('You’re ready')}</p>
+            <h1>{first ? tr('Nice work, {name}. Now a real one.', { name: first }) : tr('Nice work. Now a real one.')}</h1>
+            <p className="tour-lede">{tr('A few things that help in the first days:')}</p>
             <ul className="tour-tips">
               <li>
-                <b>Write tasks like you would to a colleague.</b> What you want, where, and how you know it is done. The agent asks if something is unclear.
+                <b>{tr('Write tasks like you would to a colleague.')}</b> {tr('What you want, where, and how you know it is done. The agent asks if something is unclear.')}
               </li>
               {server ? (
                 <li>
-                  <b>Agents test in headless browsers</b> on the server and show you screenshots and videos. <b>Bottom left</b> shows your AI account and your connectors; <kbd>⇧A</kbd> shows each account's usage.
+                  {tn("{b1} on the server and show you screenshots and videos. {b2} shows your AI account and your connectors; {key} shows each account's usage.", { b1: <b>{tr('Agents test in headless browsers')}</b>, b2: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
                 </li>
               ) : (
                 <>
                   <li>
-                    <b>Bottom left</b> shows your AI account{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
+                    {inElectron && setup?.chrome !== false
+                      ? tn('{b} shows your AI account, the Chrome profile and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })
+                      : tn('{b} shows your AI account and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
                   </li>
                 </>
               )}
               <li>
-                <b>Forgot a key?</b> <kbd>?</kbd> lists all of them, <kbd>⌘K</kbd> finds every command, also this tour again.
+                <b>{tr('Forgot a key?')}</b> {tn('{help} lists all of them, {palette} finds every command, also this tour again.', { help: <kbd>?</kbd>, palette: <kbd>⌘K</kbd> })}
               </li>
             </ul>
             <div className="tour-cta">
               <button type="button" className="btn primary lg" onClick={() => finish('task')}>
-                <I.plus /> Start your first task <kbd>C</kbd>
+                <I.plus /> {tr('Start your first task')} <kbd>C</kbd>
               </button>
               <button type="button" className="btn ghost" onClick={() => finish('none')}>
-                Look around first <kbd>esc</kbd>
+                {tr('Look around first')} <kbd>esc</kbd>
               </button>
             </div>
           </section>
@@ -581,23 +589,23 @@ export function Onboarding({
 function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; first: string }): string {
   switch (screen) {
     case 'where':
-      return 'Hi! I’ll walk you through. First: where should your agents live?';
+      return t('Hi! I’ll walk you through. First: where should your agents live?');
     case 'github':
-      return 'Optional: GitHub lets agents file issues and code for you.';
+      return t('Optional: GitHub lets agents file issues and code for you.');
     case 'intro':
-      return 'Three quick cards, then you’re in.';
+      return t('Three quick cards, then you’re in.');
     case 'install':
-      return s.installReady ? 'All here. On we go!' : 'I fetch the tools for you. Sit back, it takes a minute.';
+      return s.installReady ? t('All here. On we go!') : t('I fetch the tools for you. Sit back, it takes a minute.');
     case 'model':
-      return s.ready ? 'Your agents can think now. Nice!' : 'Now the brain your agents think with.';
+      return s.ready ? t('Your agents can think now. Nice!') : t('Now the brain your agents think with.');
     case 'import':
-      return 'Bring your setup along, so agents feel at home here.';
+      return t('Bring your setup along, so agents feel at home here.');
     case 'computer':
-      return 'Say yes, and agents can use apps for you too.';
+      return t('Say yes, and agents can use apps for you too.');
     case 'access':
-      return 'Two quick permissions, then agents can use apps.';
+      return t('Two quick permissions, then agents can use apps.');
     case 'ready':
-      return s.first ? `You’re set, ${s.first}. Give your agents a real task!` : 'You’re set. Give your agents a real task!';
+      return s.first ? t('You’re set, {name}. Give your agents a real task!', { name: s.first }) : t('You’re set. Give your agents a real task!');
     default:
       return '';
   }
@@ -606,24 +614,25 @@ function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; firs
 /** Is a model ready to run agents (the setup info of GET /api/setup)? */
 const modelReady = (s: SetupInfo | null) => !!s && (s.models ? s.models.ready : s.claude && !!s.login);
 
-function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue', backKey = '←', busy = false }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string; backKey?: string; busy?: boolean }) {
+function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label, backKey = '←', busy = false }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string; backKey?: string; busy?: boolean }) {
+  const tr = useT();
   return (
     <div className="tour-foot">
       {onBack ? (
         <Button variant="ghost" kbd={backKey} onClick={onBack}>
-          Back
+          {tr('Back')}
         </Button>
       ) : (
         <span />
       )}
       <span className="tour-foot-right">
         {onSkip && (
-          <Button variant="ghost" kbd={skipKey} onClick={onSkip} tip={skipTip ?? `Skip this step (${skipKey})`}>
-            Skip
+          <Button variant="ghost" kbd={skipKey} onClick={onSkip} tip={skipTip ?? tr('Skip this step ({key})', { key: skipKey })}>
+            {tr('Skip')}
           </Button>
         )}
         <Button variant="primary" kbd="↵" onClick={onNext} disabled={busy}>
-          {label}
+          {label ?? tr('Continue')}
         </Button>
       </span>
     </div>
