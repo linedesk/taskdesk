@@ -55,10 +55,15 @@ struct CareView: View {
             .disabled(busy || store.offline)
             nightly(c.nightly)
         } header: { Text(tr("Keeps itself healthy")) } footer: {
-            Text(tr("A scheduled job that fails gets repaired in its task right away (once a day per job); it asks you only when only you can fix it. Nightly care runs at 03:30: updates, the day's failures, upstream reports and the retro.")
-                + " " + upstream(c) + " "
-                + (CareRules.reports.first { $0.id == c.settings.reports }?.tip ?? ""))
+            Text(footer(c))
         }
+    }
+
+    /// The section's footer: what care does, where problems go, and the picked report setting's tip.
+    private func footer(_ c: CareStatus) -> String {
+        let intro: String = tr("A scheduled job that fails gets repaired in its task right away (once a day per job); it asks you only when only you can fix it. Nightly care runs at 03:30: updates, the day's failures, upstream reports and the retro.")
+        let tip: String = CareRules.reports.first { $0.id == c.settings.reports }?.tip ?? ""
+        return [intro, upstream(c), tip].joined(separator: " ")
     }
 
     /// Where problems in Taskdesk itself go, one sentence.

@@ -167,10 +167,22 @@ struct DevicesView: View {
         } header: {
             Text(j.kind == "phone" ? tr("Scan it with the other phone's Taskdesk app") : tr("Paste it into the desktop app on the computer"))
         } footer: {
-            Text((j.expires.map { tr("Valid once, until {time}.", ["time": $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))]) } ?? tr("Valid once."))
-                + " " + tr("Keep it private: whoever uses it acts as you.")
-                + (j.kind == "phone" ? "" : " " + tr("On the computer: the desktop app's start page, or its menu File › Change Server…")))
+            Text(joinFooter(j))
         }
+    }
+
+    /// Under the join code: how long it holds, keep it private, and where it goes on a computer.
+    private func joinFooter(_ j: (kind: String, code: String, expires: Date?)) -> String {
+        var parts: [String] = []
+        if let e = j.expires {
+            let time: String = e.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))
+            parts.append(tr("Valid once, until {time}.", ["time": time]))
+        } else {
+            parts.append(tr("Valid once."))
+        }
+        parts.append(tr("Keep it private: whoever uses it acts as you."))
+        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Change Server…")) }
+        return parts.joined(separator: " ")
     }
 
     private func state(_ d: MeshDevice) -> String {
