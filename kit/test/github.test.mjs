@@ -49,7 +49,7 @@ test('login: device code with the app\'s client id only (no secret), token to gh
   })
   const lines = []
   const given = []
-  const t = await login({ fetchImpl, file, log: (l) => lines.push(l), gh: (tok) => given.push(tok), cli: { token: () => 'ghu_tok', accounts: () => ['octo'], logout: () => assert.fail('nothing to sign out') }, pause: async () => {} })
+  const t = await login({ fetchImpl, file, log: (l) => lines.push(l), gh: (tok) => given.push(tok), cli: { token: () => 'ghu_tok', accounts: () => ['octo'], logout: () => assert.fail('nothing to sign out') }, pause: async () => {}, waitForRepos: true })
   assert.equal(t.login, 'octo')
   assert.deepEqual(given, ['ghu_tok'])
   for (const c of calls.filter((c) => c.body)) {
@@ -62,6 +62,7 @@ test('login: device code with the app\'s client id only (no secret), token to gh
   assert.match(out, /https:\/\/github\.com\/login\/device/)
   assert.ok(out.indexOf(INSTALL_URL) > out.indexOf('login/device'))
   assert.match(out, /Taskdesk can use 1 repository/)
+  assert.match(out, /Bug reports work now/)
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(saved.refresh_token, 'ghr_ref')
   assert.equal(fs.statSync(file).mode & 0o777, 0o600)

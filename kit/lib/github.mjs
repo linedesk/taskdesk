@@ -155,7 +155,7 @@ export function onlyAppLogin({ file = TOKEN_FILE, cli = ghCli, gh = giveToGh } =
 }
 
 /** The device code sign-in: prints the code and the page, waits for the person, saves the token, then the repo choice. */
-export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN_FILE, waitForRepos = true, gh = giveToGh, cli = ghCli, pause = sleep } = {}) {
+export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN_FILE, waitForRepos = false, gh = giveToGh, cli = ghCli, pause = sleep } = {}) {
   const start = await post('https://github.com/login/device/code', { client_id: APP.clientId }, fetchImpl)
   if (start.error) throw new Error(`GitHub refused the sign-in: ${start.error_description || start.error}`)
   log('Sign in to GitHub for Taskdesk.')
@@ -201,8 +201,9 @@ async function repoChoice(token, { log, fetchImpl, wait, pause = sleep }) {
     log(`Taskdesk can use ${r.repos.length} repositor${r.repos.length === 1 ? 'y' : 'ies'}. Add or remove some at https://github.com/settings/installations`)
     return
   }
+  log('Bug reports work now: Taskdesk opens issues on its own repository as you.')
   log('')
-  log('Now pick the repositories Taskdesk may work in (all, or only some):')
+  log('Agents should code for you too? Pick the repositories they may work in (optional, all or only some):')
   log(INSTALL_URL)
   if (!wait) return
   const until = Date.now() + 15 * 60_000
@@ -253,7 +254,7 @@ async function connector({ log = false } = {}) {
 
 export async function githubCommand(sub, flags = {}) {
   if (sub === 'login') {
-    await login({ waitForRepos: !flags.noWait })
+    await login({ waitForRepos: !!flags.wait })
     await connector({ log: true })
     return
   }
