@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -234,16 +234,13 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   return (
     <>
       <SetTitle title={tr("Usage")}>
-        <span className="seg">
-          {DAYS.map((d) => (
-            <button key={d} className={!month && d === days ? "on" : ""} onClick={() => (setMonth(null), setDays(d))} data-tip={tr("The last {n} days · D", { n: d })}>
-              {tr("{n} days", { n: d })}
-            </button>
-          ))}
-          <button className={month ? "on" : ""} onClick={() => setMonth(month ?? thisMonth)} data-tip={tr("One calendar month · M")}>
-            {tr("Month")}
-          </button>
-        </span>
+        <Segmented
+          as="span"
+          label={tr("Period")}
+          value={month ? "month" : String(days)}
+          onChange={(v) => (v === "month" ? setMonth(month ?? thisMonth) : (setMonth(null), setDays(Number(v) as typeof days)))}
+          options={[...DAYS.map((d) => ({ value: String(d), label: tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) })), { value: "month", label: tr("Month"), tip: tr("One calendar month · M") }]}
+        />
       </SetTitle>
       {month && (
         <div className="umonth">
@@ -348,7 +345,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
                   {s.scope === "all" && t.person && <span className="udot" style={{ background: personColor(t.person) }} data-tip={s.people.find((p) => p.id === t.person)?.label} />}
                   <span className="mrow-name">{t.title}</span>
                   <span className="mrow-fill" />
-                  <span className="badge">{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</span>
+                  <Badge>{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</Badge>
                   <b className="utop-cost">{money(t.cost)}</b>
                 </div>
                 <div className="utop-why muted">

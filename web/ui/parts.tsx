@@ -1,10 +1,10 @@
 // The shared React parts (docs/design-system.md). Each one only puts the shared classes (./classes.ts) and the
 // accessibility bits on a native element; the look lives in web/styles.css. New UI uses these instead of writing
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
 import { useT } from "../i18n.ts";
-import { badgeClass, buttonClass, dotClass, emptyClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, chipClass, dotClass, emptyClass, menuClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -30,9 +30,9 @@ export function IconButton({ label, tip, size = "md", on, danger, className, typ
 }
 
 /** A state next to a name: neutral, outline, ok (green: live, connected), bad (red: failed), warn, now. */
-export function Badge({ tone = "neutral", className, children, title }: { tone?: BadgeTone; className?: string; children: ReactNode; title?: string }) {
+export function Badge({ tone = "neutral", size = "md", className, children, title, tip }: { tone?: BadgeTone; size?: "sm" | "md"; className?: string; children: ReactNode; title?: string; tip?: string }) {
   return (
-    <span className={badgeClass(tone, className)} title={title}>
+    <span className={badgeClass(tone, className, size)} title={title} data-tip={tip}>
       {children}
     </span>
   );
@@ -103,6 +103,54 @@ export function Empty({ size = "md", center, boxed, page, icon, title, actions, 
       {actions && <div className="empty-actions">{actions}</div>}
     </div>
   );
+}
+
+export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: string; disabled?: boolean; count?: number };
+
+/** A row of options where one is picked (a radio group), or tabs over one view (`tabs`). `label` names the group for
+ *  screen readers; `count` shows a small number after an option's label. */
+export function Segmented<T extends string>({ value, onChange, options, label, tabs = false, as: Tag = "div", className }: { value: T; onChange: (v: T) => void; options: SegOption<T>[]; label?: string; tabs?: boolean; as?: "div" | "span" | "nav"; className?: string }) {
+  return (
+    <Tag className={className ? `seg ${className}` : "seg"} role={tabs ? "tablist" : "radiogroup"} aria-label={label}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button key={o.value} type="button" role={tabs ? "tab" : "radio"} {...(tabs ? { "aria-selected": on } : { "aria-checked": on })} className={on ? "on" : undefined} disabled={o.disabled} data-tip={o.tip} onClick={() => onChange(o.value)}>
+            {o.label}
+            {o.count !== undefined && <span className="seg-n">{o.count}</span>}
+          </button>
+        );
+      })}
+    </Tag>
+  );
+}
+
+/** A round toggle or small action in a row of choices (filters, groups, owners). `on` marks it picked and sets
+ *  aria-pressed (leave it out for a plain action); `tab` makes it a tab (aria-selected) in a tablist; `square` for an
+ *  icon alone (give it an aria-label). */
+export function Chip({ on, tab = false, size = "md", square = false, className, type = "button", children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tab?: boolean; size?: "sm" | "md"; square?: boolean }) {
+  const state = tab ? { role: "tab", "aria-selected": !!on } : on === undefined ? {} : { "aria-pressed": on };
+  return (
+    <button type={type} className={chipClass(!!on, size, square, className)} {...state} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+/** A small popover menu: its children are plain <button>s (a `danger` class for a destructive one, a <kbd> for its
+ *  key, an icon first), <MenuSep /> between groups. Placement (fixed at the pointer, a flyout) stays with the caller's
+ *  class or style; `up` opens it above its button. */
+export function Menu({ up = false, as: Tag = "div", className, label, ref, children, ...rest }: HTMLAttributes<HTMLElement> & { up?: boolean; as?: "div" | "span"; label?: string; ref?: Ref<HTMLDivElement> }) {
+  return (
+    <Tag className={menuClass(up, className)} role="menu" aria-label={label} ref={ref as Ref<never>} {...rest}>
+      {children}
+    </Tag>
+  );
+}
+
+/** A thin line between groups of a <Menu>. */
+export function MenuSep() {
+  return <span className="menu-sep" role="separator" />;
 }
 
 /** A key as it shows in buttons, tooltips and the ? help. */

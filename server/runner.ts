@@ -71,7 +71,7 @@ import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSample
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
-import { type Provider, KINDS, agyRun, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -228,6 +228,22 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   return null;
 }
 const crashTries = new Map<string, number>();
+
+/** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
+ *  Claude Code prints it as its last text ("Failed to authenticate. API Error: 401 API key is invalid, expired, or
+ *  revoked.") and then exits with a bare code 1, which would look like a crash. Gives the API's words (one line,
+ *  at most 200 characters) when one of the texts is such an error, else null. Only text that starts like an error
+ *  counts, so an agent that writes about a 401 is not taken for one. */
+const KEY_ERROR_START = /^(API Error|Failed to authenticate|Invalid API key|Invalid bearer token|Authentication|Unauthori[sz]ed|Forbidden|Error)\b/i;
+const KEY_REFUSED =
+  /\b(401|403)\b.*\b(api[ _-]?key|x-api-key|key|token|unauthori[sz]ed|forbidden|authenticat\w*|credentials?)\b|\bAPI key is (invalid|expired|revoked)|invalid (api key|x-api-key|bearer token|authentication)|authentication_error|permission_error|Failed to authenticate/i;
+export function keyRefused(texts: (string | null | undefined)[]): string | null {
+  for (const t of texts) {
+    const line = t?.trim().split('\n')[0]?.trim();
+    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return line.slice(0, 200);
+  }
+  return null;
+}
 
 /**
  * A task on the person's Mac whose session ended because the Mac was not connected (a restart of the server or of
@@ -393,7 +409,17 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there });
   const folder = await placementDeps.folder(person, task.cwd);
   const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
-  return decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  if (d.where !== 'mac') return d;
+  // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
+  // instead of ending in an error the person never caused.
+  const failed = await placementDeps.macFolder(person, task.id, task.cwd, (t) => addEvent(task.id, { kind: 'status', text: t })).then(
+    () => null,
+    (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  );
+  if (!failed) return d;
+  addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
+  return { where: 'server', reason: `${mac.name} could not get the folder` };
 }
 
 /** Puts the task on the person's computer before its turn: the next session starts there with a handover of the chat. */
@@ -1234,13 +1260,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     task0 = getTask(task0.id) ?? task0;
     if (d?.where === 'wait') return holdStart(task0, { text, mode, by, askId, who, evIds }, d.reason);
-    if (d?.where === 'mac') {
-      // An automatic move never ends in an error: when the folder cannot get onto the computer (e.g. its git login is
-      // refused), the task stays here and goes on.
-      const ready = await prepareMacFolder(task0.owner ?? null, task0.id, task0.cwd, (t) => addEvent(task0.id, { kind: 'status', text: t })).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
-      if (ready === null) task0 = moveToMac(task0.id, d.reason) ?? task0;
-      else addEvent(task0.id, { kind: 'status', text: `Your computer could not take this task (${ready}), so it goes on on ${hubName()}.` });
-    }
+    if (d?.where === 'mac') task0 = moveToMac(task0.id, d.reason) ?? task0;
   }
   let task = task0;
   const run: Run = {
@@ -2219,7 +2239,7 @@ function loopEnv(task: Task): Record<string, string> {
 function loopTarget(task: Task, provider: Provider, model = task.model || provider.models[0] || '') {
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
-  if (provider.key && !ep.apiKey && !KINDS[provider.kind].keyOptional) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
+  if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
   if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
@@ -3133,6 +3153,15 @@ async function settleTurn(taskId: string, run: Run) {
   if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
     outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
     outcome.error = null;
+  }
+  // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Taskdesk bug.
+  // Say so at once and where to fix it, like Taskdesk's own agent loop does for a 401/403 (runLoopTurn).
+  if (outcome.error && !outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude') {
+    const refused = keyRefused([outcome.lastText, outcome.error]);
+    if (refused) {
+      crashTries.delete(taskId);
+      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+    }
   }
   if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
     const tries = (transientTries.get(taskId) ?? 0) + 1;
