@@ -4,7 +4,9 @@
 // only with the app's permissions (contents, pull requests, issues, workflows: write; actions, checks, statuses: read).
 //
 //   taskdesk github login     device code sign-in (prints the code and github.com/login/device), then the repo choice
-//   taskdesk github refresh   renews the token when it ends within the hour (Taskdesk runs it every 30 minutes)
+//   taskdesk github refresh   renews the token when it ends within the hour (Taskdesk runs it every 30 minutes) and
+//                             signs out any other GitHub login of gh: the app is the only way (a security rule, so
+//                             agents never hold unlimited GitHub access)
 //   taskdesk github status    who is signed in, until when, and which repositories the token reaches
 //
 // The token goes to the GitHub CLI (`gh auth login --with-token`) and git uses it through `gh auth setup-git`, so every
@@ -80,8 +82,44 @@ function giveToGh(token) {
   spawnSync('gh', ['auth', 'setup-git', '--hostname', 'github.com'], { stdio: 'ignore' })
 }
 
+const GH_ENV = () => ({ ...process.env, GH_PROMPT_DISABLED: '1' })
+
+/** The GitHub CLI's state on github.com: its active token and the accounts signed in there. */
+export const ghCli = {
+  token() {
+    const r = spawnSync('gh', ['auth', 'token', '--hostname', 'github.com'], { encoding: 'utf8', env: GH_ENV() })
+    return r.status === 0 ? r.stdout.trim() || null : null
+  },
+  accounts() {
+    const r = spawnSync('gh', ['auth', 'status', '--hostname', 'github.com'], { encoding: 'utf8', env: GH_ENV() })
+    return [...new Set([...`${r.stdout}\n${r.stderr}`.matchAll(/github\.com account ([A-Za-z0-9-]+)/g)].map(m => m[1]))]
+  },
+  logout(user) {
+    spawnSync('gh', ['auth', 'logout', '--hostname', 'github.com', '--user', user], { stdio: 'ignore', env: GH_ENV() })
+  },
+}
+
+/** One way only (a security rule): the GitHub CLI may hold only the token of Taskdesk's GitHub App. Any other login
+ *  on github.com (the GitHub CLI's own `gh auth login` with `repo` over every repository, a personal access token) is
+ *  signed out; with the app's token saved, that token goes back to gh instead. Returns what it did. */
+export function onlyAppLogin({ file = TOKEN_FILE, cli = ghCli, gh = giveToGh } = {}) {
+  const current = cli.token()
+  if (!current) return 'none'
+  const t = loadToken(file)
+  if (t && current === t.access_token) {
+    // Other accounts next to the app's one are signed out too.
+    const others = cli.accounts().filter(a => a !== t.login)
+    for (const a of others) cli.logout(a)
+    return others.length ? 'removed' : 'ok'
+  }
+  for (const a of cli.accounts()) if (!t || a !== t.login) cli.logout(a)
+  // The app's own token (when there is one) takes the place of the old one for its account.
+  if (t) gh(t.access_token)
+  return 'removed'
+}
+
 /** The device code sign-in: prints the code and the page, waits for the person, saves the token, then the repo choice. */
-export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN_FILE, waitForRepos = true, gh = giveToGh, pause = sleep } = {}) {
+export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN_FILE, waitForRepos = true, gh = giveToGh, cli = ghCli, pause = sleep } = {}) {
   const start = await post('https://github.com/login/device/code', { client_id: APP.clientId }, fetchImpl)
   if (start.error) throw new Error(`GitHub refused the sign-in: ${start.error_description || start.error}`)
   log('Sign in to GitHub for Taskdesk.')
@@ -103,6 +141,7 @@ export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN
   const t = record(answer, Date.now(), user.login)
   saveToken(t, file)
   gh(t.access_token)
+  onlyAppLogin({ file, cli, gh })
   log(`Signed in as ${user.login}.`)
   await repoChoice(t.access_token, { log, fetchImpl, wait: waitForRepos, pause })
   return t
@@ -167,6 +206,9 @@ export async function githubCommand(sub, flags = {}) {
     return
   }
   if (sub === 'refresh') {
+    // Every run (the service's, every 30 minutes) also signs out any GitHub login that did not come through the app.
+    const dropped = onlyAppLogin()
+    if (dropped === 'removed') console.log('Signed out a GitHub login that did not come through Taskdesk\'s GitHub App (only that way is allowed).')
     const r = await refresh({ force: !!flags.force })
     if (!flags.quiet || r === 'expired') console.log(r === 'expired' ? 'The GitHub sign-in ended: sign in again (taskdesk github login).' : r)
     if (r === 'expired') process.exitCode = 2

@@ -95,7 +95,8 @@ Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.js
 
 GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github login [--no-wait]   sign in with a one-time code, hand the token to gh and git, then pick the repositories
-  github refresh [--quiet]   renew the 8-hour token when it ends within the hour (--force: now)
+  github refresh [--quiet]   renew the 8-hour token when it ends within the hour (--force: now); signs out
+                             any gh login that did not come through the app (the only way allowed)
   github status              who is signed in, until when, and the repositories Taskdesk can use
 
 Accounts

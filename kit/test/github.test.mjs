@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, INSTALL_URL, login, needsRenewal, record, refresh } from '../lib/github.mjs'
+import { APP, INSTALL_URL, login, needsRenewal, onlyAppLogin, record, refresh } from '../lib/github.mjs'
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-')), 'github-app.json')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -49,7 +49,7 @@ test('login: device code with the app\'s client id only (no secret), token to gh
   })
   const lines = []
   const given = []
-  const t = await login({ fetchImpl, file, log: (l) => lines.push(l), gh: (tok) => given.push(tok), pause: async () => {} })
+  const t = await login({ fetchImpl, file, log: (l) => lines.push(l), gh: (tok) => given.push(tok), cli: { token: () => 'ghu_tok', accounts: () => ['octo'], logout: () => assert.fail('nothing to sign out') }, pause: async () => {} })
   assert.equal(t.login, 'octo')
   assert.deepEqual(given, ['ghu_tok'])
   for (const c of calls.filter((c) => c.body)) {
@@ -100,4 +100,37 @@ test('refresh: nothing to do without a file or with a fresh token; a revoked one
   assert.equal(await refresh({ file, now, fetchImpl: () => assert.fail('no call'), gh: () => {} }), 'fresh')
   const { fetchImpl } = fakeGithub({ 'POST /login/oauth/access_token': () => ({ error: 'bad_refresh_token' }) })
   assert.equal(await refresh({ file, now, force: true, fetchImpl, gh: () => assert.fail('no gh') }), 'expired')
+})
+
+/** A fake GitHub CLI: its active token, its accounts and what was signed out. */
+function fakeCli(token, accounts) {
+  const out = []
+  return { out, cli: { token: () => token, accounts: () => accounts, logout: (u) => out.push(u) } }
+}
+
+test('one way only: a gh login that did not come through the app is signed out', () => {
+  const file = tmp()
+  const { cli, out } = fakeCli('gho_classic', ['octo', 'other'])
+  assert.equal(onlyAppLogin({ file, cli, gh: () => assert.fail('no app token to hand over') }), 'removed')
+  assert.deepEqual(out, ['octo', 'other'])
+})
+
+test('one way only: with the app\'s token saved, it replaces the old token of its account; other accounts go', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify({ access_token: 'ghu_app', login: 'octo' }))
+  const { cli, out } = fakeCli('ghp_pat', ['octo', 'other'])
+  const given = []
+  assert.equal(onlyAppLogin({ file, cli, gh: (t) => given.push(t) }), 'removed')
+  assert.deepEqual(out, ['other'])
+  assert.deepEqual(given, ['ghu_app'])
+})
+
+test('one way only: the app\'s own login stays; nothing to do without a login', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify({ access_token: 'ghu_app', login: 'octo' }))
+  const same = fakeCli('ghu_app', ['octo'])
+  assert.equal(onlyAppLogin({ file, cli: same.cli, gh: () => assert.fail('no change') }), 'ok')
+  assert.deepEqual(same.out, [])
+  const none = fakeCli(null, [])
+  assert.equal(onlyAppLogin({ file: tmp(), cli: none.cli }), 'none')
 })
