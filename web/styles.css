@@ -1038,6 +1038,8 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: var(--fs
 .models-edit input, .models-edit textarea { border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 6px 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; resize: vertical; }
 .models-edit textarea { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .models-edit input:focus, .models-edit textarea:focus { box-shadow: 0 0 0 1.5px var(--action); }
+.models-edit label.models-check { flex-direction: row; align-items: center; gap: 8px; }
+.models-edit .models-check input { box-shadow: none; padding: 0; }
 .acct-note.bad { color: var(--danger); }
 .acct-actions { display: flex; flex-wrap: wrap; gap: 14px; font-size: var(--fs-xs); color: var(--ink-muted); }
 .acct-actions .link { cursor: pointer; }
