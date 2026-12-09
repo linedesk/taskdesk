@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, INSTALL_URL, login, needsRenewal, onlyAppLogin, record, refresh } from '../lib/github.mjs'
+import { APP, APP_TOKEN_KEY, INSTALL_URL, appTokenAt, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh } from '../lib/github.mjs'
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-')), 'github-app.json')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -133,4 +133,50 @@ test('one way only: the app\'s own login stays; nothing to do without a login', 
   assert.deepEqual(same.out, [])
   const none = fakeCli(null, [])
   assert.equal(onlyAppLogin({ file: tmp(), cli: none.cli }), 'none')
+})
+
+test('appTokenAt: the current token, none when missing or ended', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-'))
+  assert.equal(appTokenAt(dir), null)
+  fs.writeFileSync(path.join(dir, 'github-app.json'), JSON.stringify({ access_token: 'ghu_a', expires_at: 2000 }))
+  assert.equal(appTokenAt(dir, 1000), 'ghu_a')
+  assert.equal(appTokenAt(dir, 3000), null)
+})
+
+test('the gateway fills GITHUB_APP_TOKEN from the person\'s app login', async () => {
+  const { storeAt } = await import('../lib/gateway.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-'))
+  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ taskdesk: { OTHER: 'x' } }))
+  fs.writeFileSync(path.join(dir, 'github-app.json'), JSON.stringify({ access_token: 'ghu_live', expires_at: Date.now() + 3600_000 }))
+  const s = storeAt(dir, 'alice')
+  assert.equal(s.secret(APP_TOKEN_KEY), 'ghu_live')
+  assert.equal(s.secret('OTHER'), 'x')
+})
+
+test('adoptGithubConnector: one github connector, old ones and their own keys go', async () => {
+  const { adoptGithubConnector } = await import('../lib/connectors.mjs')
+  let all = {
+    'github-acme': { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${GITHUB_TOKEN_ACME}' } },
+    'github-x': { type: 'http', url: 'https://api.githubcopilot.com/mcp/x/', headers: { Authorization: 'Bearer ${SHARED}' } },
+    linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${SHARED}' } },
+  }
+  const regs = [], unregs = [], dels = []
+  const io = { load: () => structuredClone(all), store: a => (all = a), reg: c => regs.push(c), unreg: n => unregs.push(n), delKey: k => (dels.push(k), true) }
+  const r = adoptGithubConnector(io)
+  assert.deepEqual(Object.keys(all).sort(), ['github', 'linear'])
+  assert.equal(all.github.headers.Authorization, 'Bearer ${GITHUB_APP_TOKEN}')
+  assert.deepEqual(r.removed.sort(), ['github-acme', 'github-x'])
+  assert.deepEqual(dels, ['GITHUB_TOKEN_ACME'])
+  assert.equal(regs.length, 1)
+  assert.ok(r.added)
+  // A second run changes nothing.
+  const again = adoptGithubConnector(io)
+  assert.deepEqual(again, { added: false, updated: false, removed: [], keys: [] })
+  assert.equal(regs.length, 1)
+})
+
+test('isGithubMcp matches only GitHub\'s MCP host', () => {
+  assert.ok(isGithubMcp({ url: 'https://api.githubcopilot.com/mcp/readonly' }))
+  assert.ok(!isGithubMcp({ url: 'https://example.com/mcp' }))
+  assert.ok(!isGithubMcp({ type: 'stdio' }))
 })
