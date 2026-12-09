@@ -80,10 +80,11 @@ struct TaskDetailView: View {
     /// Voice messages on their way (and unsent ones with Retry): they show in the chat like the outbox.
     @ObservedObject private var voiceOutbox = VoiceOutbox.shared
 
-    init(taskId: String, close: @escaping () -> Void = {}, next: (() -> Void)? = nil) {
+    init(taskId: String, close: @escaping () -> Void = {}, next: (() -> Void)? = nil, openTask: @escaping (String) -> Void = { _ in }) {
         self.taskId = taskId
         self.close = close
         self.next = next
+        self.openTask = openTask
         _events = State(initialValue: ChatCache.get(taskId) ?? [])
         _draft = State(initialValue: Drafts.get(taskId))
         _quote = State(initialValue: QuoteDrafts.get(taskId))
