@@ -36,9 +36,11 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string }[] = [
   { on: true, key: '2', title: 'Yes, let agents use apps here', about: 'For apps without a website. Agents click and type in the background with Cua Driver, never with your mouse. The next screen shows the two macOS permissions it needs.' },
 ];
 /** The answers of the "Where should your agents run?" screen (first start in the desktop app on its own computer). */
-const WHERE: { id: 'join' | 'new' | 'here'; key: string; title: string; about: string }[] = [
-  { id: 'join', key: '1', title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
-  { id: 'new', key: '2', title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
+// A server is what we recommend (agents keep working while this computer sleeps, the phone reaches them): both server
+// answers carry the "Recommended" badge.
+const WHERE: { id: 'join' | 'new' | 'here'; key: string; title: string; about: string; rec?: boolean }[] = [
+  { id: 'join', key: '1', rec: true, title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
+  { id: 'new', key: '2', rec: true, title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
   { id: 'here', key: '3', title: 'On this computer', about: 'Agents run here while this computer is on. You can still join a server later with File › Change Server.' },
 ];
 const TOUR: Screen[] = canAllowMac() ? ['computer', 'access', 'practice', 'ready'] : ['practice', 'ready'];
@@ -420,7 +422,7 @@ export function Onboarding({
           <section className="tour-card">
             <p className="tour-eyebrow">Welcome</p>
             <h1>Where should your agents run?</h1>
-            <p className="tour-lede">A Taskdesk server keeps agents working while this computer sleeps, and you reach them from your phone too. Or start right here on this computer.</p>
+            <p className="tour-lede">A Taskdesk server keeps agents working while this computer sleeps, and you reach them from your phone too. We recommend a server. Or start right here on this computer.</p>
             <div className="tour-uses stack" role="radiogroup" aria-label="Where should your agents run?">
               {WHERE.filter((w) => w.id !== 'new' || serverApp()?.setupServer).map((w) => (
                 <button
@@ -433,7 +435,10 @@ export function Onboarding({
                   title={`${w.title} (${w.key})`}
                 >
                   <kbd>{w.key}</kbd>
-                  <b>{w.title}</b>
+                  <b>
+                    {w.title}
+                    {w.rec && <span className="tm-rec">Recommended</span>}
+                  </b>
                   <span>{w.about}</span>
                 </button>
               ))}
