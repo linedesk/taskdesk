@@ -742,7 +742,7 @@ struct API {
         guard let m = pairing.mesh else { return nil }
         MeshNet.noAnswer()
         if refused {
-            MeshNet.restart(m, reason: "its proxy took no connection", force: true)
+            MeshNet.restart(m, reason: "its proxy took no connection", force: true) // i18n-ignore: log line
             do { try await ready() } catch { return nil }
             return try? await API.session.data(for: fresh(r))
         }
