@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buttonClass, iconButtonClass, badgeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES } from "./classes.ts";
+import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES, DOT_TONES, dotClass, PROGRESS_TONES, PROGRESS_SIZES, progressClass, emptyClass } from "./classes.ts";
 
 test("buttonClass: the classes web/styles.css styles", () => {
   assert.equal(buttonClass(), "btn");
@@ -13,14 +13,45 @@ test("buttonClass: the classes web/styles.css styles", () => {
 test("iconButtonClass and badgeClass", () => {
   assert.equal(iconButtonClass(), "icon-btn");
   assert.equal(iconButtonClass("sm", { on: true, danger: true }), "icon-btn sm on danger");
+  assert.equal(iconButtonClass("xs", {}, "bp-x"), "icon-btn xs bp-x");
   assert.equal(badgeClass(), "badge");
   assert.equal(badgeClass("ok"), "badge ok");
 });
 
 test("every variant, size and tone has its CSS rule", () => {
-  const css = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const dir = new URL("../css/", import.meta.url);
+  const css = [fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8"), ...fs.readdirSync(dir).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(new URL(f, dir), "utf8"))].join("\n");
   const has = (sel: string) => css.includes(sel);
   for (const v of BUTTON_VARIANTS) if (v !== "outline") assert.ok(has("." + buttonClass(v).split(" ").join(".")), buttonClass(v));
   for (const s of BUTTON_SIZES) if (s !== "md") assert.ok(has(`.btn.${s}`), `.btn.${s}`);
   for (const t of BADGE_TONES) if (t !== "neutral") assert.ok(has(`.badge.${t}`), `.badge.${t}`);
+  for (const t of NOTICE_TONES) assert.ok(has(`.notice.${t}`), `.notice.${t}`);
+  for (const t of DOT_TONES) assert.ok(has(`.dot.${t}`), `.dot.${t}`);
+  for (const t of PROGRESS_TONES) if (t !== "neutral") assert.ok(has(`.progress.${t}`), `.progress.${t}`);
+  for (const c of ["sm", "center", "boxed", "page"]) assert.ok(has(`.empty.${c}`), `.empty.${c}`);
+  for (const z of PROGRESS_SIZES) if (z !== "md") assert.ok(has(`.progress.${z}`), `.progress.${z}`);
+  for (const z of ICON_BUTTON_SIZES) if (z !== "md") assert.ok(has(`.icon-btn.${z}`), `.icon-btn.${z}`);
+});
+
+test("noticeClass: a tone always, inline for text alone", () => {
+  assert.equal(noticeClass(), "notice neutral");
+  assert.equal(noticeClass("danger", true), "notice danger inline");
+  assert.equal(noticeClass("info", false, "mrow"), "notice info mrow");
+  assert.deepEqual(NOTICE_TONES, ["neutral", "info", "warn", "danger"]);
+});
+
+test("dotClass: a tone, small and pulsing when asked", () => {
+  assert.equal(dotClass(), "dot muted");
+  assert.equal(dotClass("ok", "sm", true, "x"), "dot ok sm pulse x");
+});
+
+test("progressClass: tone, size and the moving shine", () => {
+  assert.equal(progressClass(), "progress neutral");
+  assert.equal(progressClass("ok", "sm", true, "sc-bar"), "progress ok sm moving sc-bar");
+});
+
+test("emptyClass: size and layout flags", () => {
+  assert.equal(emptyClass(), "empty");
+  assert.equal(emptyClass("sm", { center: true, boxed: true }, "x"), "empty sm center boxed x");
+  assert.equal(emptyClass("md", { page: true }), "empty page");
 });
