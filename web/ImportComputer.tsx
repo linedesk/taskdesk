@@ -2,6 +2,7 @@
 // (Claude, connectors and keys, memory, CLAUDE.md, git, GitHub, a password export file), a tick box each, then one
 // import. The same list in the welcome tour (a screen after the agent connection) and in Settings › Import from your
 // computer. Keys: S scans again, 1–9 tick a part, ⌘↵ imports. The person's own click only (the server refuses agents).
+import { Button } from "./ui/parts.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type ImportComputerState, type ImportPart, type ImportPartId, type ImportResult, type ImportScan } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
@@ -151,9 +152,9 @@ export function ImportComputer({
         <SetGroup title={computer ? `${computer.name} is not connected` : "No computer is connected yet"}>
           <SetRow label="Connect your computer" sub={computer ? "Open the desktop app on it with this server set. The list shows here once it is connected." : "Open the Taskdesk desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once."}>
             {onOpen && (
-              <button type="button" className="btn sm" data-tip="Settings › Your computer · ⇧D" onClick={() => onOpen("mac")}>
+              <Button size="sm" tip="Settings › Your computer · ⇧D" onClick={() => onOpen("mac")}>
                 Your computer ›
-              </button>
+              </Button>
             )}
           </SetRow>
           <SetRow label="Or from a terminal on your computer" sub={<>Copies connectors, keys, memory, skills and rules over SSH: <code>{fallback}</code></>}>
@@ -175,9 +176,9 @@ export function ImportComputer({
         title={`On ${computer.name}`}
         note={scan && !compact ? `Read ${ago(scan.at)}: names and counts only. Keys go only into this server's key store.` : undefined}
         actions={
-          <button type="button" className="btn sm" disabled={!!busy} data-tip="Read your computer again · S" onClick={doScan}>
+          <Button size="sm" disabled={!!busy} tip="Read your computer again · S" onClick={doScan}>
             {busy === "scan" ? "Reading…" : scan ? "Scan again" : "Scan"} <kbd>S</kbd>
-          </button>
+          </Button>
         }
       >
         {!scan && busy === "scan" && <div className="mrow muted">Reading what is on {computer.name}…</div>}
@@ -198,9 +199,9 @@ export function ImportComputer({
               ) : p.here ? (
                 <span className="badge ok">Ready here</span>
               ) : p.guide && onOpen ? (
-                <button type="button" className="btn sm" onClick={() => onOpen(p.guide!.open)}>
+                <Button size="sm" onClick={() => onOpen(p.guide!.open)}>
                   {p.guide.label} ›
-                </button>
+                </Button>
               ) : p.guide ? (
                 <span className="badge">Later in the setup</span>
               ) : (
@@ -240,9 +241,9 @@ export function ImportComputer({
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? `${ticked.length} ticked` : "Tick what to import"}</span>
-          <button type="button" className="btn primary" disabled={!ticked.length || !!busy} data-tip="Import the ticked parts · ⌘↵" onClick={run}>
+          <Button variant="primary" disabled={!ticked.length || !!busy} tip="Import the ticked parts · ⌘↵" onClick={run}>
             {busy === "run" ? "Importing…" : "Import"} <kbd>⌘↵</kbd>
-          </button>
+          </Button>
         </div>
       )}
       {results && !compact && (
@@ -250,9 +251,9 @@ export function ImportComputer({
           <span className="muted">
             {results.filter((r) => r.state === "done").length} imported · {results.filter((r) => r.state === "skipped").length} skipped · {results.filter((r) => r.state === "failed").length} failed
           </span>
-          <button type="button" className="btn sm" onClick={() => setResults(null)}>
+          <Button size="sm" onClick={() => setResults(null)}>
             Back to the list
-          </button>
+          </Button>
         </div>
       )}
     </>

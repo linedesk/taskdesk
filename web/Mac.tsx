@@ -2,6 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
+import { Button } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
@@ -664,9 +665,9 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   <span className="set-label">
                     Import from your {cw} <kbd>I</kbd>
                   </span>
-                  <button type="button" className="btn sm" onClick={onImport}>
+                  <Button size="sm" onClick={onImport}>
                     Open ›
-                  </button>
+                  </Button>
                 </div>
               )}
               <MacGuard guard={s.guard ?? null} online={s.online} />

@@ -2,6 +2,7 @@
 // already: paste its join code right here; a new server: the setup page; or this computer). Then name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
+import { Button } from "./ui/parts.tsx";
 import { keyText, modKey } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type OnboardingState, type SetupInfo } from './api.ts';
@@ -642,7 +643,7 @@ export function Onboarding({
               <Footer onNext={next} onBack={back} />
             ) : (
               <div className="tour-foot">
-                {connecting && <button type="button" className="btn ghost" onClick={back}>Back</button>}
+                {connecting && <Button variant="ghost" onClick={back}>Back</Button>}
                 <button type="button" className="btn ghost" onClick={skip} title="Connect later: it stays on the setup checklist (S)">
                   Connect later <kbd>S</kbd>
                 </button>
@@ -663,9 +664,9 @@ export function Onboarding({
               <button type="button" className="btn ghost" onClick={back}>
                 Back <kbd>←</kbd>
               </button>
-              <button type="button" className="btn primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
+              <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
                 {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
-              </button>
+              </Button>
             </div>
           </section>
         )}
