@@ -3266,7 +3266,7 @@ export function App() {
       },
       {
         id: "artifact",
-        label: "Artifact preview",
+        label: "Preview",
         group: "This task",
         keys: "V",
         when: !!task,
