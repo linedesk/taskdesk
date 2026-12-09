@@ -573,7 +573,9 @@ export function mergeMemoryIn(dir, incoming, now = new Date()) {
     const text = mergeIndex(Buffer.from(here?.content ?? '', 'base64').toString('utf8'), Buffer.from(idx.content, 'base64').toString('utf8'), !!here && idx.mtimeMs > here.mtimeMs)
     writeMemory(dir, { files: [{ name: INDEX, content: Buffer.from(text).toString('base64'), mtimeMs: now.getTime(), expect: here?.sha ?? null }], backup })
   }
-  return { added: written.filter(n => !mine.files[n]).length, updated: written.filter(n => mine.files[n]).length, kept: plan.pull.filter(n => theirs[n] && n !== INDEX).length }
+  // Notes only: the index (MEMORY.md) is not a note, as in the scan's count.
+  const notes = written.filter(n => n !== INDEX)
+  return { added: notes.filter(n => !mine.files[n]).length, updated: notes.filter(n => mine.files[n]).length, kept: plan.pull.filter(n => theirs[n] && n !== INDEX).length }
 }
 
 const stampOf = d => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)

@@ -211,7 +211,9 @@ export function Onboarding({
       const at = (st.current && (SCREENS as string[]).includes(st.current) ? st.current : null) as Screen | null;
       if (start) {
         // The import screen is not a server step: resumed on it, stay while the server's next step is the one after it.
-        const onImport = cur === 'import' && at === SCREENS[SCREENS.indexOf('import') + 1];
+        // (The full server list: the setup info, and with it SCREENS' import screen, may not be in yet.)
+        const withIt = withImport(FIRST_RUN);
+        const onImport = cur === 'import' && at === withIt[withIt.indexOf('import') + 1];
         if (at && !onImport) setScreen(at);
         return;
       }

@@ -122,6 +122,7 @@ test('_import-from-computer: new connectors and keys, the server keeps its own; 
   assert.ok(!fs.existsSync(path.join(s.home, '.config', 'taskdesk', 'gateway-logins.json')), 'no connector login copied')
 
   assert.equal(parts.memory.state, 'done')
+  assert.equal(parts.memory.detail, '1 new note', 'the index (MEMORY.md) is not counted as a note')
   assert.match(fs.readFileSync(path.join(s.home, '.taskdesk', 'memory', 'coffee.md'), 'utf8'), /Alex drinks coffee/)
   const idx = fs.readFileSync(path.join(s.home, '.taskdesk', 'memory', 'MEMORY.md'), 'utf8')
   assert.match(idx, /tea\.md/)
@@ -150,6 +151,15 @@ test('a fresh server gets the rules plus the server part; one part that fails do
   assert.equal(r.claudeMd.state, 'done')
   assert.equal(fs.readFileSync(path.join(s.home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n\n${SERVER_ADDENDUM}`)
   assert.equal(r.memory.state, 'failed')
+})
+
+test('a fresh server: the memory index comes along but is not counted as a note', () => {
+  const bundle = JSON.parse(computer().kit(['_export-bundle', '--json']).stdout)
+  const s = user('fresh-memory')
+  const { parts } = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: bundle.memory })).stdout)
+  assert.equal(parts.memory.state, 'done')
+  assert.equal(parts.memory.detail, '1 new note')
+  assert.ok(fs.existsSync(path.join(s.home, '.taskdesk', 'memory', 'MEMORY.md')))
 })
 
 test('mergeClaudeMd never replaces rules and adds a paragraph once', () => {
