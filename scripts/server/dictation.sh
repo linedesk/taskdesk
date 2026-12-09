@@ -52,16 +52,26 @@ own_dir() {  # own_dir MODE PATH
   )
 }
 
-# apt waits for its lock (unattended-upgrades often holds it) instead of failing.
-apt_install() { apt-get -o DPkg::Lock::Timeout="${APT_LOCK_WAIT:-900}" install -y -qq "$@" >/dev/null; }
+# apt waits for its lock (unattended-upgrades often holds it) instead of failing. The package lists first: on a fresh
+# server (or one whose lists are old) `install` alone does not find cmake. apt-update.sh survives a mirror mid-sync.
+apt_install() {
+  "$HERE/apt-update.sh" -o DPkg::Lock::Timeout="${APT_LOCK_WAIT:-900}" >/dev/null || warn "apt-get update failed: trying the install with the package lists from before"
+  apt-get -o DPkg::Lock::Timeout="${APT_LOCK_WAIT:-900}" install -y -qq "$@" >/dev/null
+}
 
-# One model file: download to .part, check, then move into place (a bad or cut download never stays).
+# One model file: download to .part, check, then move into place (a bad or cut download never stays). The folder is
+# the service user's, so every step in it runs as that user: root never checks, moves or deletes a path there (a link
+# the user swaps in between could point root's mv or rm anywhere).
 fetch_model() {  # fetch_model URL FILE SHA256
   local dir="$HOME_DIR/.taskdesk/models"
-  if [ -f "$dir/$2" ] && echo "$3  $dir/$2" | sha256sum -c --status; then return 0; fi
-  as_user curl -fsSL --retry 3 -o "$dir/$2.part" "$1" || { rm -f "$dir/$2.part"; return 1; }
-  if ! echo "$3  $dir/$2.part" | sha256sum -c --status; then rm -f "$dir/$2.part"; warn "$2: checksum does not match, not used"; return 1; fi
-  mv "$dir/$2.part" "$dir/$2"
+  if echo "$3  $dir/$2" | as_user sha256sum -c --status 2>/dev/null; then return 0; fi
+  as_user curl -fsSL --retry 3 -o "$dir/$2.part" "$1" || { as_user rm -f -- "$dir/$2.part"; return 1; }
+  if ! echo "$3  $dir/$2.part" | as_user sha256sum -c --status 2>/dev/null; then
+    as_user rm -f -- "$dir/$2.part"
+    warn "$2: checksum does not match, not used"
+    return 1
+  fi
+  as_user mv -fT -- "$dir/$2.part" "$dir/$2"
 }
 
 # whisper.cpp and the models. Returns 1 (with a line on why) when speech to text cannot work after it.
@@ -74,7 +84,11 @@ build() {
     return 1
   fi
   if [ ! -x /usr/local/bin/whisper-server ] || [ "$(cat /usr/local/lib/taskdesk-whisper.commit 2>/dev/null)" != "$WHISPER_COMMIT" ]; then
-    have cmake || apt_install cmake
+    if ! have cmake && ! apt_install cmake; then
+      REASON="cmake did not install (apt-get). The output: journalctl -u taskdesk-dictation."
+      warn "cmake did not install; local speech to text stays off"
+      return 1
+    fi
     wdir="$(mktemp -d)"
     if git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$wdir/w" \
       && [ "$(git -C "$wdir/w" rev-parse HEAD)" = "$WHISPER_COMMIT" ] \
@@ -119,18 +133,38 @@ env_on() {
   return 0
 }
 
-# Reads the one word the service left in DATA/dictation/request, never through a link and never blocking on a fifo,
-# then deletes the file. Prints the word only when it is an allowed one.
+# Reads the one word the service left in DATA/dictation/request, then deletes the file. Prints the word only when it
+# is an allowed one. The folder is the service's: root first goes into it (cd -P, then checks it really is
+# DATA/dictation and no link), and from there only touches the name `request` in that folder. A swap of a path
+# after the check cannot point root anywhere else: the folder it is in stays the one it checked. Never through a link,
+# never blocking on a fifo. Whatever is in the way (a link instead of the folder, a folder or fifo named request) is
+# renamed aside, so the path unit does not start this again and again; the app then reads "failed".
 take_request() {  # take_request DATA
-  local data="$1" req word=""
-  { [ -n "$data" ] && [ -d "$data/dictation" ]; } || { warn "--from-request needs the service's data folder"; return 1; }
-  { [ ! -L "$data" ] && [ ! -L "$data/dictation" ]; } || { warn "$data/dictation is a link: refused"; return 1; }
-  req="$data/dictation/request"
-  if [ -f "$req" ] && [ ! -L "$req" ]; then
-    # shellcheck disable=SC2018
-    word="$(dd if="$req" iflag=nofollow,nonblock bs=32 count=1 status=none 2>/dev/null | tr -dc 'a-z')" || word=""
+  local data="$1" word=""
+  [ -n "$data" ] || { warn "--from-request needs the service's data folder" >&2; return 1; }
+  [ -e "$data/dictation" ] || [ -L "$data/dictation" ] || return 0
+  if [ -L "$data/dictation" ] || [ ! -d "$data/dictation" ]; then
+    # A link (or no folder) where the request folder belongs: PathExists would follow it and start this unit over and
+    # over. Renamed aside inside DATA (rename never follows a link); DATA is the service's, so go into it first too.
+    ( cd -P -- "$data" 2>/dev/null && [ "$(pwd -P)" = "$data" ] && mv -fT -- dictation "dictation.refused.$(date +%s)" ) || true
+    warn "$data/dictation is not a plain folder: refused and moved aside" >&2
+    status failed "The request folder $data/dictation was not a plain folder (a link?): refused. Click Install again."
+    return 0
   fi
-  rm -f -- "$req"
+  word="$(
+    cd -P -- "$data/dictation" 2>/dev/null || exit 0
+    [ "$(pwd -P)" = "$data/dictation" ] || exit 0
+    if [ -f request ] && [ ! -L request ]; then
+      # shellcheck disable=SC2018
+      dd if=request iflag=nofollow,nonblock bs=32 count=1 status=none 2>/dev/null | tr -dc 'a-z' || true
+    fi
+    # A name, not a path: unlinks the entry in this folder only (a link itself, never what it points to).
+    if [ -L request ] || [ -f request ] || [ -p request ] || [ -S request ]; then
+      rm -f -- request
+    elif [ -e request ]; then
+      mv -fT -- request ".request.refused.$$" 2>/dev/null || true
+    fi
+  )" || word=""
   case "$word" in install) printf '%s' "$word" ;; esac
   return 0
 }
@@ -172,12 +206,23 @@ case "$ACTION" in
       exit 1
     fi
     was="$(env_on "$ENV_FILE")"
-    if [ "$was" = was-off ] && systemd_up && systemctl is-active --quiet taskdesk; then
+    if [ "$was" = was-off ]; then
       # It was off (TASKDESK_DICTATION=0): the service reads that at start. The admin asked for it now, like Update now:
-      # working tasks resume after the restart.
-      status running "Installed. Restarting Taskdesk to turn it on."
-      systemctl restart taskdesk
-      ok "Taskdesk restarted: local speech to text is on"
+      # working tasks resume after the restart. Without systemd (or a service that does not run) nothing restarts, and
+      # the status says so instead of "on".
+      if systemd_up && systemctl is-active --quiet taskdesk; then
+        status running "Installed. Restarting Taskdesk to turn it on."
+        if ! systemctl restart taskdesk; then
+          REASON="Installed, but Taskdesk did not restart: speech to text stays off until it does (sudo systemctl restart taskdesk)."
+          status failed "$REASON"
+          exit 1
+        fi
+        ok "Taskdesk restarted: local speech to text is on"
+      else
+        status "done" "Installed (whisper.cpp $WHISPER_TAG). Taskdesk was not restarted: speech to text turns on at its next start."
+        ok "installed; TASKDESK_DICTATION was 0: it turns on when Taskdesk starts next"
+        exit 0
+      fi
     fi
     status "done" "Local speech to text is on (whisper.cpp $WHISPER_TAG)."
     ;;

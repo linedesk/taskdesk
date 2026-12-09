@@ -484,7 +484,7 @@ if [ "${WITH_DICTATION:-1}" = 0 ]; then
   warn "skipped (WITH_DICTATION=0); the apps hide the mic unless a cloud key is set"
 else
   # Older installs wrote TASKDESK_DICTATION=1 into the env file; it is the default now. A 0 an admin set stays.
-  TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$APP/scripts/server/dictation.sh" build || true
+  TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/scripts/server/dictation.sh" build || true
 fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then

@@ -97,3 +97,18 @@ test('the route: admins only, never without the root side; an agent only puts a 
   assert.equal((own.body as { pending: boolean }).pending, true);
   assert.equal((own.body as { state: string }).state, 'failed');
 });
+
+test('a card answered yes before the root side is set up stays open (409), nothing asked of root', async () => {
+  const store = await import('./store.ts');
+  fs.rmSync(STATE, { recursive: true, force: true });
+  fs.rmSync(REQ, { force: true });
+  const t = store.createTask({ prompt: 'Mic', cwd: dir, model: 'opus', owner: 'ann' } as never);
+  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' } };
+  assert.equal((await callApi(agent, 'POST', '/api/server-dictation', { action: 'install' })).status, 202);
+  const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && (e as { proposal?: { kind: string } }).proposal?.kind === 'dictation') as { id: string; answered?: boolean };
+  const yes = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'dictation-yes', askId: card.id });
+  assert.equal(yes.status, 409, JSON.stringify(yes.body));
+  assert.ok(!fs.existsSync(REQ));
+  const after = store.getEvents(t.id).find((e) => e.id === card.id) as { answered?: boolean };
+  assert.ok(!after.answered, 'the card stays open');
+});

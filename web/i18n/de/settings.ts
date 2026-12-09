@@ -456,4 +456,11 @@ export const DE_SETTINGS: Record<string, string> = {
   "Install failed": "Installation fehlgeschlagen",
   "Turned off": "Ausgeschaltet",
   "Not installed": "Nicht installiert",
+  "Install local speech to text · I": "Lokale Spracherkennung installieren · I",
+  "Install local speech to text": "Lokale Spracherkennung installieren",
+  "Install local speech to text (admins)": "Lokale Spracherkennung installieren (Admins)",
+  "whisper.cpp on this server, admins (Settings › Behavior, I there)": "whisper.cpp auf diesem Server, Admins (Einstellungen › Verhalten, dort I)",
+  "Local speech to text already works on this server.": "Lokale Spracherkennung funktioniert auf diesem Server schon.",
+  "Only an admin of this server can install speech to text.": "Nur ein Admin dieses Servers kann die Spracherkennung installieren.",
+  "Installing from the app is not set up on this server yet: run the command shown here once as root.": "Die Installation aus der App ist auf diesem Server noch nicht eingerichtet: Führe den hier gezeigten Befehl einmal als root aus.",
 };

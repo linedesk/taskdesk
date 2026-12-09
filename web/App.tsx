@@ -30,7 +30,7 @@ import {
 } from "./dialogs.tsx";
 import { here, setMode } from "./mode.ts";
 import { VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
-import { ServerDictation } from "./ServerDictation.tsx";
+import { ServerDictation, dictationInstall } from "./ServerDictation.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { chime, SOUND_OFF_KEY } from "./sound.ts";
@@ -3555,6 +3555,13 @@ export function App() {
               group: "Taskdesk",
               hint: tr("An export file of another password manager (Settings › Passwords, I there)"),
               run: () => (setSettings("passwords"), vaultAction("import")),
+            },
+            {
+              id: "dictation-install",
+              label: tr("Install local speech to text"),
+              group: "Taskdesk",
+              hint: tr("whisper.cpp on this server, admins (Settings › Behavior, I there)"),
+              run: () => (setSettings("behavior"), dictationInstall()),
             },
           ]
         : []),
