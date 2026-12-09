@@ -1,12 +1,13 @@
 // Settings › Memory (⇧J, ⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
 // model shares. The mode (Taskdesk memory, each model its own, off), the notes with search, each note inline to read,
 // edit or forget (to the trash, with Undo), the trash, and the import of Claude Code's own memory. No dialogs.
+import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { uiLocale, useT } from "./i18n.ts";
-import { Empty } from "./ui.tsx";
+import { Empty, Segmented, Badge } from "./ui.tsx";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -54,6 +55,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key !== "/" || isTyping(e)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -98,7 +100,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .then(() => flash(tr('"{name}" is back.', { name })))
       .catch((e) => flash((e as Error).message));
 
-  if (error) return <SetTitle title={tr("Memory")}><span className="badge bad">{error}</span></SetTitle>;
+  if (error) return <SetTitle title={tr("Memory")}><Badge tone="bad">{error}</Badge></SetTitle>;
   if (!state) return <SetTitle title={tr("Memory")} />;
   const l = state.lint;
   const issues = [
@@ -119,13 +121,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </button>
       </SetTitle>
       <SetGroup title={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model uses. Claude Code reads it as its own memory; the other models through Taskdesk's memory tools.")}>
-        <div className="seg mem-mode" role="radiogroup" aria-label={tr("Memory")}>
-          {MODES.map(([m, label, tip]) => (
-            <button key={m} type="button" role="radio" aria-checked={state.setting === m} className={state.setting === m ? "on" : ""} onClick={() => setMode(m)} data-tip={tr(tip)}>
-              {tr(label)}
-            </button>
-          ))}
-        </div>
+        <Segmented className="mem-mode" label={tr("Memory")} value={state.setting} onChange={setMode} options={MODES.map(([m, label, tip]) => ({ value: m, label: tr(label), tip: tr(tip) }))} />
         {state.mode !== state.setting && (
           <SetRow label={tr("This server")}>
             <span className="muted">{tr("An admin set it to “{mode}” for everyone", { mode: tr(MODES.find(([m]) => m === state.mode)?.[1] ?? "") })}</span>
@@ -284,13 +280,7 @@ function NoteEditor({ note, onCancel, onSaved }: { note?: MemoryNote; onCancel: 
   };
   return (
     <div className="mem-edit" onKeyDown={keys}>
-      <div className="seg mem-types" role="radiogroup" aria-label={tr("Type")}>
-        {TYPES.map((t) => (
-          <button key={t} type="button" role="radio" aria-checked={type === t} className={type === t ? "on" : ""} onClick={() => setType(t)} data-tip={tr(TYPE_TIP[t])}>
-            {tr(t)}
-          </button>
-        ))}
-      </div>
+      <Segmented className="mem-types" label={tr("Type")} value={type} onChange={setType} options={TYPES.map((t) => ({ value: t, label: tr(t), tip: tr(TYPE_TIP[t]) }))} />
       <input className="set-input" placeholder={tr("One line: what it is and when it matters")} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} autoFocus={!note} aria-label={tr("Description")} />
       <textarea className="set-input mem-area" placeholder={type === "feedback" || type === "project" ? tr("The fact. Then a line **Why:** with the reason.") : tr("The fact, in plain words.")} value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(14, Math.max(4, body.split("\n").length + 1))} aria-label={tr("Text")} />
       {err && <div className="mem-err">{err}</div>}

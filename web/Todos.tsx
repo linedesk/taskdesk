@@ -14,7 +14,8 @@ import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
 import { CloseButton, Surface } from "./surface.tsx";
-import { Empty } from "./ui.tsx";
+import { Button, Chip, Empty, IconButton } from "./ui.tsx";
+import { chipClass } from "./ui/classes.ts";
 
 const store = {
   get: (k: string) => {
@@ -214,13 +215,13 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
         </button>
         {!r.done &&
           (agent ? (
-            <button type="button" className="todo-row-act" data-tip={tr("Open the agent's task")} onClick={() => onOpen(agent)}>
+            <IconButton size="sm" className="todo-row-act" label={tr("Open the agent's task")} onClick={() => onOpen(agent)}>
               <I.forward />
-            </button>
+            </IconButton>
           ) : (
-            <button type="button" className="todo-row-act" disabled={handing === r.key} data-tip={tr("Let an agent do it: a new task does this to-do and ticks it")} onClick={() => handOff(r)}>
+            <IconButton size="sm" className="todo-row-act" disabled={handing === r.key} label={tr("Let an agent do it: a new task does this to-do and ticks it")} onClick={() => handOff(r)}>
               <I.play />
-            </button>
+            </IconButton>
           ))}
       </div>
     );
@@ -240,9 +241,9 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
             )}
             {allOpen.length > 0 && <span className="count">{allOpen.length}</span>}
           </button>
-          <button type="button" className="todos-add" data-tip={tr("New to-do · ⇧T")} aria-label={tr("New to-do")} onClick={() => setEditing("new")}>
+          <IconButton size="sm" className="todos-add" tip={tr("New to-do · ⇧T")} label={tr("New to-do")} onClick={() => setEditing("new")}>
             <I.plus />
-          </button>
+          </IconButton>
         </div>
       )}
       {open && (
@@ -250,14 +251,14 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
           <div className="todos-bar">
             {(groups.length > 0 || adding) && (
               <div className="todo-groups">
-                <button type="button" className={`todo-chip${filter === "all" ? " on" : ""}`} onClick={() => pick("all")}>
+                <Chip on={filter === "all"} onClick={() => pick("all")}>
                   {tr("All")}
-                </button>
+                </Chip>
                 {groups.map((g) => (
-                  <button type="button" key={g.id} className={`todo-chip${filter === g.id ? " on" : ""}`} onClick={() => pick(filter === g.id ? "all" : g.id)}>
+                  <Chip on={filter === g.id} key={g.id} onClick={() => pick(filter === g.id ? "all" : g.id)}>
                     <i style={{ background: g.color }} />
                     {g.name}
-                  </button>
+                  </Chip>
                 ))}
                 {adding ? (
                   <NewGroupInput
@@ -271,14 +272,14 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
                     onError={onError}
                   />
                 ) : (
-                  <button type="button" className="todo-chip ghost" data-tip={tr("New group")} onClick={() => setAdding(true)}>
+                  <Chip square aria-label={tr("New group")} data-tip={tr("New group")} onClick={() => setAdding(true)}>
                     <I.plus />
-                  </button>
+                  </Chip>
                 )}
                 {groups.length > 0 && (
-                  <button type="button" className="todo-chip ghost" data-tip={tr("Rename, recolour or remove groups")} onClick={() => setManage(true)}>
+                  <Chip square aria-label={tr("Rename, recolour or remove groups")} data-tip={tr("Rename, recolour or remove groups")} onClick={() => setManage(true)}>
                     <I.more />
-                  </button>
+                  </Chip>
                 )}
               </div>
             )}
@@ -287,9 +288,9 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
                 {tr("+ Group")}
               </button>
             )}
-            <button type="button" className="btn primary todos-new" data-tip={tr("New to-do · ⇧T")} onClick={() => setEditing("new")}>
-              <I.plus /> {tr("New to-do")}
-            </button>
+            <Button variant="primary" size="sm" className="todos-new" icon={<I.plus />} tip={tr("New to-do · ⇧T")} onClick={() => setEditing("new")}>
+              {tr("New to-do")}
+            </Button>
           </div>
           {openRows.length === 0 && <Empty size="sm" className="todos-empty">{filter === "all" ? tr("All done.") : tr("Nothing open in this group.")}</Empty>}
           {BUCKETS.filter((b) => byBucket.has(b)).map((b) => (
@@ -484,19 +485,19 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
       <div className="todo-field">
         <span>{tr("Group")}</span>
         <div className="todo-picks">
-          <button type="button" className={`todo-chip${!group && newGroup === null ? " on" : ""}`} onClick={() => (setGroup(""), setNewGroup(null))}>
+          <Chip on={!group && newGroup === null} onClick={() => (setGroup(""), setNewGroup(null))}>
             {tr("None")}
-          </button>
+          </Chip>
           {groups.map((g) => (
-            <button type="button" key={g.id} className={`todo-chip${group === g.id && newGroup === null ? " on" : ""}`} onClick={() => (setGroup(g.id), setNewGroup(null))}>
+            <Chip on={group === g.id && newGroup === null} key={g.id} onClick={() => (setGroup(g.id), setNewGroup(null))}>
               <i style={{ background: g.color }} />
               {g.name}
-            </button>
+            </Chip>
           ))}
           {newGroup === null ? (
-            <button type="button" className="todo-chip ghost" onClick={() => setNewGroup("")}>
+            <Chip onClick={() => setNewGroup("")}>
               <I.plus /> {tr("New group")}
-            </button>
+            </Chip>
           ) : (
             <input className="todo-group-input" autoFocus placeholder={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
           )}
@@ -508,14 +509,14 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
           <DatePick value={day} onChange={(d) => (setDay(d), d || setTime(""))} ariaLabel="Due day" placeholder={tr("No date")} />
           <TimePick value={time} disabled={!day} onChange={setTime} ariaLabel="Due time" empty={tr("9:00 (default)")} />
           {quick.map(([label, d]) => (
-            <button type="button" key={label} className={`todo-chip${day === d() ? " on" : ""}`} onClick={() => setDay(d())}>
+            <Chip on={day === d()} key={label} onClick={() => setDay(d())}>
               {tr(label)}
-            </button>
+            </Chip>
           ))}
           {day && (
-            <button type="button" className="todo-chip ghost" onClick={() => (setDay(""), setTime(""))}>
+            <Chip onClick={() => (setDay(""), setTime(""))}>
               {tr("No date")}
-            </button>
+            </Chip>
           )}
         </div>
         {preview && <span className={`todo-preview todo-due ${preview.tone}`}>{preview.text}</span>}
@@ -524,18 +525,16 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
         <span>{tr("Remind me")}</span>
         <div className="todo-picks">
           {REMIND_STEPS.map((s) => (
-            <button
-              type="button"
+            <Chip on={remind.includes(s.min)}
               key={s.min}
               disabled={!day}
-              className={`todo-chip${remind.includes(s.min) ? " on" : ""}`}
-              onClick={() => setRemind((r) => (r.includes(s.min) ? r.filter((x) => x !== s.min) : [...r, s.min]))}
-            >
+             
+              onClick={() => setRemind((r) => (r.includes(s.min) ? r.filter((x) => x !== s.min) : [...r, s.min]))}>
               {tr("{step} before", { step: tr(s.label) })}
-            </button>
+            </Chip>
           ))}
           {remind.filter((m) => !REMIND_STEPS.some((s) => s.min === m)).map((m) => (
-            <span key={m} className="todo-chip on">
+            <span key={m} className={chipClass(true)}>
               {tr("{step} before", { step: remindLabel(m, tr) })}
             </span>
           ))}
@@ -544,31 +543,31 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
       </div>
       <div className="dialog-bar">
         {row?.own && (
-          <button type="button" className="btn ghost danger" onClick={() => void remove()}>
-            <I.trash /> {tr("Delete")}
-          </button>
+          <Button variant="danger" icon={<I.trash />} onClick={() => void remove()}>
+            {tr("Delete")}
+          </Button>
         )}
         {agentTask ? (
-          <button type="button" className="btn ghost" onClick={() => onOpenTask(agentTask)} data-tip={tr("The task an agent does this to-do in")}>
+          <Button variant="ghost" onClick={() => onOpenTask(agentTask)} tip={tr("The task an agent does this to-do in")}>
             {tr("Open the agent's task")}
-          </button>
+          </Button>
         ) : (
           agent && (
-            <button type="button" className="btn ghost" disabled={handing} onClick={agent} data-tip={tr("A new task does this to-do and ticks it when done · ⌘⇧↵")}>
-              <I.play /> {tr("Let an agent do it")}
-            </button>
+            <Button variant="ghost" icon={<I.play />} disabled={handing} onClick={agent} tip={tr("A new task does this to-do and ticks it when done · ⌘⇧↵")}>
+              {tr("Let an agent do it")}
+            </Button>
           )
         )}
         {row?.own.taskId && (
-          <button type="button" className="btn ghost" onClick={() => onOpenTask({ id: row.own.taskId } as Task)}>
+          <Button variant="ghost" onClick={() => onOpenTask({ id: row.own.taskId } as Task)}>
             {tr("Open the task")}
-          </button>
+          </Button>
         )}
         <span className="spacer" />
         <CloseButton onClose={onClose} />
-        <button type="button" className="btn primary" disabled={!text.trim() || busy} onClick={() => void save()}>
-          {row ? tr("Save") : tr("Add")} <kbd>⌘↵</kbd>
-        </button>
+        <Button variant="primary" kbd="⌘↵" disabled={!text.trim() || busy} onClick={() => void save()}>
+          {row ? tr("Save") : tr("Add")}
+        </Button>
       </div>
     </Surface>
   );
@@ -603,11 +602,12 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       <div className="todo-group-list">
         {list.map((g) => (
           <div key={g.id} className="todo-group-row">
+            {/* design-lint: allow a colour swatch: the button is the colour itself */}
             <button type="button" className="todo-color" style={{ background: g.color }} data-tip={tr("Next colour")} onClick={() => recolor(g)} />
             <input defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
-            <button type="button" className="btn ghost" data-tip={tr("Remove the group")} onClick={() => remove(g)}>
+            <IconButton label={tr("Remove the group")} onClick={() => remove(g)}>
               <I.trash />
-            </button>
+            </IconButton>
           </div>
         ))}
       </div>

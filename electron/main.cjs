@@ -20,6 +20,7 @@ const perms = require('./permissions.cjs');
 const install = require('./install.cjs');
 const allowPanel = require('./allowpanel.cjs');
 const platform = require('./platform.cjs');
+const { externalAllowed } = require('./links.cjs');
 const updater = require('./updater.cjs');
 const computerAgent = require('./computeragent.cjs');
 const cuaDriver = require('./cuadriver.cjs');
@@ -149,17 +150,18 @@ function spawnDetached(cmd, args) {
   }
 }
 
-function openInChrome(url) {
-  if (!/^https?:\/\//.test(url)) return shell.openExternal(url);
-  if (!MAC) {
-    const chrome = platform.findChrome();
-    if (!chrome || !spawnDetached(chrome, [url])) shell.openExternal(url);
+/**
+ * Every link the app's pages open (target=_blank, window.open, a sign-in page): the person's default browser, on every
+ * platform. It once went into Google Chrome by name (`open -na "Google Chrome"`, Chrome's path elsewhere): on a fresh
+ * computer without Chrome, or a Chrome that was never started, "Open sign-in page" for Claude and GitHub did nothing.
+ * Only http, https and mailto reach the system (`externalAllowed`, links.cjs); any other scheme is dropped.
+ */
+function openInBrowser(url) {
+  if (!externalAllowed(url)) {
+    console.log('[link] not opened, scheme not allowed:', String(url).slice(0, 40));
     return;
   }
-  // Into the own Chrome (default profile), never the Taskdesk Chrome.
-  execFile('open', ['-na', 'Google Chrome', '--args', url], (err) => {
-    if (err) shell.openExternal(url);
-  });
+  shell.openExternal(url).catch((err) => console.log('[link] could not open', url, err.message));
 }
 
 // Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
@@ -464,6 +466,36 @@ ipcMain.handle('server:setup', (e) => {
   openSetup(null);
   return true;
 });
+// The tour's own "Set one up now" (web/TourWhere.tsx): the same token, watcher and join as the setup page, shown in
+// the tour. Start goes on with the setup being watched (or the saved one), else makes a token; the model comes back
+// and every change after it as 'setup:state'.
+ipcMain.handle('setup:start', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (setupModel?.mode === 'watch' && setupModel.token) {
+    setupInTour = true;
+    return tourSetupModel();
+  }
+  const saved = readSetup();
+  const token = saved?.token || (await setupClaim.makeToken());
+  openSetup(token, { trusted: saved ? saved.trusted !== false : true, fresh: !saved, tour: true });
+  return tourSetupModel();
+});
+ipcMain.handle('setup:state', (e) => (fromTaskdesk(e) ? tourSetupModel() : null));
+// The waiting screen's Join (a setup from a link waits for the person's click; the dialog still names the server).
+ipcMain.handle('setup:join', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const code = setupModel?.view?.join?.code;
+  if (code) void setupJoin(code);
+  return Boolean(code);
+});
+// Start over: forget the setup on this computer (the server, if one was made, goes on; delete it at the provider).
+ipcMain.handle('setup:forget', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  forgetSetup();
+  setupModel = null;
+  setupInTour = false;
+  return true;
+});
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
 // The page's language (web/i18n.ts, at start and on every change): the menus and dialogs follow it.
@@ -472,6 +504,12 @@ ipcMain.on('app:lang', (e, lang) => {
   const next = i18n.langOf(lang);
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
+});
+// SERVER = DESKTOP = MOBILE (server/track.ts): the page reads this app's channel and, with the server's, sets both together.
+ipcMain.handle('update:channel', (e) => (fromTaskdesk(e) ? updater.updateChannel({ write: true }) : null));
+ipcMain.handle('update:set-channel', (e, channel) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return updater.setUpdateChannel(String(channel));
 });
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
@@ -505,7 +543,7 @@ app.on('web-contents-created', (_e, contents) => {
   });
   contents.setWindowOpenHandler(({ url }) => {
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
-    openInChrome(url);
+    openInBrowser(url);
     return { action: 'deny' };
   });
 });
@@ -848,7 +886,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
     if (url.startsWith('taskdesk://private-task?')) { void startPrivateTask(url); return { action: 'deny' }; }
-    openInChrome(url);
+    openInBrowser(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
@@ -884,7 +922,7 @@ function createWindow() {
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {
       e.preventDefault();
-      openInChrome(url);
+      openInBrowser(url);
     }
   });
   // The service restarted: reconnect instead of showing an error page.
@@ -925,7 +963,7 @@ function createWindow() {
 
 // The private window: the Mac's own Taskdesk service (server/private.ts). Its tasks, chats, memory and connectors stay
 // on this Mac; nothing in it goes to the server. It has no dictation or artifact sign-in (those belong to the main
-// window). Links open in Chrome like everywhere else.
+// window). Links open in the default browser like everywhere else.
 let privateWin = null;
 let privateTimer = null;
 const PRIVATE_ORIGIN = PRIVATE_URL ? new globalThis.URL(PRIVATE_URL).origin : null;
@@ -1016,7 +1054,7 @@ function openPrivate() {
   taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (url !== 'taskdesk://private') openInChrome(url);
+    if (url !== 'taskdesk://private') openInBrowser(url);
     return { action: 'deny' };
   });
   privateWin.webContents.on('will-navigate', (e, url) => {
@@ -1031,7 +1069,7 @@ function openPrivate() {
     } catch {}
     if (origin !== PRIVATE_ORIGIN && !url.startsWith('data:')) {
       e.preventDefault();
-      openInChrome(url);
+      openInBrowser(url);
     }
   });
   privateWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
@@ -1512,6 +1550,8 @@ let setupOpen = false;
 let setupModel = null;
 let watcher = null;
 let setupShown = false;
+/** The welcome tour shows the setup (web/TourWhere.tsx), not the setup page. */
+let setupInTour = false;
 
 function readSetup() {
   try {
@@ -1533,8 +1573,28 @@ function forgetSetup() {
   fs.rmSync(SETUP_FILE, { force: true });
 }
 
+/**
+ * What the welcome tour shows of the setup (web/TourWhere.tsx): the user data, the providers with their steps and the
+ * prompt for an agent, the watcher's view. No token apart from the one inside the user data, which the person pastes.
+ */
+function tourSetupModel() {
+  if (!setupModel || setupModel.mode !== 'watch') return { active: false, saved: !!readSetup() };
+  const { token, cloud, bash, watchUrl, view, joining, trusted } = setupModel;
+  const providers = setupClaim.CREATE.map((p) => {
+    const data = setupClaim.pasteFor(token, p.id);
+    // In the person's language (i18n.cjs): the steps, where it runs and "Other provider". The prompt stays English: an agent reads it.
+    return { ...p, name: i18n.t(p.name), where: i18n.t(p.where), steps: setupClaim.createSteps(p.id, i18n.t), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
+  });
+  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers };
+}
+
 function renderSetup() {
   if (!win || !setupModel) return;
+  // The tour shows it in the app's own page: no page of its own, the model goes over IPC.
+  if (setupInTour) {
+    win.webContents.send('setup:state', tourSetupModel());
+    return;
+  }
   if (setupShown && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdSetup && window.tdSetup(${JSON.stringify(setupModel)})`).catch(() => {});
     return;
@@ -1546,12 +1606,16 @@ function renderSetup() {
 }
 
 /** The setup page: watching `token` (or the saved one), else the start with "Make a setup token" and the paste field. */
-function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
+function openSetup(token, { trusted = true, fresh = false, error = '', tour = false } = {}) {
   if (!win) return;
-  clearTimeout(retryTimer);
-  retryTimer = null;
-  setupOpen = true;
-  setupShown = false;
+  // `tour`: the welcome tour shows the setup itself (its window stays on the app's page); else the setup page.
+  setupInTour = tour;
+  if (!tour) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    setupOpen = true;
+    setupShown = false;
+  }
   const saved = readSetup();
   if (!token && saved) ({ token, trusted } = saved);
   if (!token) {
@@ -1572,6 +1636,12 @@ function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
     // A token made or pasted here asks to join at once (the dialog names the server); a linked one waits for a click.
     onJoin: (code) => {
       console.log('[setup] the join code is there');
+      // The install takes a while: someone who went to another window hears that the server is ready.
+      if (win && !win.isFocused() && Notification.isSupported()) {
+        const n = new Notification({ title: 'Your Taskdesk server is ready', body: trusted ? 'Taskdesk asks once, then joins it.' : 'Open Taskdesk to join it.' });
+        n.on('click', () => win?.show());
+        n.show();
+      }
       if (trusted) void setupJoin(code);
     },
     // Joined, expired, deleted after a report, or a report that named another server: stop and forget the token here.

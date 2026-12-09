@@ -3,8 +3,8 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
-import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
-import type { Recording } from "./voice.ts";
+import { useVoice, VoiceBar, VoiceHead, VoiceMic, VOICE_RETRY, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
@@ -38,9 +38,9 @@ import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey } from "./view.ts";
-import { OpenCards } from "./Dock.tsx";
+import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
@@ -420,7 +420,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 }
 
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
-function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
+function UserMsg({ text, author, label, voice, onVoiceRetry, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; onVoiceRetry?: () => Promise<unknown>; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   useT(); // re-render on a language change (the image chips' texts)
   const { body: withPicks, files, refs } = splitAttachments(text);
   // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
@@ -458,7 +458,7 @@ function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }:
       {label && (
         <div className="msg-author">{label}</div>
       )}
-      {voice && <VoiceHead voice={voice} />}
+      {voice && <VoiceHead voice={voice} onRetry={onVoiceRetry} />}
       {quote && <QuoteBlock quote={quote} source={quoteSource?.(quote)} onClick={onQuote ? () => onQuote(quote) : undefined} />}
       {body && (
         <div className="msg-body" onClick={openRef}>
@@ -1703,6 +1703,29 @@ export function Chat(props: {
     window.addEventListener(QUOTE_MSG, on);
     return () => window.removeEventListener(QUOTE_MSG, on);
   }, []);
+  // ⌃⌥T and ⌘K "Transcribe the voice message again": the newest voice message whose transcription failed.
+  useEffect(() => {
+    const retry = () => {
+      const ev = retryableVoice(eventsRef.current ?? []);
+      if (!ev) return flashNote(tr("No voice message to transcribe again"));
+      api
+        .retryVoice(task.id, ev.id)
+        .then(() => scrollToEvent(ev.id))
+        .catch((e: Error) => flashNote(e.message));
+    };
+    const key = (e: KeyboardEvent) => {
+      if (!isVoiceRetryKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      retry();
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener(VOICE_RETRY, retry);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener(VOICE_RETRY, retry);
+    };
+  }, [task.id]);
   const composingRef = useRef(props.composing);
   composingRef.current = props.composing;
   // ⌘L (Ctrl+L) and ⌘K: reply quoting only the text selected in one message of this chat, not the message's start
@@ -2131,12 +2154,33 @@ export function Chat(props: {
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
   const focused = dock.asks[0] ?? null;
-  // An Explain click and its answer show below the open card, not above it (dock.ts belowCardFrom).
-  const belowId = useMemo(() => belowCardFrom(events ?? [], dock), [events, dock]);
-  const belowAt = belowId ? items.findIndex((it) => it.type === "event" && it.ev.id === belowId) : -1;
-  const cut = belowAt < 0 ? shown.length : Math.max(0, belowAt - (items.length - shown.length));
-  const above = shown.slice(0, cut);
-  const below = shown.slice(cut);
+  // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
+  // with Q): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
+  const openCard = openCardOf(dock);
+  const sentAfter = useMemo(() => (openCard ? sentAfterCard(events ?? [], openCard.id) : 0), [events, openCard]);
+  const [fold, setFold] = useState<CardFold>(NO_FOLD);
+  const folded = !!openCard && cardFolded(openCard.id, sentAfter, fold);
+  const unfold = useCallback(() => {
+    if (!openCard) return;
+    setFold({ fold: null, opened: { id: openCard.id, n: sentAfter } });
+    stick.current = true;
+  }, [openCard, sentAfter]);
+  // A number key on the folded line opens the card first (no pick of an option the person cannot see).
+  useEffect(() => {
+    if (!folded) return;
+    const h = () => unfold();
+    window.addEventListener(DOCK_KEY, h);
+    return () => window.removeEventListener(DOCK_KEY, h);
+  }, [folded, unfold]);
+  const onExplain = useCallback(
+    (cardId: string, index: number) => {
+      // Folds at once, before the service has the click: the chat shows it and then the answer.
+      setFold({ fold: cardId, opened: null });
+      stick.current = true;
+      props.onExplain(cardId, index);
+    },
+    [props.onExplain],
+  );
   const writeOpen = useRef<string | null>(null);
   const onWrite = useCallback(() => {
     // Once per card (it opens the reply box when it shows), and again on a click.
@@ -2257,6 +2301,7 @@ export function Chat(props: {
           quoteSource={(q) => sourceOf(quotable, q)?.text}
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
+          onVoiceRetry={ev.voice && !ev.local ? () => api.retryVoice(task.id, ev.id) : undefined}
           author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
           label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? tr("from {name}’s Coordinator", { name: personName(ev.person) }) : tr("from Coordinator")) : undefined}
         >
@@ -2601,13 +2646,16 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            above.map(withMark)
+            shown.map(withMark)
           )}
-          {below.length === 0 && liveRows}
+          {liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
           {task.id && <SiteLoginRequests taskId={task.id} />}
-          {/* What needs the person: the open card, the last thing in the stream. Only an Explain click and its
-              answer show below it. */}
+          {/* What needs the person: the open card, the last thing in the stream; folded to one line once the person
+              sent something while it stays open. */}
+          {folded && openCard ? (
+            <FoldedOpenCard card={openCard} onOpen={unfold} />
+          ) : (
             <OpenCards
               task={task}
               events={events ?? []}
@@ -2628,7 +2676,7 @@ export function Chat(props: {
                 void props.onReply(reply, "continue", askId);
               }}
               onCommand={props.onCommand}
-              onExplain={props.onExplain}
+              onExplain={onExplain}
               onRemind={props.onRemind}
               onArchive={props.onArchive}
               onNext={(i, note) => {
@@ -2649,8 +2697,7 @@ export function Chat(props: {
               onTodo={props.onTodo}
               onWrite={onWriteOnce}
             />
-          {below.map(withMark)}
-          {below.length > 0 && liveRows}
+          )}
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
               <span>
