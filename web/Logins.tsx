@@ -14,6 +14,7 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping } from './typing.ts';
+import { Notice, Dot } from "./ui.tsx";
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -457,7 +458,7 @@ export function Logins({
     return (
       <div className="mrow" key={c.name}>
         <div className="mrow-main">
-          <span className={`team-state ${g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'}`} />
+          <Dot tone={g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'} />
           <span className="mrow-name">{c.name}</span>
           {c.state !== 'ok' && <span className="badge bad">{STATE_TEXT[c.state]}</span>}
           <span className="mrow-usage logins-desc" title={c.error ?? sub}>
@@ -466,7 +467,7 @@ export function Logins({
           {!formFor && fix}
           <RowMenu label={c.name} items={items} />
         </div>
-        {rowError?.name === c.name && <div className="field-error">{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</div>}
+        {rowError?.name === c.name && <Notice tone="danger" inline>{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</Notice>}
         {formFor && keyForm(page.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
       </div>
     );
@@ -514,8 +515,8 @@ export function Logins({
           })}
         </div>
       )}
-      {note && <div className={note.ok ? 'note' : 'field-error'}>{note.text}</div>}
-      {error && <div className="field-error">{error}</div>}
+      {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
       {busy === 'search' && <div className="mrow muted">Searching all connectors…</div>}
       {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
         <div className="mgroup logins-needs" aria-label="Needs you">
@@ -528,7 +529,7 @@ export function Logins({
             return (
               <div className="mrow" key={k}>
                 <div className="mrow-main">
-                  <span className="team-state bad" />
+                  <Dot tone="bad" />
                   <span className="mrow-name mono">{label(s)}</span>
                   <span className="mrow-usage logins-desc" title={s.check?.detail ?? secretSub(s)}>
                     {secretSub(s)}
@@ -627,7 +628,7 @@ export function Logins({
                       return (
                         <div className="logins-key" key={k}>
                           <div className="mrow-main">
-                            <span className={`team-state ${failed ? 'bad' : s.check?.ok === true ? 'ok' : 'wait'}`} />
+                            <Dot tone={failed ? 'bad' : s.check?.ok === true ? 'ok' : 'wait'} />
                             <span className="mrow-name mono">{s.name}</span>
                             <span className="mrow-usage logins-desc" title={s.check?.detail ?? sub}>
                               {busy === `check:${k}` ? 'Checking…' : sub}

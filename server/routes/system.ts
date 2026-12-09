@@ -17,7 +17,7 @@ import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
-import { cleanup, dictationStatus, transcribe } from '../dictate.ts';
+import { cleanup, dictationStatus, guessLanguage, transcribe } from '../dictate.ts';
 import { saveVoice } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
 import { botsShown, getSettings, userName } from '../settings.ts';
@@ -304,7 +304,9 @@ export function register(router: Router) {
         }
         const lang = url.searchParams.get('lang') ?? 'auto';
         try {
-          return json(res, 200, { text: await transcribe(Buffer.concat(chunks), /^(auto|de|en)$/.test(lang) ? lang : 'auto') });
+          const text = await transcribe(Buffer.concat(chunks), /^(auto|de|en)$/.test(lang) ? lang : 'auto');
+          // `language`: what the text is in, so the next request of the same dictation can skip detection.
+          return json(res, 200, { text, language: guessLanguage(text) });
         } catch (e) {
           return json(res, 503, { error: (e as Error).message });
         }

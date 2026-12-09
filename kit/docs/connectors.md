@@ -80,7 +80,7 @@ After setting a key, `apply` connects everything that was waiting for it. Your c
 |---|---|---|
 | `linear` | `LINEAR_API_KEY` | Linear → Settings → Security & access → Personal API keys. Runs on Linear's own server, with the key instead of the browser login |
 | `slack` | `SLACK_USER_TOKEN` | api.slack.com/apps → Create New App → **From a manifest** → paste [`assets/slack-app-manifest.json`](../assets/slack-app-manifest.json) → Install to Workspace → copy the User OAuth Token (`xoxp-…`). One app per workspace; more workspaces with `--account`. Details: [Slack](#slack) |
-| `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | see [Google](#google) |
+| `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (until Taskdesk's own client is verified) | see [Google](#google) |
 | `hubspot` | `HUBSPOT_PRIVATE_APP_TOKEN` | HubSpot → Settings → Integrations → **Service keys** (they replace private apps). Scopes: see [HubSpot](#hubspot) |
 | `calcom` | `CAL_API_KEY` | cal.com → Settings → Developer → API Keys |
 | `qonto` | none | Qonto's official server with a browser login; one connector per Qonto organisation (`--account`) |
@@ -113,11 +113,15 @@ The *sensitive* and *highly sensitive* variants only unlock properties marked as
 
 ### Google
 
-One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets and Slides, for as many Google accounts as you like. It needs `uv` (`brew install uv`) and one OAuth client per team.
+One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets and Slides, for as many Google accounts as you like. It needs `uv` (`brew install uv`) and, for now, one OAuth client per team (below).
+
+**Taskdesk's own client (coming).** Taskdesk ships its own OAuth clients in `kit/google-client.json` (a Desktop client for this connector, an iPhone client for the phone app's protected Google connectors, `server/vault.ts`), so later no install needs a Google Cloud project. Google is still verifying them; until the file says `"live": true` they are off and every install uses a client of its own, as below. `TASKDESK_GOOGLE_CLIENT=on` uses them anyway (for testing: Google shows "unverified app" and counts every sign-in against a cap of 100 people for all installs together).
 
 It runs with the full tool set (`--tool-tier complete`), so Claude can do what you do in Gmail: archive, label, mark read, draft, read threads and attachments, manage filters. The same goes for Calendar, Drive and the rest.
 
-**Make the team's client (once, by an admin):**
+**Your own client.** Store `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` and the kit uses them, never half of each (`kit/lib/googleclient.mjs`); on a server, `TASKDESK_VAULT_GOOGLE_CLIENT_ID` does the same for protected connectors. `TASKDESK_GOOGLE_CLIENT=off` turns Taskdesk's clients off altogether (`TASKDESK_VAULT_GOOGLE_CLIENT_ID=off` only the protected one).
+
+**Make your own client (once, by an admin; today the way for everyone):**
 
 1. Go to console.cloud.google.com and create a project, e.g. "Taskdesk".
 2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides.
@@ -155,7 +159,7 @@ That makes `google-work` and `google-private`, each pinned to its address, so Cl
 taskdesk login google-work
 ```
 
-Because the app is not verified by Google, the login shows a warning once: click **Advanced**, then **Go to taskdesk**. The tokens stay in `~/.config/taskdesk/google`. Up to 100 people can use one unverified client.
+While the client is not verified by Google, the login shows a warning once: click **Advanced**, then **Go to Taskdesk**. The tokens stay in `~/.config/taskdesk/google`. Up to 100 people can use one unverified client.
 
 **Signed in for at most N days.** `taskdesk max-age google-work 7` keeps an account signed in for 7 days at a time (`off` removes the limit; `--signed-in-at <time>` sets when the last sign-in was). The kit notes each browser sign-in of `taskdesk login` in `~/.config/taskdesk/signins.json` (the token file's date is no use: the server rewrites it at every token refresh). After N days it deletes the token file (never a revoke at Google: the same OAuth project holds the iPhone's protected sign-ins, and a revoke would end those too), the gateway stops the running server, and `gateway status --json` says `signedIn: false` with `signedInAt` and `expiresAt` (every Google account row has `loginable: true`). A token without a noted sign-in (copied by `export-to`) starts its clock when the kit first sees it. Taskdesk then tells the person (notice, push, WhatsApp) and its Connectors page signs in again: it runs `taskdesk login <name> --fresh` and clicks through Google's pages in the person's server browser. `--fresh` signs in through the browser although the token still works; the old token comes back when the new sign-in does not finish.
 

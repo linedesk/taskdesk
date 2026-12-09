@@ -10,9 +10,17 @@ fun prop(name: String): String = (findProperty(name) as String?)?.trim().orEmpty
 
 /**
  * Protected accounts (docs/android.md, "Protected"): Google's sign-in comes back to the reversed client id of the
- * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID); Microsoft's to msauth.<applicationId>.
+ * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID, by default Taskdesk's own);
+ * Microsoft's to msauth.<applicationId>.
  */
-val googleClientId = prop("taskdesk.vault.googleClientId")
+/**
+ * Without the property: Taskdesk's own iPhone client (kit/google-client.json `phone`), the server's default too, but
+ * only once that file says `"live": true` (Google verified it); until then the build needs the property, as before.
+ */
+val shippedGoogleClientId = rootProject.file("../kit/google-client.json").takeIf { it.exists() }?.readText()
+    ?.takeIf { Regex("\"live\"\\s*:\\s*true").containsMatchIn(it) }
+    ?.let { Regex("\"phone\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) }.orEmpty()
+val googleClientId = prop("taskdesk.vault.googleClientId").ifEmpty { shippedGoogleClientId }
 val googleRedirectScheme = if (googleClientId.isEmpty()) "" else "com.googleusercontent.apps." + googleClientId.removeSuffix(".apps.googleusercontent.com")
 
 /** The upload key (Google Play) from the environment; without it the release build stays unsigned (forks, CI). */

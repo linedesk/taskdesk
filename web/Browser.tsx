@@ -2,11 +2,13 @@
 // Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
+import { agoText } from './ago.ts';
 import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
+import { Notice, CloseX, Dot } from "./ui.tsx";
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -872,9 +874,7 @@ export function ServerBrowser({
               <button type="button" onClick={() => showTab(t.id)} onAuxClick={(e) => e.button === 1 && send({ t: 'closetab', id: t.id })} title={t.title || t.url}>
                 {t.title || t.url || 'New tab'}
               </button>
-              <button type="button" className="bp-x" aria-label="Close tab" data-tip="Close tab · ⌘W" onClick={() => send({ t: 'closetab', id: t.id })}>
-                <I.close />
-              </button>
+              <CloseX label="Close tab" tip="Close tab · ⌘W" className="bp-x" onClick={() => send({ t: 'closetab', id: t.id })} />
             </span>
           ))}
           <button type="button" className="bp-tab" onClick={() => send({ t: 'newtab', task: taskId })} aria-label="New tab">
@@ -924,7 +924,7 @@ export function ServerBrowser({
           {(state?.agent || state?.paused) && !state?.manualPause && (
             // A slim line, not a banner: what the agent does now (its last browser tool), and Take over.
             <div className={`bp-activity ${state.paused ? 'paused' : ''}`}>
-              <span className={`bp-dot ${state.paused ? '' : 'live'}`} />
+              <Dot tone={state.paused ? 'muted' : 'ok'} pulse={!state.paused} />
               <span className="bp-activity-text">
                 {state.paused
                   ? 'Agents are paused'
@@ -1031,7 +1031,7 @@ export function ServerBrowser({
               <div key={d.id} className="bp-dl" role="listitem">
                 <span className="bp-dl-name" title={d.url}>
                   <strong>{d.name}</strong>
-                  <span>{d.state === 'progress' ? `Downloading… ${pct(d)}` : d.state === 'canceled' ? 'Canceled' : `${bytes(d.received)} · ${ago(d.at)}`}</span>
+                  <span>{d.state === 'progress' ? `Downloading… ${pct(d)}` : d.state === 'canceled' ? 'Canceled' : `${bytes(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
                 </span>
                 {d.state === 'done' && (
                   <>
@@ -1053,7 +1053,7 @@ export function ServerBrowser({
               {stepView.thumb ? <img src={`data:image/jpeg;base64,${stepView.thumb}`} alt="" /> : <div className="bp-step-none">No picture</div>}
               <figcaption>
                 <span>
-                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || 'Agent'}</strong>: {toolLabel(stepView.tool)} · {ago(stepView.at)}
+                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || 'Agent'}</strong>: {toolLabel(stepView.tool)} · {agoText(stepView.at, Date.now(), { seconds: true })}
                   <br />
                   <code>{stepView.url}</code>
                 </span>
@@ -1083,14 +1083,14 @@ export function ServerBrowser({
                 <button key={st.id} type="button" role="listitem" className={`bp-step ${stepView?.id === st.id ? 'on' : ''}`} onClick={() => setStepView(stepView?.id === st.id ? null : st)} title={st.url}>
                   {st.thumb ? <img src={`data:image/jpeg;base64,${st.thumb}`} alt="" /> : <span className="bp-step-none" />}
                   <span className="bp-step-label">{toolLabel(st.tool)}</span>
-                  <span className="bp-step-time">{ago(st.at)}</span>
+                  <span className="bp-step-time">{agoText(st.at, Date.now(), { seconds: true })}</span>
                 </button>
               ))}
             </div>
           )}
           {state?.manualPause && (
             <div className="bp-takeover">
-              <span className="bp-dot" />
+              <Dot tone="info" />
               <strong>You have the browser.</strong>
               <span className="bp-takeover-sub">Agents wait.</span>
               <input
@@ -1147,7 +1147,7 @@ export function ServerBrowser({
         </div>
       </div>
       <div className="bp-status">
-        {error && framed ? <span className="field-error">{error}</span> : <span>{error ? 'Not connected' : state && !state.running ? 'The server browser is not running.' : state?.title || status}</span>}
+        {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? 'Not connected' : state && !state.running ? 'The server browser is not running.' : state?.title || status}</span>}
         <span className="hint">{docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.'}</span>
       </div>
     </aside>
@@ -1219,11 +1219,6 @@ function saveFile(name: string, data: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 type Step = { id: number; task: string; tool: string; at: number; url: string; target: string; thumb?: string };
-/** "now", "12 s ago", "3 min ago", "2 h ago". */
-function ago(at: number): string {
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  return s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-}
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
 type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
@@ -1390,7 +1385,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 </datalist>
               </label>
             </div>
-            {blocked && <div className="field-error">{blocked}</div>}
+            {blocked && <Notice tone="danger" inline>{blocked}</Notice>}
             {names && !blocked && (
               <div className="hint">
                 {names.length ? `${names.length} cookies: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : 'No cookies for this site in the Taskdesk Chrome.'} Values are never shown or logged.
@@ -1436,7 +1431,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </button>
           <span className="hint">{st?.share.on && st.share.until ? `On until ${new Date(st.share.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : st?.share.error ?? 'Off'}</span>
         </div>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
