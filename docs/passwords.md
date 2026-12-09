@@ -67,8 +67,10 @@ versions; the oldest always stays, so many changes in a row never push out the o
   password is made on the server), edit (history kept; never the website or the title of a saved login, so an agent
   cannot send a password to another site, and never an empty field), delete (to the archive), move (only out of a free vault and
   never into a less protected one). The task shows an activity row for each change.
-- Through the `api` tool an agent may add items, import a file (only adds: an item already there stays as it is) and
-  generate a password. It can never read a secret:
+- Through the `api` tool an agent may make a vault (`POST /api/passwords/vault`; the setup agent makes the person's
+  first one after a yes on its card, and turns the Passwords feature on first), add items, import a file (only adds: an
+  item already there stays as it is) and generate a password. Renaming or deleting a vault and a lower level stay the
+  person's. It can never read a secret:
   revealing an item is the person's own click in the app only (refused for agents and for requests from the server
   itself in multiplayer).
 

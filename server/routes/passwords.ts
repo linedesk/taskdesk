@@ -33,7 +33,10 @@ import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, syncDue } from '../pwstore.ts';
 
-const AGENT_OK = new Set(['item', 'import', 'preview', 'generate']);
+// What an agent may do here (the setup agent makes the person's first vault and imports into it, after the person said
+// yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
+// stay the person's (and changing an item is login_change, which keeps the old values).
+const AGENT_OK = new Set(['vault', 'item', 'import', 'preview', 'generate']);
 
 function personOf(ctx: Ctx): string | null {
   if (!isMultiplayer()) return '';
