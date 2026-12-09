@@ -8,7 +8,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Codex: no extra chat message that only repeats the card's question or the Done summary, and Codex no longer says that Claude Code's step tools were missing.
 - Codex signed out: the task says to sign in with ChatGPT again instead of showing raw connection errors and offering a bug report. A retry after a failed turn names the task's own engine (not always Claude Code).
 - A restart or update of the Taskdesk service while a task works no longer offers "Report this error to the Taskdesk team".
-- Without a Claude account, the small helpers (sorting and tagging to-dos, picking a folder) use your default provider (e.g. Codex) instead of doing nothing.
+- Without a Claude account, the small helpers (such as sorting and tagging to-dos) use your default provider (e.g. Codex) instead of doing nothing.
 - Setup checklist: "Open passwords" turns Passwords on and opens it, instead of a dead end.
 - The working timer never shows a negative time when a turn starts.
 - Server install: it no longer stops at the very end without a message when Tailscale's service is not running.
