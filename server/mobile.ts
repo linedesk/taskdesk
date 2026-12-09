@@ -630,8 +630,10 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
-/** A phone can reach this service now (the UI shows Pair phone only then, caps.ts). */
-export const mobileListening = () => bound !== null;
+/** The loopback listener behind the Taskdesk network's node is up (a server on the Taskdesk network, no Tailscale). */
+let meshBound = false;
+/** A phone can reach this service now, over Tailscale or the Taskdesk network (the UI shows Pair phone only then, caps.ts). */
+export const mobileListening = () => bound !== null || meshBound;
 
 export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveViewUpgrade) {
   if (process.env.TASKDESK_MOBILE === '0') return;
@@ -666,7 +668,13 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
   if (meshConfig()) {
     const loop = http.createServer(mobileHandler(api, media));
     if (liveView) loop.on('upgrade', mobileUpgrade(liveView));
-    loop.on('error', (err) => console.error(`Mobile listener on 127.0.0.1:${MOBILE_PORT} failed: ${err.message}`));
-    loop.listen(MOBILE_PORT, '127.0.0.1', () => console.log(`Taskdesk for the phone app on the Taskdesk network (127.0.0.1:${MOBILE_PORT} behind its node)`));
+    loop.on('error', (err) => {
+      console.error(`Mobile listener on 127.0.0.1:${MOBILE_PORT} failed: ${err.message}`);
+      meshBound = false;
+    });
+    loop.listen(MOBILE_PORT, '127.0.0.1', () => {
+      meshBound = true;
+      console.log(`Taskdesk for the phone app on the Taskdesk network (127.0.0.1:${MOBILE_PORT} behind its node)`);
+    });
   }
 }
