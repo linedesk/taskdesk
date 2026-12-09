@@ -116,6 +116,7 @@ test('start on a Mac in /Applications writes the job and loads it again; install
   const fsx = fakeFs();
   const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => false } });
   assert.equal(r.mode, 'launchd');
+  await new Promise((res) => setImmediate(res));
   assert.match(fsx.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], /TASKDESK_DESKTOP/);
   assert.deepEqual(calls, ['launchctl bootout gui/501/dev.taskdesk.service', 'launchctl bootstrap gui/501 /Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist', 'launchctl kickstart gui/501/dev.taskdesk.service']);
 
@@ -125,6 +126,21 @@ test('start on a Mac in /Applications writes the job and loads it again; install
   assert.equal(r2.mode, 'install.sh');
   assert.equal(theirs.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], '<plist>install.sh</plist>');
   assert.equal(calls2.length, 0);
+});
+
+test('no launchd job while a service someone runs by hand answers on the port; written once it is gone', async () => {
+  const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
+  const calls = [];
+  const fsx = fakeFs();
+  let answers = true;
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (cmd, a, cb) => (calls.push(a[0]), cb && cb(null)), spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => answers } });
+  await new Promise((res) => setImmediate(res));
+  assert.equal(fsx.files[plist], undefined);
+  assert.equal(calls.length, 0);
+  answers = false;
+  await r.retry();
+  assert.match(fsx.files[plist], /TASKDESK_DESKTOP/);
+  assert.deepEqual(calls, ['bootout', 'bootstrap', 'kickstart']);
 });
 
 test('start on Linux runs a child, unless a service already answers; stop ends it', async () => {

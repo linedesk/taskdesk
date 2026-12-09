@@ -234,6 +234,21 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
         load(false);
       });
     };
+    // No plist yet: write the job only when nothing answers on the port. A service someone runs by hand there (a
+    // checkout, no launchd job) would make the app's job fail to bind and launchd restart it again and again.
+    const installFresh = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        if (await Promise.resolve(deps.fetchOk?.(url)).catch(() => false)) {
+          log(`launchd: a service already answers at ${url}: using it, no job written`);
+          return;
+        }
+        if (!stopped) install();
+      } finally {
+        checking = false;
+      }
+    };
     const retry = async () => {
       if (installed || stopped || checking || loading) return;
       let now = null;
@@ -242,7 +257,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
       } catch {}
       // Ours and current, only not loaded: nothing runs that could be replaced, so load it at once.
       if (now !== null && plistAction(now, wanted) === 'same') return ensureLoaded();
-      if (now === null) return install();
+      if (now === null) return installFresh();
       checking = true;
       try {
         if (await deps.canReplace?.(url) && !stopped) {
@@ -258,7 +273,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
         checking = false;
       }
     };
-    if (action === 'write' && !existing) install();
+    if (action === 'write' && !existing) void installFresh();
     else if (action === 'write') void retry();
     else if (action === 'same') ensureLoaded();
     else installed = true;

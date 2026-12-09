@@ -1248,14 +1248,44 @@ async function confirmOnComputer({ task, command, kind, timeoutMs }) {
 // Linux when the person installed it. Quiet; its steps go to the app's log.
 let cua = null;
 // The Mac app from the download (it carries the service, BUNDLE) keeps Cua Driver too, with or without a server: the
-// Mac's own tasks and the server's `cua_mac` both use it. A Mac whose service is install.sh's (a checkout) keeps it
-// with scripts/cua-maintain.sh instead; the smoke test installs nothing.
+// Mac's own tasks and the server's `cua_mac` both use it. It installs a missing one only after the person's yes to
+// computer use (the welcome tour, Settings › Features: this Mac's service or the server says `computerUse: true`),
+// keeps an installed one current, and serves the welcome tour's install (server/installer.ts asks through a file). A
+// Mac whose service is not the app's (install.sh's checkout, a service run by hand) keeps it with
+// scripts/cua-maintain.sh instead; the smoke test installs nothing.
+const LOCAL_URL = SELF_SERVICE ? URL : server.DEFAULT_URL;
+async function settingsAt(base, headers = {}) {
+  try {
+    const res = await fetch(`${base}/api/settings`, { headers: { 'x-taskdesk': '1', ...headers }, signal: AbortSignal.timeout(3000), redirect: 'error' });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
 function startCuaOnMac() {
   if (!MAC || !BUNDLE || cua || !local || local.mode === 'install.sh' || process.env.TASKDESK_SMOKE === '1') return;
+  const kit = path.join(BUNDLE.bin, 'taskdesk');
   cua = cuaDriver.createKeeper({
     platform: 'mac',
     stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
+    requestDir: path.join(os.homedir(), '.taskdesk'),
     log: (...a) => console.log('[cua]', ...a),
+    consent: async () => cuaDriver.consented(await settingsAt(LOCAL_URL)) || (!SELF_SERVICE && cuaDriver.consented(await settingsAt(URL, meshHeaders()))),
+    // A service here that is not the app's (a checkout, a service run by hand) has its own installer.
+    skip: async () => {
+      try {
+        const res = await fetch(`${LOCAL_URL}/api/version`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(3000), redirect: 'error' });
+        const v = res.ok ? await res.json() : null;
+        return v && !v.desktop ? 'the service on this Mac is not the app\'s (its install keeps Cua Driver)' : null;
+      } catch {
+        return null;
+      }
+    },
+    // A first install also adds its connector (the setup item counts it), as the welcome tour's install does.
+    onChange: (r) => {
+      if (r?.did !== 'installed') return;
+      execFile(kit, ['add', 'cua-driver'], { env: { ...process.env, PATH: [path.dirname(BUNDLE.node), BUNDLE.bin, process.env.PATH].join(':') }, timeout: 120_000 }, (err) => console.log('[cua]', err ? `connector not added: ${err.message}` : 'connector added'));
+    },
   });
   cua.start();
 }

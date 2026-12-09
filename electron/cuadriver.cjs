@@ -150,11 +150,25 @@ function checkEntries(listing, top) {
 /** codesign's check that an app is Cua AI's signed release (exit 0: it is). */
 const macVerifyArgs = (app) => ['--verify', '--deep', '--strict', '-R', `=${MAC_REQUIREMENT}`, app];
 
-/** What to do with ~/.local/bin/cua-driver: make it, point it again (a link), or leave it (a file of the person's own). */
-function linkAction(lstat) {
+/**
+ * What to do with ~/.local/bin/cua-driver: make it (none), point it again (a link into `app`, or a dangling one), or
+ * leave it (a file of the person's own, or a link to another driver they chose). `target`: the link's target, resolved
+ * against the link's folder; `targetExists`: whether it is there.
+ */
+function linkAction(lstat, { target = null, targetExists = false, app = '', paths = path } = {}) {
   if (!lstat) return 'make';
-  return lstat.isSymbolicLink() ? 'replace' : 'leave';
+  if (!lstat.isSymbolicLink()) return 'leave';
+  if (!targetExists) return 'replace';
+  const rel = target && app ? paths.relative(app, target) : '..';
+  return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel)) ? 'replace' : 'leave';
 }
+
+/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Features). */
+const consented = (settings) => settings?.features?.computerUse === true;
+
+/** The welcome tour asks the app to install (server/installer.ts on the desktop app's service): file names in ~/.taskdesk. */
+const REQUEST_FILE = 'cua-install-request.json';
+const RESULT_FILE = 'cua-install-result.json';
 
 /** Where trycua's own installer puts the driver (a person who installed it themselves), or null. */
 function windowsBin(env = process.env) {
@@ -234,8 +248,8 @@ const readText = (p) => {
 function find({ platform, env = process.env, home = os.homedir(), exists = fs.existsSync, read = readText, paths = path, appsDir = '/Applications' } = {}) {
   if (!wanted(env).on) return null;
   if (platform === 'mac') {
-    if (!exists(path.posix.join(appsDir, MAC_APP))) return null;
-    return [path.posix.join(home, '.local', 'bin', 'cua-driver'), '/opt/homebrew/bin/cua-driver', '/usr/local/bin/cua-driver'].find((p) => exists(p)) ?? null;
+    if (!exists(paths.join(appsDir, MAC_APP))) return null;
+    return [paths.join(home, '.local', 'bin', 'cua-driver'), '/opt/homebrew/bin/cua-driver', '/usr/local/bin/cua-driver'].find((p) => exists(p)) ?? null;
   }
   if (platform === 'windows') {
     const root = ownRoot(env, paths);
@@ -273,11 +287,15 @@ const INSTALLS = new Set(['windows', 'mac']);
 /**
  * Keeps the driver on this computer. `onChange` after an install or update (the computer agent then tells the server
  * at once). Everything is injectable for the tests (`appsDir`, `home`: the Mac's /Applications and home folder).
+ * `consent()`: whether a missing driver may be installed (the Mac: only after the person's yes to computer use; an
+ * installed one keeps its updates). `skip()`: a reason not to run now (the Mac: the service here is not the app's).
+ * `requestDir`: where the welcome tour's install request comes in (the Mac's ~/.taskdesk).
  */
-function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir() } = {}) {
+function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null } = {}) {
   let busy = null;
   let timer = null;
   let first = null;
+  let watch = null;
   const readState = () => {
     try {
       return JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {};
@@ -356,21 +374,80 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
 
   const failed = (what, r) => new Error(`${what} exit ${r.code ?? 'none'}${r.error ? ` (${r.error})` : ''}: ${String(r.out ?? '').trim().split(/\r?\n/).slice(-3).join(' | ')}`);
   const signedByCua = async (app) => (await run('/usr/bin/codesign', macVerifyArgs(app), { timeout: 120_000 })).code === 0;
+  const macDest = () => path.join(appsDir, MAC_APP);
+  const macBackup = () => `${macDest()}.taskdesk-old`;
+  /** The driver inside the app: the Mac's installed version is read here, never from a `cua-driver` of the person's own. */
+  const macAppBin = () => path.join(macDest(), 'Contents', 'MacOS', 'cua-driver');
+  const quietRm = (p) => {
+    try {
+      fs.rmSync(p, { recursive: true, force: true });
+      return true;
+    } catch (e) {
+      log(`could not remove ${p}: ${e?.message || e}`);
+      return false;
+    }
+  };
+
+  /** A swap cut off halfway (the app quit, the Mac slept): the app is gone but its backup is there. Put it back. */
+  function restoreBackup() {
+    if (platform !== 'mac' || exists(macDest()) || !exists(macBackup())) return;
+    try {
+      fs.renameSync(macBackup(), macDest());
+      log(`${MAC_APP} was missing after a cut-off update: the old one is back`);
+    } catch (e) {
+      log(`could not put ${macBackup()} back: ${e?.message || e}`);
+    }
+  }
+
+  /** ~/.local/bin/cua-driver into the app: made when missing, pointed again when it is a dangling link or ours. */
+  function ensureLink() {
+    const target = macAppBin();
+    const link = path.join(home, '.local', 'bin', 'cua-driver');
+    let st = null;
+    try {
+      st = fs.lstatSync(link);
+    } catch {
+      // none yet
+    }
+    let to = null;
+    let toExists = false;
+    if (st?.isSymbolicLink()) {
+      to = path.resolve(path.dirname(link), fs.readlinkSync(link));
+      toExists = fs.existsSync(to);
+    }
+    const act = linkAction(st, { target: to, targetExists: toExists, app: macDest() });
+    if (act === 'leave') return;
+    if (act === 'replace' && to === target) return;
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    if (act === 'replace') fs.unlinkSync(link);
+    fs.symlinkSync(target, link);
+  }
 
   async function installMac(pick) {
     const name = macTarName(pick.version);
-    const dest = path.join(appsDir, MAC_APP);
+    const dest = macDest();
     // No admin prompt: only where this account may write (an admin account may; a standard one may not).
     try {
       fs.accessSync(appsDir, fs.constants.W_OK);
     } catch {
       throw new Error(`${appsDir} is not writable for this account (a standard account): Cua Driver needs an admin to install it there, since macOS keeps its permissions for that app`);
     }
-    // An app there that is not Cua AI's release (a build of the person's own) stays as it is.
-    if (exists(dest) && !(await signedByCua(dest))) throw new Error(`${dest} is not Cua AI's signed release: left as it is`);
+    if (exists(dest)) {
+      // Another account's app (installed by another admin of this Mac): its files are not ours to move or remove.
+      let mine = false;
+      try {
+        mine = uid == null || fs.statSync(dest).uid === uid;
+        fs.accessSync(dest, fs.constants.W_OK);
+      } catch {
+        mine = false;
+      }
+      if (!mine) throw new Error(`${dest} belongs to another account of this Mac: left as it is`);
+      // An app there that is not Cua AI's release (a build of the person's own) stays as it is.
+      if (!(await signedByCua(dest))) throw new Error(`${dest} is not Cua AI's signed release: left as it is`);
+    }
     const tar = await fetchChecked(pick, name);
     const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
-    const backup = `${dest}.taskdesk-old`;
+    const backup = macBackup();
     let moved = false;
     try {
       const file = path.join(tmp, name);
@@ -385,8 +462,9 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       if (x.code !== 0) throw failed('tar -x', x);
       const candidate = path.join(stage, macTop(pick.version), MAC_APP);
       if (!(await signedByCua(candidate))) throw new Error(`refused: ${MAC_APP} is not signed by Cua AI, Inc.`);
-      // The old app aside until the new one is in place and checked; back again when anything fails.
-      fs.rmSync(backup, { recursive: true, force: true });
+      // The old app aside until the new one is in place and checked; back again when anything fails (and at the next
+      // start, restoreBackup, when the app quits in between).
+      if (exists(backup) && !quietRm(backup)) throw new Error(`an old ${backup} is in the way`);
       if (exists(dest)) {
         fs.renameSync(dest, backup);
         moved = true;
@@ -394,33 +472,20 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       // ditto keeps the bundle's metadata and links, as Apple's installer does.
       const copy = await run('/usr/bin/ditto', [candidate, dest], { timeout: INSTALL_TIMEOUT_MS });
       if (copy.code !== 0 || !(await signedByCua(dest))) {
-        fs.rmSync(dest, { recursive: true, force: true });
+        quietRm(dest);
         if (moved) fs.renameSync(backup, dest);
         moved = false;
         throw copy.code === 0 ? new Error(`${MAC_APP} did not keep its signature in ${appsDir}: the old one is back`) : failed('ditto', copy);
       }
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-      if (moved) fs.rmSync(backup, { recursive: true, force: true });
+      quietRm(tmp);
+      // After a good swap the backup only goes; a failure here never turns the install into a failed one.
+      if (moved) quietRm(backup);
     }
     // LaunchServices finds the new app by its bundle id at once (`cua-driver permissions grant` opens it). Best effort.
     await run(LSREGISTER, ['-f', dest], { timeout: 60_000 });
-    const target = path.join(dest, 'Contents', 'MacOS', 'cua-driver');
-    const link = path.join(home, '.local', 'bin', 'cua-driver');
-    let st = null;
-    try {
-      st = fs.lstatSync(link);
-    } catch {
-      // none yet
-    }
-    const act = linkAction(st);
-    if (act === 'leave') log(`${link} is a file of its own: left as it is`);
-    else {
-      fs.mkdirSync(path.dirname(link), { recursive: true });
-      if (act === 'replace') fs.unlinkSync(link);
-      fs.symlinkSync(target, link);
-    }
-    const got = await installedVersion(target);
+    ensureLink();
+    const got = await installedVersion(macAppBin());
     if (got !== pick.version) throw new Error(`installed, but cua-driver reports ${got ?? 'nothing'} instead of ${pick.version}`);
     return got;
   }
@@ -428,7 +493,8 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
   /** Mac, after an update: the old daemon goes once no agent session uses Cua Driver (the next one starts the new). */
   async function restartIfIdle(state) {
     if (platform !== 'mac' || !state.restart) return state;
-    const p = bin();
+    // Only the app's own driver is told to stop, never a `cua-driver` of the person's own.
+    const p = exists(macAppBin()) ? macAppBin() : null;
     // pgrep: 0 found, 1 none.
     const inUse = await run('/usr/bin/pgrep', ['-f', 'cua-driver mcp'], { timeout: 10_000 });
     if (inUse.code !== 1 || !p) return state;
@@ -440,16 +506,29 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     return next;
   }
 
-  async function checkNow() {
+  /** `request`: the person asked for it now (the welcome tour): no wait for the next day, their yes is the click. */
+  async function checkNow({ request = false } = {}) {
     const want = wanted(env);
     if (!INSTALLS.has(platform) || !want.install) return { did: 'nothing' };
-    const have = bin();
+    const why = await skip();
+    if (why) return { did: 'nothing', skipped: why };
+    restoreBackup();
+    const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : bin();
     const version = have ? await installedVersion(have) : null;
+    if (platform === 'mac' && version) {
+      try {
+        ensureLink();
+      } catch (e) {
+        log(`could not link ${path.join(home, '.local', 'bin', 'cua-driver')}: ${e?.message || e}`);
+      }
+    }
     const state = await restartIfIdle(readState());
+    // Not there yet: only after the person's yes to computer use (an installed one keeps its updates).
+    if (!version && !request && !(await consent())) return { did: 'nothing', skipped: 'no yes to computer use yet' };
     // Installed but unreadable (a broken install): install again like a missing one.
-    if (have && version && (!want.update || !due(state, now()))) return { did: 'nothing', version };
+    if (have && version && (!want.update || (!request && !due(state, now())))) return { did: 'nothing', version };
     // Missing (or broken): at once, but after a failed try only the next day.
-    if (!version && state.failed && !due(state, now())) return { did: 'nothing' };
+    if (!version && state.failed && !request && !due(state, now())) return { did: 'nothing' };
     writeState({ ...state, checked: now() });
     let pick = null;
     for (let page = 1; page <= RELEASE_PAGES && !pick; page++) {
@@ -466,13 +545,13 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     writeState({ checked: now(), version: got, ...(platform === 'mac' && version ? { restart: true } : {}) });
     log(`ready: ${got}`);
     if (platform === 'mac' && version) await restartIfIdle(readState());
-    onChange();
+    onChange({ did: version ? 'updated' : 'installed', version: got });
     return { did: version ? 'updated' : 'installed', version: got };
   }
 
   /** One check (never two at once); errors go to the log, never further. */
-  function check() {
-    busy ??= checkNow()
+  function check(opts = {}) {
+    busy ??= checkNow(opts)
       .catch((e) => {
         const s = readState();
         writeState({ ...s, failed: true });
@@ -483,8 +562,36 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     return busy;
   }
 
+  // The welcome tour's install on the desktop app's service (server/installer.ts) asks the app through two files in
+  // ~/.taskdesk instead of running trycua's script: one installer for /Applications/CuaDriver.app, never two at once.
+  let lastRequest = 0;
+  async function serveRequest() {
+    if (!requestDir) return;
+    let at = 0;
+    try {
+      at = Number(JSON.parse(fs.readFileSync(path.join(requestDir, REQUEST_FILE), 'utf8'))?.at) || 0;
+    } catch {
+      return;
+    }
+    if (!at || at <= lastRequest) return;
+    lastRequest = at;
+    const write = (r) => {
+      try {
+        fs.writeFileSync(path.join(requestDir, RESULT_FILE), JSON.stringify({ request: at, ...r }));
+      } catch {
+        // the tour times out
+      }
+    };
+    write({ state: 'running' });
+    // A check already running is not the request's own: wait for it, then run the request.
+    await busy?.catch(() => {});
+    const r = await check({ request: true });
+    write({ state: r.did === 'failed' ? 'failed' : 'done', ...(r.error ? { error: r.error } : {}), ...(r.skipped ? { error: r.skipped } : {}), version: r.version ?? null });
+  }
+
   return {
     check,
+    serveRequest,
     /** The driver's path when it is there (and not turned off), else null. */
     path: bin,
     start() {
@@ -493,13 +600,18 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       first.unref?.();
       timer = setInterval(() => void check(), every);
       timer.unref?.();
+      if (requestDir) {
+        watch = setInterval(() => void serveRequest(), 2000);
+        watch.unref?.();
+      }
     },
     stop() {
       clearTimeout(first);
       clearInterval(timer);
-      first = timer = null;
+      clearInterval(watch);
+      first = timer = watch = null;
     },
   };
 }
 
-module.exports = { MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction };
+module.exports = { MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, REQUEST_FILE, RESULT_FILE };
