@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -15,6 +15,39 @@ import { useT } from "./i18n.ts";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
+
+function ChipDemo() {
+  const tr = useT();
+  const [on, setOn] = useState<string[]>(["Work"]); // i18n-ignore
+  const flip = (g: string) => setOn((l) => (l.includes(g) ? l.filter((x) => x !== g) : [...l, g]));
+  return (
+    <div className="dg-line">
+      {["Work", "Private", "Home"].map((g) => ( // i18n-ignore: sample group names
+        <Chip key={g} on={on.includes(g)} onClick={() => flip(g)}>
+          {g}
+        </Chip>
+      ))}
+      <Chip square aria-label={tr("New group")} data-tip={tr("New group")}>
+        <Icon name="plus" />
+      </Chip>
+      <Chip size="sm" on>
+        sm
+      </Chip>
+    </div>
+  );
+}
+
+function SegDemo() {
+  const tr = useT();
+  const [a, setA] = useState<"economy" | "balanced" | "quality">("balanced");
+  const [b, setB] = useState<"backlog" | "doing" | "done">("doing");
+  return (
+    <>
+      <Segmented label={tr("Automatic leans to")} value={a} onChange={setA} options={[{ value: "economy", label: tr("Economy") }, { value: "balanced", label: tr("Balanced") }, { value: "quality", label: tr("Quality") }]} />
+      <Segmented tabs label={tr("Bot work")} value={b} onChange={setB} options={[{ value: "backlog", label: tr("Backlog"), count: 4 }, { value: "doing", label: tr("Now"), count: 1 }, { value: "done", label: tr("Done"), count: 12 }]} />
+    </>
+  );
+}
 
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
   return (
@@ -172,6 +205,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
               {t}
             </Badge>
           ))}
+          <Badge tone="warn" size="sm">
+            <Dot tone="warn" size="sm" /> sm
+          </Badge>
         </div>
         <div className="dg-line">
           {DOT_TONES.map((t) => (
@@ -206,6 +242,25 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
           <Kbd>esc</Kbd>
+        </div>
+      </Section>
+      <Section id="segmented" title={tr("Segmented and chips")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.")}>
+        <div className="dg-stack">
+          <SegDemo />
+          <ChipDemo />
+        </div>
+      </Section>
+      <Section id="menu" title={tr("Menus")} note={tr("<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.")}>
+        <div className="dg-menu">
+          <Menu label={tr("Menus")}>
+            <div className="menu-label">{tr("Show")}</div>
+            <button type="button" role="menuitem"><Icon name="pin" /> {tr("Pin")}</button>
+            <button type="button" role="menuitem"><Icon name="pencil" /> {tr("Rename")} <Kbd>R</Kbd></button>
+            <button type="button" role="menuitem" disabled><Icon name="folder" /> {tr("Move to folder…")}</button>
+            <MenuSep />
+            {/* design-lint: allow a menu item's danger class is part of <Menu> */}
+            <button type="button" role="menuitem" className="danger"><Icon name="trash" /> {tr("Delete…")}</button>
+          </Menu>
         </div>
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>

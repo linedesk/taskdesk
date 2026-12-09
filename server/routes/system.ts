@@ -15,7 +15,7 @@ import { getProvider, listProviders } from '../providers.ts';
 import { modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
-import { createTask, getEvents, getTask, listTasks } from '../store.ts';
+import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { cleanup, dictationStatus, guessLanguage, transcribe } from '../dictate.ts';
 import { saveVoice } from '../voice.ts';
@@ -24,6 +24,7 @@ import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
+import { loadHistory } from '../loadhistory.ts';
 import { MODE, caps, hubName, isServer } from '../mode.ts';
 import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
@@ -36,7 +37,7 @@ import { incognitoAvailable } from '../incognito.ts';
 import { whatsappAvailable } from '../whatsapp.ts';
 import type { Ctx } from '../ctx.ts';
 import { ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
-import { isMultiplayer, listPeople, publicPeople, type Person } from '../people.ts';
+import { isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
 import { runAs } from '../runas.ts';
 import { origin, sendAs } from './tasks.ts';
 import { retroEpisodes } from '../retro.ts';
@@ -323,6 +324,17 @@ export function register(router: Router) {
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) })) : []);
     }
+    // An admin renames another person (POST /api/people/<id> {name}); everyone renames only themselves (POST /api/settings
+    // {name}). Never an agent: names are how people see each other.
+    if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
+      if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
+      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › General).' });
+      const body = await readBody(req);
+      const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
+      if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
+      broadcast({ type: 'me', person: p.id });
+      return json(res, 200, { id: p.id, name: p.name });
+    }
     if (parts[1] === 'folders' && parts.length === 2) return json(res, 200, folders(ctx));
     // The reply box's folder picker: the subfolders of a task's folder (only inside the person's own home).
     if (parts[1] === 'folders' && parts[2] === 'sub' && method === 'GET') {
@@ -340,6 +352,11 @@ export function register(router: Router) {
       return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });
     }
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
+    // Settings › Load: the last 1 to 30 days of one-minute samples as chart buckets, stats and the upgrade verdict.
+    if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
+      const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
+      return json(res, 200, loadHistory(days));
+    }
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
       // "Let an agent fix it": one task on this Mac, in the home folder. A click while that task is not archived opens it again.

@@ -220,6 +220,8 @@ export type ProviderStatus = {
   name: string;
   baseUrl?: string;
   key?: string;
+  /** A custom endpoint that takes no key ("No key" in Add and Edit). */
+  keyless?: boolean;
   models: string[];
   /** Runs on Taskdesk's own agent loop instead of Claude Code (set per provider; server/providers.ts ownLoop). */
   loop?: boolean;
@@ -431,6 +433,12 @@ const rawApi = {
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
   setServerUpdate: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
+  // The server's security hardening (server/serversecurity.ts, scripts/server/secure.sh): firewall, updates, SSH only
+  // over the private network where that works, the open ports. Admins (and their agents: the setup item `security`).
+  /** Shared server, admins: rename another person (everyone renames themselves with saveSettings({name})). */
+  renamePerson: (id: string, name: string) => call<{ id: string; name: string }>('POST', `/api/people/${encodeURIComponent(id)}`, { name }),
+  serverSecurity: () => call<{ installed: boolean; state?: string; message?: string; ssh?: string; hardened?: boolean; ports?: { proto: string; port: number; addr: string; exposure: string; what?: string }[] }>('GET', '/api/server-security'),
+  serverSecurityRun: (action: 'check' | 'apply' | 'undo', closeSsh?: boolean) => call<{ installed: boolean; pending?: string }>('POST', '/api/server-security', { action, ...(closeSsh ? { closeSsh } : {}) }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
   version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
   /** This computer's own update channel (Mac mode; a server uses setServerUpdate). */
@@ -466,8 +474,8 @@ const rawApi = {
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
   providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers'),
-  addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; models?: string[] }) => call<ProviderStatus>('POST', '/api/providers', body),
-  updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
+  addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] }) => call<ProviderStatus>('POST', '/api/providers', body),
+  updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
   removeProvider: (id: string) => call('POST', `/api/providers/${id}/delete`, {}),
   providerKey: (id: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/key`, {}),
   /** Shared server: my own key for this provider (kept in the token store, never sent back). */
@@ -706,6 +714,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
+  loadHistory: (days: number) => call<LoadHistory>('GET', `/api/system/history?days=${days}`),
   /** Working as its own tab (each person's own, every device; off = one Active tab). Returns the new state. */
   setWorkingChip: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/working-chip', { on }).then((r) => r.on),
   /** Web Push of this browser (server/webpush.ts): the server's VAPID key, and whether this endpoint is subscribed. */
@@ -993,6 +1002,13 @@ export type SystemStatus = {
   free: number; total: number; low: boolean; saveError: string | null;
   cpu: number; cpuAvg: number; cpuHigh: boolean;
   memUsed: number; memTotal: number; memLow: boolean;
+};
+/** Settings › Load (server/loadhistory.ts): one-minute samples of this machine as chart buckets, stats and a verdict. */
+export type LoadBucket = { at: number; cpu: number; cpuMax: number; load: number; mem: number; tasks: number; busy: number };
+export type LoadHistory = {
+  days: number; bucketMin: number; buckets: LoadBucket[];
+  stats: { minutes: number; cpuBusyShare: number; memTightShare: number; cpuP95: number; loadP95: number; memP95: number; tasksP95: number; tasksMax: number; disk: number; cores: number; memGb: number };
+  advice: { verdict: 'collecting' | 'ok' | 'watch' | 'upgrade'; reasons: { kind: 'cpu' | 'memory' | 'disk'; level: 'watch' | 'upgrade'; share?: number; pct?: number }[]; suggest: { cores?: number; memGb?: number; disk?: boolean } };
 };
 export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
 export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };

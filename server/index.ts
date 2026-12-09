@@ -34,6 +34,7 @@ import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
 import { startSystem } from './system.ts';
+import { startLoadHistory } from './loadhistory.ts';
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
@@ -83,6 +84,7 @@ import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
 import * as computerImportRoutes from './routes/computerimport.ts';
+import * as joinHandoverRoutes from './routes/joinhandover.ts';
 import { flushUsage } from './usagelog.ts';
 import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
@@ -115,7 +117,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes]) m.register(router);
+for (const m of [publishRoutes, tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -520,6 +522,7 @@ server.listen(PORT, '127.0.0.1', () => {
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).
   if (!isServer() && !DEMO) startMacAgent();
   if (!DEMO) startSystem(); // the demo keeps its made-up numbers
+  if (!DEMO) startLoadHistory(); // one sample a minute for Settings › Load (loadhistory.ts)
   if (isServer() && !DEMO) void startBrowsers().catch((e) => {
     planBrowsers(false);
     console.error(`[browser] ${(e as Error).message}`);

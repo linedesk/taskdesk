@@ -34,6 +34,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
   places: "where agents run machines ssh hosts remote network devices join",
   usage: "cost spend limits tokens price money billing",
+  load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
   connectors: "connectors integrations mcp tools folder apps services",
   folders: "connectors per folder project mcp",
@@ -70,6 +71,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "One track", group: "Server updates", words: "track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "Keeps itself healthy", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
   { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
@@ -139,6 +141,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "usage", label: "Per category", words: "coding ops research category" }, // i18n-ignore
   { section: "usage", label: "Why the limits fill fast", words: "limits why usage high context cache" }, // i18n-ignore
   { section: "usage", label: "What the cost pays for", words: "cache read write output input night" }, // i18n-ignore
+  { section: "load", label: "CPU and memory", words: "cpu memory ram chart busy limit history upgrade size" }, // i18n-ignore
   { section: "usage", label: "Top tasks", words: "expensive biggest tasks" }, // i18n-ignore
   // Connectors (several people: one page)
   { section: "logins", label: "Add a connector", words: "add search connect url mcp integration", find: "Add a connector", only: ["mp"] }, // i18n-ignore
