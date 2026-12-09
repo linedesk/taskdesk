@@ -23,7 +23,7 @@ import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './r
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
-import { DATA_DIR, broadcast, getTask, isHiddenTask, onChange } from './store.ts';
+import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, onChange } from './store.ts';
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
@@ -75,6 +75,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
+import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
 import { flushUsage } from './usagelog.ts';
@@ -109,7 +110,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes]) m.register(router);
+for (const m of [publishRoutes, tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -445,6 +446,12 @@ try {
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
 
+// A busy port: one clear line and exit 1 instead of a raw stack trace.
+server.once('error', (e: NodeJS.ErrnoException) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.error(`Port ${PORT} is in use (another Taskdesk running?). Set TASKDESK_PORT to another port.`);
+  process.exit(1);
+});
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Taskdesk on http://127.0.0.1:${PORT}`);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).
@@ -457,6 +464,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  // Older tasks' PR links for the search (Task.prs, web/prs.ts), once, in the background.
+  setTimeout(() => void indexPrs().catch((e) => console.error('[prs] index failed', e)), 30_000);
   inboxRoutes.startInboxTimer();
   // Model prices for Settings › Usage, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);

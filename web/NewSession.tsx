@@ -189,7 +189,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   const placeId = place && places?.some((p) => p.id === place) ? place : (places?.find((p) => p.default)?.id ?? 'mac');
   // A create that failed in the background brings the draft back here with its error.
   const [privateOn, setPrivateOn] = useState(false);
-  const [canIncognito, setCanIncognito] = useState(false);
+  // From the caps App already loaded (no pop-in when the screen opens); /api/setup below confirms it.
+  const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
   const incognito = incognitoOn && canIncognito;
   const [privateError, setPrivateError] = useState<string | null>(null);
@@ -557,42 +558,6 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                     <I.clip />
                   </button>
                   {!privateOn && <VoiceMic voice={voice} />}
-                  {canPrivate() && (
-                    <button
-                      type="button"
-                      className={`pill private-toggle ${privateOn ? 'on' : ''}`}
-                      aria-pressed={privateOn}
-                      onClick={() => {
-                        setPrivateOn((v) => !v);
-                        setIncognitoOn(false);
-                        setPrivateError(null);
-                        textRef.current?.focus();
-                      }}
-                      data-tip={privateOn ? 'Private: only on this computer; nothing reaches the server · ⇧⌘I' : 'Private: only on this computer · ⇧⌘I'}
-                    >
-                      <I.eyeOff />
-                      {privateOn && <span className="pill-text">Private</span>}
-                    </button>
-                  )}
-                  {canIncognito && (
-                    <button
-                      type="button"
-                      className={`pill incognito-toggle ${incognito ? 'on' : ''}`}
-                      aria-pressed={incognito}
-                      onClick={() => {
-                        setIncognitoOn((v) => !v);
-                        setPrivateOn(false);
-                        setPrivateError(null);
-                        setPicker(null);
-                        textRef.current?.focus();
-                      }}
-                      data-tip={incognito ? 'Incognito: the agent knows nothing of you or this server · ⇧⌘U' : 'Incognito: an agent that knows nothing of you · ⇧⌘U'}
-                      aria-label="Incognito"
-                    >
-                      <I.incognito />
-                      {incognito && <span className="pill-text">Incognito</span>}
-                    </button>
-                  )}
                   {!incognito && developer && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${AUTO_HINT} · ⌘O` : 'Folder · ⌘O'}>
                     <I.folder />
                     <span className="pill-text">{cwd === AUTO_FOLDER ? 'Auto folder' : cwd ? folderName(cwd) : 'Choose folder'}</span>

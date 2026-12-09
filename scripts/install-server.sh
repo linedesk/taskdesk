@@ -554,6 +554,20 @@ if systemd_up; then
     ok "taskdesk-browser keeps running (the server browser's tabs stay open)"
   fi
   for _ in $(seq 1 20); do [ -S "$DATA/browser/host.sock" ] && break; sleep 0.25; done
+  # Published pages (scripts/server/pages.sh, server/pagesd.ts): kept up to date once set up; restarted only when
+  # its code or unit changed.
+  if [ -f "$ETC/pages.conf" ]; then
+    PSTAMP="$ETC/running-pages.sha256"
+    PHASH="$(cd "$APP" && sha256sum server/pagesd.ts deploy/taskdesk-pages.service | sha256sum | cut -d' ' -f1)"
+    prestart=0
+    [ "$PHASH" != "$(cat "$PSTAMP" 2>/dev/null)" ] && prestart=1
+    if RESTART=$prestart "$APP/scripts/server/pages.sh" >/dev/null; then
+      echo "$PHASH" >"$PSTAMP"
+      ok "taskdesk-pages up to date"
+    else
+      warn "scripts/server/pages.sh failed: published pages may be down (run it by hand to see why)"
+    fi
+  fi
   systemctl enable taskdesk >/dev/null 2>&1
   # Restart only when what the service runs changed: server/, native/, its packages, the unit and drop-ins. A change
   # to web/ only needs the new build above: the open web UI reloads itself and working tasks keep running (like
@@ -647,7 +661,7 @@ if [ "${WITH_BACKUP:-0}" = 1 ]; then
 fi
 
 TS_NAME=""
-if have tailscale; then TS_NAME="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//')"; fi
+if have tailscale; then TS_NAME="$( (tailscale status --json 2>/dev/null || true) | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)"; fi
 
 step "Left for you"
 cat <<STEPS

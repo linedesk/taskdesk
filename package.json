@@ -2,8 +2,8 @@
   "name": "taskdesk",
   "private": true,
   "type": "module",
-  "version": "0.3.0",
-  "description": "Mac app for background Claude Code agents: one task, one session, works until done or it needs you",
+  "version": "0.3.2",
+  "description": "Cross-platform desktop and mobile apps for background AI agents, supporting multiple AI models and providers.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -42,6 +42,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "axe-core": "4.14.1",
     "dompurify": "^3.5.1",
     "electron": "^45.6.1",
     "electron-winstaller": "5.4.4",
@@ -74,9 +75,11 @@
     "postinstall": "chmod +x node_modules/.pnpm/node-pty@*/node_modules/node-pty/prebuilds/*/spawn-helper || true",
     "mobile:pair": "./scripts/mobile-pair.sh",
     "mobile:install": "./scripts/mobile-install.sh",
-    "test": "node --test --test-concurrency=4 --test-timeout=120000 --test-force-exit server/*.test.ts web/*.test.ts electron/*.test.cjs kit/test/*.test.mjs scripts/*.test.mjs push-relay/*.test.mjs setup-relay/*.test.mjs",
+    "test": "node --test --test-concurrency=4 --test-timeout=120000 --test-force-exit server/*.test.ts web/*.test.ts web/ui/*.test.ts electron/*.test.cjs kit/test/*.test.mjs scripts/*.test.mjs push-relay/*.test.mjs setup-relay/*.test.mjs",
     "test:kit": "node --test kit/test/*.test.mjs",
     "licenses:check": "node scripts/licenses-check.mjs",
+    "design:check": "node scripts/tokens.mjs --check && node scripts/design-lint.mjs",
+    "design:audit": "node scripts/design-audit.mjs",
     "chrome-extension:build": "node scripts/build-chrome-extension.mjs"
   }
 }

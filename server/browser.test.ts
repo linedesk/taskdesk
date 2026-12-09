@@ -15,7 +15,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -277,11 +277,19 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   v2.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 40 });
   assert.ok(await until(() => v2.got.some((x) => x.t === 'focus' && x.editable === true && x.kind === 'text')), 'a tap on the field: a text field');
   v2.send({ t: 'text', text: 'hello ' });
-  v2.send({ t: 'pause', on: true });
+  // Take over from a task's view, then Hand back with a note: the agent of that task hears it (every client, one path).
+  const handed: [string, string, string][] = [];
+  onHandBack((profile, task, note) => handed.push([profile, task, note]));
+  v2.send({ t: 'pause', on: true, task: 'task-1' });
   assert.ok(await until(() => m.paused), 'pause did not pause agents');
   v2.send({ t: 'text', text: 'sk-test-not-a-real-key' });
-  v2.send({ t: 'pause', on: false });
+  v2.send({ t: 'pause', on: false, note: 'I signed in' });
   assert.ok(await until(() => !m.paused), 'agents stayed paused');
+  assert.ok(await until(() => handed.length === 1), 'hand back told no agent');
+  assert.deepEqual(handed[0], ['default', 'task-1', 'I signed in']);
+  v2.send({ t: 'pause', on: false });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(handed.length, 1, 'a second hand back without a take over tells nobody');
   v2.send({ t: 'key', key: 'Backspace' });
   const probe = await m.caller();
   const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
@@ -308,7 +316,20 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   v2.send({ t: 'touch', type: 'touchStart', points: [{ x: 200, y: 600 }] });
   for (let y = 580; y >= 200; y -= 20) v2.send({ t: 'touch', type: 'touchMove', points: [{ x: 200, y }] });
   v2.send({ t: 'touch', type: 'touchEnd' });
-  assert.ok(await until(async () => (await evalNum('scrollY')) > 100), 'a touch drag scrolls');
+  // A burst of moves (a phone reports up to 120 a second): the last one always reaches the page, so the page follows
+  // the finger to where it ended (380 px up; moves were dropped before and it stopped short, often after 20 px).
+  assert.ok(await until(async () => (await evalNum('scrollY')) > 300), `a touch drag scrolls to the finger's end: ${await evalNum('scrollY')}`);
+  // Scroll steps in a burst (a zoomed-in pan): waiting steps add up into one, none is lost.
+  // One step first: the viewer's pixels are scaled to the page's, so the burst is measured in steps.
+  const settled = async () => { let last = -1; for (let i = 0; i < 40; i++) { const y = await evalNum('scrollY'); if (y === last) return y; last = y; await new Promise((r) => setTimeout(r, 250)); } return last; };
+  const top0 = await settled();
+  v2.send({ t: 'wheel', x: 200, y: 300, dx: 0, dy: 50 });
+  assert.ok(await until(async () => (await evalNum('scrollY')) > top0), 'one wheel step scrolls');
+  const before = await settled();
+  const step = before - top0;
+  // A fast burst of 20 steps scrolls all of them (the old queue dropped about half).
+  for (let i = 0; i < 20; i++) v2.send({ t: 'wheel', x: 200, y: 300, dx: 0, dy: 50 });
+  assert.ok(await until(async () => (await evalNum('scrollY')) - before >= 19 * step), `wheel steps add up: ${(await evalNum('scrollY')) - before} of ${20 * step}`);
   v2.send({ t: 'viewport', on: false });
   // The address bar refuses javascript:
   v2.send({ t: 'nav', url: 'javascript:alert(1)' });
@@ -554,6 +575,80 @@ test('live view video: the viewed tab arrives as WebRTC video at full pixel size
   probe.client.close();
   v.close();
   assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('isolated context: the task\'s tab there shows by its address, as pictures of that tab, never the video of another tab', { skip }, async (t) => {
+  const m = await start();
+  // Red in an agent's isolated context (Target.createBrowserContext), blue in the default context (the active tab there).
+  const pages = http.createServer((q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<body style="margin:0;background:${q.url === '/red' ? '#f00' : '#00f'}"></body>`));
+  await new Promise<void>((r) => pages.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(pages.address() as { port: number }).port}`;
+  const probe = await m.caller();
+  const { browserContextId } = await probe.cdp.call<{ browserContextId: string }>('Target.createBrowserContext', {});
+  const { targetId: red } = await probe.cdp.call<{ targetId: string }>('Target.createTarget', { url: `${base}/red`, browserContextId });
+  const { targetId: blue } = await probe.cdp.call<{ targetId: string }>('Target.createTarget', { url: `${base}/blue` });
+  t.after(async () => {
+    await probe.cdp.call('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+    await probe.cdp.call('Target.closeTarget', { targetId: blue }).catch(() => {});
+    probe.client.close();
+    pages.closeAllConnections();
+    pages.close();
+  });
+  // Both are the task's; blue is the one it used last.
+  claimTab('default', red, 'social');
+  await new Promise((r) => setTimeout(r, 20));
+  claimTab('default', blue, 'social');
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view);
+  const shown = () => v.got.filter((x) => x.t === 'state').pop()?.active;
+  v.send({ t: 'size', ack: true, w: 800, h: 600, dpr: 1 });
+  assert.ok(await until(() => !!shown()), 'the viewer got no state');
+  v.send({ t: 'newtab', open: true, url: `${base}/red`, task: 'social' });
+  assert.ok(await until(() => shown() === red), `the isolated tab is not shown: ${shown()}`);
+  // Video asked for: the isolated tab cannot be captured, so the video ends (no offer) and pictures of it come.
+  const before = v.got.length;
+  v.send({ t: 'rtc-start' });
+  assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'rtc-end')), `no rtc-end for a tab that cannot be video: ${JSON.stringify(v.got.slice(before).filter((x) => x.t !== 'frame'))}`);
+  assert.ok(!v.got.slice(before).some((x) => x.t === 'rtc' && x.sdp), 'a video offer for another tab');
+  // The pictures are of the red tab (the old code captured the active default-context tab: blue).
+  const pixel = async (jpeg: string) => {
+    const r = await probe.cdp.call<{ result: { value: number[] } }>('Runtime.evaluate', {
+      expression: `(async () => { const i = new Image(); i.src = 'data:image/jpeg;base64,${jpeg}'; await i.decode(); const c = new OffscreenCanvas(i.width, i.height); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    }, sess);
+    return r.result.value;
+  };
+  const { sessionId: sess } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: blue, flatten: true });
+  assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'frame')), 'no picture after the video ended');
+  const [r, g, b] = await pixel(v.got.slice(before).filter((x) => x.t === 'frame').pop().data);
+  assert.ok(r > 200 && g < 60 && b < 60, `the picture is not the red isolated tab: rgb(${r}, ${g}, ${b})`);
+  // Without an address: the tab the task used last (blue); the red tab was never navigated away.
+  v.send({ t: 'newtab', open: true, task: 'social' });
+  assert.ok(await until(() => shown() === blue), 'without an address the task\'s last used tab shows');
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  assert.equal(targetInfos.find((x) => x.targetId === red)?.url, `${base}/red`);
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live video after a service restart: a new connection to the kept Chrome starts the video at the first try', { skip }, async () => {
+  const m = await start();
+  const { LiveVideo } = await import('./livevideo.ts');
+  const c0 = await m.caller();
+  const { targetId } = await c0.cdp.call<{ targetId: string }>('Target.createTarget', { url: pageUrl, background: true });
+  try {
+    // Each round is a service start: a fresh connection and a fresh LiveVideo; Chrome (and its extension) stays.
+    for (let round = 0; round < 2; round++) {
+      const c = await m.caller();
+      const lv = new LiveVideo(() => c.cdp);
+      await lv.show(targetId, pageUrl, 800, 600); // threw "No target with given id found" in the second round
+      c.client.close();
+    }
+  } finally {
+    await c0.cdp.call('Target.closeTarget', { targetId }).catch(() => {});
+    c0.client.close();
+  }
 });
 
 test('live view on a phone: the mobile site (phone user agent), a switch to the desktop site, plain again after', { skip }, async () => {

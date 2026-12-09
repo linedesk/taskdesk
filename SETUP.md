@@ -43,7 +43,7 @@ Check each one and install what is missing (Homebrew: https://brew.sh; ask befor
 
 | Tool | Check | Install |
 | --- | --- | --- |
-| macOS | `uname` is `Darwin` | Taskdesk runs on macOS only |
+| macOS | `uname` is `Darwin` | For Linux server deployment, see [Server setup](docs/deploy.md) |
 | Node 22.18 or newer | `node -v` | `brew install node` |
 | pnpm | `pnpm -v` | `corepack enable pnpm` or `npm install -g pnpm` |
 | ffmpeg (UI videos) | `ffmpeg -version` | `brew install ffmpeg` |
@@ -127,7 +127,7 @@ Tasks can also run on other models than Claude, with all of Taskdesk (questions,
 | Provider | Runs on | What the person needs |
 | --- | --- | --- |
 | OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
-| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`) |
+| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`). On a server the sign-in is a device code: allow it once in ChatGPT › Settings › Security › "Enable device code sign-in for Codex", else ChatGPT stops at the code |
 | Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
 | LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
 | Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |
@@ -169,7 +169,7 @@ Check: the app shows the same tasks as the desktop app.
 
 `android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the task lists, cards, replies, new tasks, to-dos, voice, attachments, Bots, protected connectors and approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener (Tailscale only, port 5272, the same token and allowlist) and gets push through Firebase Cloud Messaging. On a server with the Taskdesk network (docs/mesh.md) it needs no Tailscale: pair it with the code of Settings › Places › Taskdesk network › Add a phone.
 
-1. Install the APK from the [android-preview release](https://github.com/taskdeskdev/taskdesk/releases/tag/android-preview) (Google Play, `dev.taskdesk.mobile`, is coming soon). On a server with the Taskdesk network the phone join code (Settings › Places › Taskdesk network › P) joins and pairs in one scan, no Tailscale; otherwise Tailscale on the phone, same tailnet as the server or Mac.
+1. Install the app: Google Play (`dev.taskdesk.mobile`) is coming soon. Until then testers get it through our internal test on Google Play, with updates from the Play Store (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself ([docs/android.md](docs/android.md)). On a server with the Taskdesk network the phone join code (Settings › Places › Taskdesk network › P) joins and pairs in one scan, no Tailscale; otherwise Tailscale on the phone, same tailnet as the server or Mac.
 2. Pair: in the web UI `⇧I` (or `⌘K` → "Pair phone") shows your QR code; the app's pairing screen scans it (or paste the pairing link). Settings › Unpair this phone forgets it again.
 3. Push needs the server's `TASKDESK_SECRET_FCM_KEY` (docs/android.md, "Push"); without it the app works and says that notifications are off.
 
@@ -320,23 +320,23 @@ repositories (`createrepo-c` for dnf).
 ## 6b4. macOS app from the download (optional)
 
 Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can take the signed app:
-[Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg) (Apple silicon and
-Intel). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
+[Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) or
+[Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
 It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
 (macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
 `~/.taskdesk/service.log`) and opens the welcome tour, which installs Claude Code when it is missing. It never touches
 a service `install.sh` set up: that one stays and the app shows it. The app updates itself from the releases
-(Squirrel.Mac, `RELEASES.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
+(Squirrel.Mac, `RELEASES-darwin-<arch>.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
 this app (its CLI alone is about 400 MB); a checkout install has it.
 
 **Build it yourself** on a Mac with Node 22, pnpm, Go and Xcode's command line tools (`swiftc`, `lipo`):
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-node scripts/build-desktop.mjs --mac --installer --smoke   # dist-desktop/Taskdesk-darwin-universal/Taskdesk.app, dist-desktop/Taskdesk.dmg
+node scripts/build-desktop.mjs --mac --installer --smoke   # this Mac's architecture: dist-desktop/Taskdesk-darwin-<arch>/Taskdesk.app, dist-desktop/Taskdesk-<arch>.dmg (--mac-arch arm64|x64 picks the other)
 ```
 
-The app is universal and only ad hoc signed, so it runs on the Mac that built it; the release signs and notarizes it
+The app is for one architecture and only ad hoc signed, so it runs on the Mac that built it; the release signs and notarizes it
 (docs/RELEASING.md, "The desktop app").
 
 ## 6c. Keep awake (on by default)

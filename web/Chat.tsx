@@ -25,8 +25,10 @@ import { remindAtOf, whenText } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
+import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
+import { widgetVersions } from "./widget.ts";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
@@ -50,7 +52,7 @@ import { QUICK_EMOJI, reactionChips } from "./reactions.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -1109,9 +1111,9 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
   );
 }
 
-function ActivityRow({ ev, onOpenTask, taskId }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string }) {
+function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
-  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? "Visual"} html={ev.html} folded={ev.folded} aspect={ev.aspect} />;
+  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? "Visual"} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} />;
   const Icon = ACT_ICON[ev.act] ?? I.clock;
   return (
     <div className="act-row" data-act={ev.act}>
@@ -1589,11 +1591,14 @@ export function Chat(props: {
     }
   }, [quote, task.id]);
 
+  // `now` stands still while the task is idle: take a fresh one as soon as a turn starts (or the turn changes), so
+  // the first frames do not count from a stale time ("Mulling it over -9s").
   useEffect(() => {
     if (!task.busy) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [task.busy]);
+  }, [task.busy, task.turnStartedAt]);
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
   const items = useMemo(() => toItems(events ?? []), [events]);
@@ -1659,6 +1664,39 @@ export function Chat(props: {
     };
     window.addEventListener(QUOTE_MSG, on);
     return () => window.removeEventListener(QUOTE_MSG, on);
+  }, []);
+  const composingRef = useRef(props.composing);
+  composingRef.current = props.composing;
+  // ⌘L (Ctrl+L) and ⌘K: reply quoting only the text selected in one message of this chat, not the message's start
+  // (like Conductor's "Add to chat"). Without such a selection the key is left alone.
+  useEffect(() => {
+    const quoteSelection = (): boolean => {
+      const sel = window.getSelection();
+      const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
+      const el = node ? (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-ev]") : null;
+      if (!sel || !el || !scrollRef.current?.contains(el)) return false;
+      const ev = quotableRef.current.find((e) => e.id === el.dataset.ev);
+      const excerpt = excerptOf(sel.toString());
+      if (!ev || !excerpt) return false;
+      setQuote({ id: ev.id, who: whoOf(ev, myId() ?? undefined, personName), excerpt });
+      sel.removeAllRanges();
+      composerRef.current?.focus();
+      if (!composingRef.current) openComposerRef.current();
+      requestAnimationFrame(() => composerRef.current?.focus());
+      return true;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && quoteSelection()) e.preventDefault();
+    };
+    const onEvent = () => {
+      if (!quoteSelection()) flashNote("Select text in one message first");
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener(QUOTE_SELECTION, onEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(QUOTE_SELECTION, onEvent);
+    };
   }, []);
   // Esc in the open reply box drops the quote first; the box stays open (App asks with DROP_QUOTE).
   const dropQuoteRef = useRef<() => boolean>(() => false);
@@ -2088,7 +2126,7 @@ export function Chat(props: {
             <span>
               {task.status === "working"
                 ? (() => {
-                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, now - (task.turnStartedAt ?? now), nowLine(task)?.text);
+                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, Math.max(0, now - (task.turnStartedAt ?? now)), nowLine(task)?.text);
                     return (
                       <span key={w.slot} className={`work-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
                         {w.text}
@@ -2103,7 +2141,7 @@ export function Chat(props: {
             </span>
             {task.turnStartedAt && (
               <span className="muted">
-                {duration(now - task.turnStartedAt)}
+                {duration(Math.max(0, now - task.turnStartedAt))}
               </span>
             )}
             <button
@@ -2263,7 +2301,7 @@ export function Chat(props: {
     case "orchestrator":
       return props.setupSession ? null : <OrchestratorNote key={ev.id} ev={ev} />;
     case "activity":
-      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} taskId={task.id} />;
+      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} taskId={task.id} events={events} />;
     case "compact":
       return <CompactRow key={ev.id} ev={ev} />;
     case "status":
@@ -2355,7 +2393,7 @@ export function Chat(props: {
             </span>
           )}
           {(() => {
-            const nl = nowLine(task);
+            const nl = task.heavyWait ? nowLine(task) : null; // the plain Now line is not shown in the header
             return nl && (
               <span className={`now-chip ${task.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
                 <i className="now-dot" />
@@ -2397,7 +2435,6 @@ export function Chat(props: {
               <span className="chip-text">Incognito</span>
             </span>
           )}
-          <StatusBadge task={task} />
         </div>
         <div className="chat-actions">
           {(() => {
@@ -2598,6 +2635,8 @@ export function Chat(props: {
                       disabled={switchingTo !== null}
                       onClick={() => {
                         setSwitchingTo(p.id);
+                        const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
+                        record(`Switched to ${p.name ?? p.id}`, () => api.setModel(task.id, was.provider, was.model));
                         void api.setModel(task.id, p.id, "").catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);
@@ -2835,32 +2874,6 @@ export function Chat(props: {
       </div>
       </div>
     </div>
-  );
-}
-
-/** The task's state as one small badge next to the title (the folder, model and branch are in the details panel). */
-function StatusBadge({ task }: { task: Task }) {
-  const [text, tone] =
-    task.status === "archived"
-      ? ["Archived", "muted"]
-      : task.busy || task.status === "working"
-        ? ["Working", "live"]
-        : task.pending === "ask"
-          ? ["Needs you", "strong"]
-          : task.pending === "done"
-            ? ["Done", "muted"]
-            : task.pending === "error" || task.pending === "limit"
-              ? [task.pending === "error" ? "Error" : task.limitLogin ? "Login expired" : "Usage limit", "bad"]
-              : task.pending === "stopped"
-                ? ["Stopped", "muted"]
-                : ["Your turn", "strong"];
-  // A Bot or the Personal Assistant is never "done": idle there is its normal state, so no badge.
-  if (text === "Your turn" && (task.bot || task.channel)) return null;
-  return (
-    <span className={`status-badge ${tone}`} title={task.incognito ? undefined : task.cwd}>
-      {tone === "live" && <i className="now-dot" />}
-      {text}
-    </span>
   );
 }
 

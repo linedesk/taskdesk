@@ -10,6 +10,9 @@ import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
 import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
 import type { CareReports, CareStatus } from './care.ts';
 
+/** A published page (server/publish.ts): one public link, its versions each with their own. */
+export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
+
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
 
@@ -70,6 +73,8 @@ export type Task = {
   /** The label of the open approval card (a passkey OK): the lists show "Passkey". */
   approval?: string | null;
   /** Open to-dos of the newest done card (`i`: index on the card); they stay after Archive (Your to-dos). */
+  /** The GitHub PRs its chat links, "owner/repo#123" (web/prs.ts). */
+  prs?: string[];
   openTodos?: { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string }[];
   doneTodos?: { i: number; text: string; at: number }[];
   /** While the agent works: what it does right now (server/now.ts). */
@@ -265,7 +270,7 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget';
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
@@ -605,6 +610,8 @@ const rawApi = {
   passwordMove: (slug: string, id: string, to: string) => call<{ item: { id: string } }>('POST', '/api/passwords/move', { slug, id, to }),
   /** The secrets of a free vault's item: the person's own click only. */
   passwordReveal: (slug: string, id: string) => call<{ secrets: PwSecrets }>('POST', '/api/passwords/reveal', { slug, id }),
+  /** The current one-time code of a free vault's login (the secret stays on the server). */
+  passwordCode: (slug: string, id: string) => call<{ code: string; left: number; period: number }>('POST', '/api/passwords/code', { slug, id }),
   passwordPreview: (fileName: string, data: string, format?: string) => call<PwPreview>('POST', '/api/passwords/preview', { fileName, data, format }),
   passwordImport: (slug: string, fileName: string, data: string, format?: string) => call<{ added: number; updated: number; failed: number; skipped: number }>('POST', '/api/passwords/import', { slug, fileName, data, format }),
   /** An export file on the person's paired computer (absolute or ~/ path; `mac`: which one, default the default one), read by Taskdesk itself: agents import without the file's secrets passing through their chat. */
@@ -747,6 +754,10 @@ const rawApi = {
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
   meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string }>('POST', '/api/mesh/join', { kind }),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
+  // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
+  published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
+  publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
+  unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
   loginsSummary: () => call<{ broken: number; at: string }>('GET', '/api/logins/summary'),
@@ -760,6 +771,7 @@ const rawApi = {
   /** Sign the account in again by itself (server/relogin.ts): a run in the person's "Claude account re-login" task. */
   accountRelogin: (id: string) => call<{ ok: boolean; taskId: string }>('POST', `/api/accounts/${encodeURIComponent(id)}/relogin`, {}),
   accountRemove: (id: string) => call<{ ok: boolean }>('POST', `/api/accounts/${encodeURIComponent(id)}/delete`, {}),
+  accountCap: (id: string, cap: UsageCap) => call<{ ok: boolean; cap: UsageCap | null; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/cap`, cap),
   accountCheck: (id: string) => call<{ ok: boolean; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/check`, {}),
   addAccount: (body: { email?: string; account?: string }) => call<AddFlow>('POST', '/api/accounts/add', body),
   addAccountStatus: (id: string) => call<AddFlow>('POST', `/api/accounts/add/${encodeURIComponent(id)}`, {}),
@@ -858,6 +870,7 @@ export type UsageSummary = {
   unsorted: number;
   classifying: boolean;
 };
+export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
 export type TeamAccount = Account & {
   id: string;
   label: string;
@@ -873,7 +886,11 @@ export type TeamAccount = Account & {
   hasToken: boolean;
   importedFromEnv: boolean;
   /** What decides whether tasks use it. */
-  state?: 'ok' | 'limited' | 'problem' | 'rejected' | 'no-token';
+  state?: 'ok' | 'limited' | 'capped' | 'problem' | 'rejected' | 'no-token';
+  /** Its usage cap per window (%): tasks stop using it there; null: none. */
+  cap?: UsageCap | null;
+  /** Past its cap now: which window and until when (ms). */
+  capped?: { window: 'fiveHour' | 'sevenDay'; until: number | null } | null;
   /** When its numbers were last checked (ms); null: not checked yet. */
   checkedAt?: number | null;
   usageFrom?: 'usage' | 'probe' | 'turn' | null;

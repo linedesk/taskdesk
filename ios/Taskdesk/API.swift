@@ -303,6 +303,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A question the agent only answered (server runner.ts stamps it when the turn ends): like an Explain, the done
     /// card the task went back to stays open.
     var asks: Bool?
+    /// Taskdesk's note of a person's act (a merge): closes the done card like their message (web/dock.ts `movesOn`).
+    var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
     var proposal: Proposal?
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.
@@ -720,11 +722,17 @@ struct API {
     }
 
     /// The Taskdesk network: a request got no answer through the node, which may hang on a network the phone has left
-    /// (MeshNet.restart). The node starts again; a read goes out once more over the new one, a change never (it may
-    /// have reached the server). nil: no second try.
+    /// (MeshNet.restart). Right after a network change the node is finding its new path: a read waits a moment and
+    /// goes out once more over the same node. Otherwise the node starts again and a read goes out once more over the
+    /// new one. A change never goes out twice (it may have reached the server). nil: no second try.
     private func overNewNode(_ r: URLRequest, method: String) async -> (Data, URLResponse)? {
         guard let m = pairing.mesh else { return nil }
-        MeshNet.restart(m, reason: "a request got no answer")
+        if MeshNet.settling {
+            guard method == "GET" else { return nil }
+            try? await Task.sleep(for: .seconds(1.5))
+        } else {
+            MeshNet.restart(m, reason: "a request got no answer")
+        }
         guard method == "GET" else { return nil }
         do { try await ready() } catch { return nil }
         return try? await API.session.data(for: fresh(r))

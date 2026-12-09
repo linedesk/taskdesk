@@ -139,7 +139,7 @@ struct TaskDetailView: View {
         let d = events[i]
         guard d.chosen == nil, !repliedCards.contains(d.id) else { return nil }
         let after = events[(i + 1)...].contains { e in
-            e.kind == "user" && e.by != "system" && e.by != "orchestrator" && e.explain != true && e.asks != true && e.mode != "wait"
+            e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait"
         }
         return after ? nil : d
     }
@@ -625,6 +625,16 @@ struct TaskDetailView: View {
             #endif
         }
         .onDisappear { poll?.invalidate() }
+        // The phone changed networks: load the chat at once and again while the new path forms (MeshNet.changed).
+        .onReceive(NotificationCenter.default.publisher(for: MeshNet.changed)) { _ in
+            Task { @MainActor in
+                for wait in [0.3, 1, 1.5, 2, 3] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    await load()
+                    if error == nil { return }
+                }
+            }
+        }
         .onChange(of: draft) { _, t in Drafts.set(taskId, t) }
         .onChange(of: quote) { _, q in QuoteDrafts.set(taskId, q) }
     }

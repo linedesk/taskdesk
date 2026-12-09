@@ -302,8 +302,13 @@ export function providerSecrets(p: Provider, person: string | null | undefined):
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let codexPath: string | null | undefined;
+/** When the last scan found no Codex CLI: a miss is kept for a while (an install shows up within CODEX_MISS_MS). */
+let codexMissAt = 0;
+const CODEX_MISS_MS = 30_000;
+/** The Codex CLI: found once, then kept while it is there (a removed or replaced one makes the next call scan again). */
 export function codexBin(): string | null {
   if (codexPath && fs.existsSync(codexPath)) return codexPath;
+  if (codexPath === null && Date.now() - codexMissAt < CODEX_MISS_MS) return null;
   codexPath = null;
   const pnpm = path.join(ROOT, 'node_modules/.pnpm');
   try {
@@ -320,7 +325,14 @@ export function codexBin(): string | null {
   if (!codexPath) {
     for (const p of [path.join(os.homedir(), '.local/bin/codex'), '/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/usr/bin/codex']) if (fs.existsSync(p)) codexPath = p;
   }
+  if (!codexPath) codexMissAt = Date.now();
   return codexPath;
+}
+
+/** Tests: forget the found (or missed) Codex CLI. */
+export function resetCodexBin() {
+  codexPath = undefined;
+  codexMissAt = 0;
 }
 
 function run(bin: string, args: string[], timeout = 10_000): Promise<{ ok: boolean; out: string }> {
@@ -690,7 +702,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
-  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one (⇧A), or use another provider' };
+  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
   const key = readKeyFor(p.key, person);
   if (p.kind === 'openrouter') {
     if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };

@@ -1,4 +1,5 @@
 import { keyText, modKey } from "./keys.ts";
+import { DesignGallery } from "./DesignGallery.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
@@ -15,8 +16,9 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
-import { DROP_QUOTE, QUOTE_MSG } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { OPEN_FIND } from "./find.ts";
+import { hasPr, prQuery } from "./prs.ts";
 import {
   AccountSwitch,
   TaskModel,
@@ -35,7 +37,7 @@ import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { BotGlyph, I, RowMark } from "./icons.tsx";
+import { I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
@@ -44,7 +46,8 @@ import { Panel } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
-import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
@@ -70,7 +73,7 @@ import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
-import { langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
+import { getLang, langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -142,7 +145,7 @@ const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater 
 const macUpdater = () => desktopUpdater()?.updateNow;
 // When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
 const SRV_ASKED_KEY = "srv-update-asked";
-import { withNote } from "./dock.ts";
+import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
@@ -216,9 +219,10 @@ const nextRun = (t: Task) =>
 function RowTimer({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [since]);
   return <span className="srow-run" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
 }
 /** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
@@ -434,6 +438,8 @@ export function App() {
   // Later and Scheduled too (#/later G R, #/scheduled G F; web/TaskPages.tsx). The phone keeps them as segments.
   const laterPage = route.page === "later";
   const flowsPage = route.page === "workflows";
+  // The design system's gallery (#/design, G D; web/DesignGallery.tsx).
+  const designPage = route.page === "design";
   // The Inbox (#/inbox, G M; web/InboxPage.tsx): the list in the main column; a conversation opens next to the Inbox
   // agent's session (#/inbox/<thread>): the thread on the left, the agent's chat on the right.
   const inboxPage = route.page === "inbox";
@@ -465,9 +471,13 @@ export function App() {
   // The UI language (web/i18n.ts): English or German, each person's own.
   const [lang] = useLang();
   const changeLanguage = useCallback((next: Lang) => {
+    const was = getLang();
+    if (was !== next) record(`Language ${next === "de" ? "German" : "English"}`, () => changeLanguageRef.current(was));
     setLang(next);
     api.saveSettings({ language: next }).catch(() => {});
   }, []);
+  const changeLanguageRef = useRef(changeLanguage);
+  changeLanguageRef.current = changeLanguage;
   useEffect(() => {
     api.settings().then(
       (s) => {
@@ -548,6 +558,7 @@ export function App() {
   };
   // Side products as modules (features.ts, Settings › Features): off until in use, or as the person set them.
   const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
+  const [featuresLoaded, setFeaturesLoaded] = useState(false);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
@@ -572,9 +583,16 @@ export function App() {
     document.documentElement.dataset.dev = devOn ? "1" : "0";
   }, [devOn]);
   const setFeature = (f: Feature, on: boolean) => {
+    record(`${on ? "Turned on" : "Turned off"} ${f}`, () => setFeature(f, !on));
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
+  // Passwords is off until a vault exists, so its page is not in Settings yet: whoever goes there (the setup
+  // checklist's "Open passwords", a link, an agent's "Settings › Passwords") turns it on instead of landing on General.
+  const routeSection = route.page === "settings" ? route.section : null;
+  useEffect(() => {
+    if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
+  }, [server, featuresLoaded, routeSection, passwordsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -684,6 +702,7 @@ export function App() {
         setSmartOrder(!!s.smartOrder);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
+        setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
@@ -702,6 +721,8 @@ export function App() {
   const [placesOpen, setPlacesOpen] = useState(false);
   /** ⇧B: server mode the live view (url = where it opens), Mac mode the Taskdesk Chrome dialog. */
   const [browserOpen, setBrowserOpen] = useState<{ url?: string; seq?: number } | null>(null);
+  // Server mode: a link in a message asks where it opens (server browser or this device), like a card's link chip.
+  const [linkAsk, setLinkAsk] = useState<{ link: Link; rect: DOMRect } | null>(null);
   /** The task the person opened the browser on (⇧B, a card): it shows there also without a tab of that task. */
   const [browserManual, setBrowserManual] = useState<string | null>(null);
   // Wide screens with a mouse dock the server browser right of the chat (like a browser's side panel);
@@ -1955,11 +1976,13 @@ export function App() {
 
   const byTab = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const pr = prQuery(q); // "#123", "repo#123", a PR link (web/prs.ts)
     const match = (t: Task) =>
       !q ||
       t.title.toLowerCase().includes(q) ||
       t.cwd.toLowerCase().includes(q) ||
-      t.prompt.toLowerCase().includes(q);
+      t.prompt.toLowerCase().includes(q) ||
+      (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
     const out: Record<View, Task[]> = {
@@ -2126,6 +2149,11 @@ export function App() {
     const voice = extra.rec ? (await api.voice(extra.rec.wav)).id : undefined;
     const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice, extra.chosen));
     const t = await api.create({ id, prompt, cwd: extra.cwd || "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
+    // Z: the new Bot's task stops and goes (like a new task's, startTask).
+    record("Hired a Bot", async () => {
+      await api.action(t.id, "stop").catch(() => {});
+      await api.action(t.id, "delete");
+    });
     go({ page: "home" }, true);
     flash("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out.");
     openBot(t.id);
@@ -2251,13 +2279,19 @@ export function App() {
   }, [byTab, tab, workingTab, mainTask, tasks, query, leftId]);
   // How the sidebar sorts (the filter next to the views, web/SideSort.tsx): one list by default; the person's own setting.
   const [sidebarSort, setSidebarSort] = useState<Sidebar>(DEFAULT_SIDEBAR);
+  const sidebarRef = useRef(sidebarSort);
+  sidebarRef.current = sidebarSort;
+  const saveSidebarRef = useRef<(s: Sidebar) => void>(() => {});
   const saveSidebar = useCallback(
     (s: Sidebar) => {
+      const was = sidebarRef.current;
+      record("Changed how the sidebar sorts", () => saveSidebarRef.current(was));
       setSidebarSort(s);
       api.saveSettings({ sidebar: s }).catch(() => flash("Could not save how the sidebar sorts."));
     },
     [flash],
   );
+  saveSidebarRef.current = saveSidebar;
   const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
   // Right-click menu of a session row (web/RowMenu.tsx).
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
@@ -2656,6 +2690,7 @@ export function App() {
     if (!mainTask || mainTask.channel || mainTask.incognito || mainTask.status === "archived") return;
     try {
       const r = await api.openSideChat(mainTask.id);
+      record("Opened a side chat", () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
       setSelected(r.task.id);
@@ -3395,7 +3430,7 @@ export function App() {
       },
       {
         id: "usage",
-        label: "Usage: where the Claude limits go…",
+        label: "Usage: where the limits go…",
         group: "Taskdesk",
         keys: "⇧ Y",
         hint: undefined,
@@ -3535,7 +3570,7 @@ export function App() {
       {
         id: "add-provider",
         label: "Add a provider…",
-        hint: "OpenRouter, Codex, Ollama, LM Studio",
+        hint: "Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio",
         group: "Taskdesk",
         // Multiplayer: ⇧A shows the team's Claude accounts; P opens the providers, where A adds one.
         keys: mp ? "⇧ A, P, A" : "⇧ A, A",
@@ -3604,6 +3639,7 @@ export function App() {
         hint: "Quietly puts the most important tasks at the top",
         run: () => {
           const on = !smartOrder;
+          record(`Smart order ${on ? "on" : "off"}`, () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on })));
           setSmartOrder(on);
           api.saveSettings({ smartOrder: on }).then(() => flash(`Smart order ${on ? "on" : "off"}.`)).catch((e) => { setSmartOrder(!on); flash((e as Error).message); });
         },
@@ -3695,6 +3731,8 @@ export function App() {
         when: !setupShown && (showSetup(setupList) || appRows.length > 0),
         hint: "Shows the Set up item in the sidebar again: open setup steps, the desktop app and the phone app",
         run: () => {
+          const was = appsClosed;
+          record("Showed Set up in the sidebar", () => (setAppsClosed(was), setSetupForced(false), api.saveSettings({ appsBoxClosed: was })));
           setAppsClosed(false);
           setSetupForced(true);
           void api.saveSettings({ appsBoxClosed: false }).catch(() => {});
@@ -3809,6 +3847,15 @@ export function App() {
         run: () => window.dispatchEvent(new Event(OPEN_FIND)),
       },
       {
+        id: "quote-selection",
+        label: "Reply quoting the selected text",
+        group: "This task",
+        keys: "⌘ L",
+        hint: "Select text in the chat first",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(QUOTE_SELECTION)),
+      },
+      {
         id: "pick-send",
         label: "Send ticked options",
         group: "This task",
@@ -3904,6 +3951,13 @@ export function App() {
           ),
       },
       {
+        id: "design",
+        label: "Design system: tokens and parts",
+        group: "Taskdesk",
+        keys: "G D",
+        run: () => go({ page: "design" }),
+      },
+      {
         id: "tour",
         label: "Welcome tour",
         group: "Taskdesk",
@@ -3994,8 +4048,10 @@ export function App() {
     window.addEventListener("taskdesk:browser", on);
     return () => window.removeEventListener("taskdesk:browser", on);
   }, []);
-  // Server mode: links of a task that runs on the server open in the server browser (links.ts); a modified click
-  // (⌘, Ctrl, ⇧, ⌥, middle button) opens them on this device. The number keys and the link picker come as LINK_EVENT.
+  // Server mode: a link of a task that runs on the server opens where the person chose (links.ts `linkChoice`: the
+  // server browser or this device); without a remembered choice a click asks in the same popup as a card's link chip,
+  // and ⌥-click always asks. ⌘, Ctrl, ⇧ or the middle button open it on this device. The number keys and the link
+  // picker come as LINK_EVENT.
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
@@ -4027,14 +4083,18 @@ export function App() {
     const inServer = (href: string | null | undefined) => (linksToServerRef.current ? serverBrowserUrl(href, location.origin) : null);
     const show = (url: string) => setBrowserOpen({ url, seq: Date.now() });
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || !plainClick(e)) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.hasAttribute("download") || a.hasAttribute("data-here") || a.closest(".browser-pane, .browser-dock")) return;
-      if (previewHereRef.current(a.textContent?.trim() ?? "", a.getAttribute("href"))) return e.preventDefault();
+      const label = a.textContent?.trim() ?? "";
+      if (!e.altKey && previewHereRef.current(label, a.getAttribute("href"))) return e.preventDefault();
       const url = inServer(a.getAttribute("href"));
       if (!url) return;
       e.preventDefault();
-      show(url);
+      const how = e.altKey ? null : linkChoice();
+      if (how === "server") show(url);
+      else if (how) openLinkAs(url, how);
+      else setLinkAsk({ link: { label: label || url, url }, rect: a.getBoundingClientRect() });
     };
     const onLink = (e: Event) => {
       const url = (e as CustomEvent<string>).detail;
@@ -4229,6 +4289,11 @@ export function App() {
         if (k === "t") {
           e.preventDefault();
           showTodos();
+          return;
+        }
+        if (k === "d") {
+          e.preventDefault();
+          go({ page: "design" });
           return;
         }
         if (k === "m" && inboxOn) {
@@ -4482,6 +4547,12 @@ export function App() {
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "general";
   const closeSettings = () => setSettings(null);
+  // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
+  const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
+    reopenAccounts.current = true;
+    setSettings(null);
+    void startTerm(label, call, true);
+  };
   const settingsPane = (() => {
     switch (settingsId) {
       case "general":
@@ -4504,6 +4575,7 @@ export function App() {
                     tip="Sessions and commands the server runs on this computer keep it awake"
                     on={awakeFor.awakeServer}
                     onChange={(on) => {
+                      record(`Keep awake for the server ${on ? "on" : "off"}`, () => (setAwakeFor((a) => ({ ...a, awakeServer: !on })), api.saveSettings({ awakeServer: !on })));
                       setAwakeFor((a) => ({ ...a, awakeServer: on }));
                       api.saveSettings({ awakeServer: on }).catch((e) => flash((e as Error).message));
                     }}
@@ -4513,6 +4585,7 @@ export function App() {
                     tip="Computer use (Cua Driver, this computer's Chrome) keeps it awake while it works, and lets go a minute after the last step"
                     on={awakeFor.awakeComputerUse}
                     onChange={(on) => {
+                      record(`Keep awake for computer use ${on ? "on" : "off"}`, () => (setAwakeFor((a) => ({ ...a, awakeComputerUse: !on })), api.saveSettings({ awakeComputerUse: !on })));
                       setAwakeFor((a) => ({ ...a, awakeComputerUse: on }));
                       api.saveSettings({ awakeComputerUse: on }).catch((e) => flash((e as Error).message));
                     }}
@@ -4623,7 +4696,7 @@ export function App() {
                 </span>
               </SetRow>}
               <SetSwitch label="Working as its own tab" tip="Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices" on={workingTab} onChange={toggleWorkingTab} />
-              <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
+              <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { record(`Smart order ${on ? "on" : "off"}`, () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               <SetSwitch label="Scheduled runs decide what needs you" tip="On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat" on={quietFyi} onChange={toggleQuietFyi} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
@@ -4795,6 +4868,7 @@ export function App() {
               flash(m);
               loadAccount();
             }}
+            onSignIn={modelsSignIn}
           />
         ) : (
           accountSwitch
@@ -4808,6 +4882,7 @@ export function App() {
               flash(m);
               loadAccount();
             }}
+            onSignIn={modelsSignIn}
           />
         ) : (
           cloneElement(accountSwitch, { providersOnly: true })
@@ -5047,6 +5122,8 @@ export function App() {
     }} />
   ) : flowsPage ? (
     <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
+  ) : designPage ? (
+    <DesignGallery onBack={() => closePage("design")} />
   ) : null;
   const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !taskThread;
   const sideSplit = sideHere;
@@ -5055,7 +5132,26 @@ export function App() {
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
   const settingCommands = (q: string): PaletteCommand[] =>
     searchSettings(q, settingRows, 8).map((h) => ({ id: `setting:${h.key}`, label: h.isSection ? `${h.label} settings` : h.label, group: "Settings", hint: [h.sectionLabel, h.group].filter((x) => x && x !== h.label).join(" › ") }));
+  // ⌘K finds a task by its pull request: a PR number, "repo#123" or the PR's link (web/prs.ts, Task.prs).
+  const prTaskCommands = (q: string): PaletteCommand[] => {
+    const pr = prQuery(q);
+    if (!pr) return [];
+    return filterTasks(tasks, who)
+      .filter((t) => hasPr(t.prs, pr))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 8)
+      .map((t) => ({ id: `pr-task:${t.id}`, label: t.title, group: "Tasks", hint: (t.prs ?? []).filter((p) => hasPr([p], pr)).join(", ") }));
+  };
+  const paletteExtra = (q: string): PaletteCommand[] => [...prTaskCommands(q), ...settingCommands(q)];
   const runPalette = (id: string) => {
+    if (id.startsWith("pr-task:")) {
+      const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));
+      if (!t) return;
+      setCreating(false);
+      setTab(viewOf(t, Date.now()));
+      setSelected(t.id);
+      return;
+    }
     if (!id.startsWith("setting:")) return runCmd(id);
     const h = settingRows.find((r) => `setting:${r.key}` === id);
     if (!h) return;
@@ -5107,6 +5203,12 @@ export function App() {
       <Dividers />
       <aside className="side">
         <div className="side-top">
+          {!phone && (
+            <span className="side-brand" aria-label="Taskdesk">
+              <svg className="side-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
+              <span>Taskdesk</span>
+            </span>
+          )}
           {privateSide && (
             <span
               className="private-badge"
@@ -5140,6 +5242,7 @@ export function App() {
             className={`side-item ${creating ? "sel" : ""}`}
             onClick={() => setCreating(true)}
             data-tip={`${tr("New task")} · C`}
+            aria-label={tr("New task")}
             data-hint="new"
           >
             <I.plus />
@@ -5280,7 +5383,8 @@ export function App() {
                 const un = !isUnread(t, pinWho());
                 keepUnreadRef.current = un ? t.id : null;
                 markSeen(t.id, un);
-                flash(un ? "Marked as unread" : "Marked as read");
+                record(`${un ? "Marked as unread" : "Marked as read"} ${quote(t.title)}`, () => markSeen(t.id, !un));
+                flash(un ? "Marked as unread" : "Marked as read", { undo: true });
               }}
               onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
               onRename={(title) => void renameTask(t, title)}
@@ -5386,7 +5490,7 @@ export function App() {
                     })()}
                   </span>
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-                  {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
+                  {t.bot && <span className="srow-col srow-bt" title={t.bot.name || tr("Bot")}><BotFace face={face || "🤖"} size={14} /></span>}
                   {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
                     <span className="srow-col srow-chan">
                       <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
@@ -5397,20 +5501,35 @@ export function App() {
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
                   })()}
                   {t.status !== "archived" && !t.channel && (
-                    // On hover: the run time makes room for Pin (web/pins.ts, I) and the ⋯ button that opens the row menu. A pinned row keeps its pin.
+                    // On hover: the run time makes room for Archive (E), Later (H) and the ⋯ button that opens the row menu (Pin is there, I). Same icons as the chat header.
                     <span className="srow-acts">
                       <span
                         role="button"
                         tabIndex={-1}
-                        className={`srow-pin ${isPinned(t, pinWho()) ? "on" : ""}`}
-                        aria-label={isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")}
-                        data-tip={`${isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")} · I`}
+                        className="srow-pin"
+                        aria-label={tr("Archive")}
+                        data-tip={`${tr("Archive")} · E`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          void setPinned(t, !isPinned(t, pinWho()));
+                          archiveRow(t);
                         }}
                       >
-                        <I.pin />
+                        <I.archive />
+                      </span>
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        className="srow-pin"
+                        aria-label={tr("Later")}
+                        data-tip={`${tr("Later")} · H`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (denied(t, "remind")) return;
+                          setSelected(t.id);
+                          setRemind(true);
+                        }}
+                      >
+                        <I.clock />
                       </span>
                       <span
                         role="button"
@@ -5610,7 +5729,7 @@ export function App() {
         ) : task ? (
           taskThread && inbox ? (
             <div className="ib-split">
-              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
+              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} asking={!!task && task.status !== "archived" && dockOf(events[task.id] ?? [], true).asks.length > 0} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
               <div className="ib-agent">{chatEl}</div>
             </div>
           ) : (
@@ -5708,6 +5827,11 @@ export function App() {
             if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
+            if (id === "passwords" && server && !passwordsOn) {
+              setFeature("passwords", true);
+              setSettings("passwords");
+              return true;
+            }
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
             setSettings(id as SettingsId);
             return true;
@@ -5805,7 +5929,7 @@ export function App() {
       {palette && (
         <CommandPalette
           commands={commands}
-          extra={settingCommands}
+          extra={paletteExtra}
           onRun={runPalette}
           onClose={() => setPalette(false)}
         />
@@ -5819,6 +5943,7 @@ export function App() {
           onClose={() => setRemind(false)}
         />
       )}
+      {linkAsk && <LinkChoicePopup link={linkAsk.link} rect={linkAsk.rect} onClose={() => setLinkAsk(null)} />}
       {linkPicker && task && (
         <LinkPicker
           links={taskLinks(events[task.id] ?? [])}

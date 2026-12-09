@@ -6,6 +6,7 @@ import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
+import { recordCant } from './undo.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -98,14 +99,11 @@ export function ServerBrowser({
   const [dlSeen, setDlSeen] = useState<Set<string>>(new Set());
   const [dlSent, setDlSent] = useState<Set<string>>(new Set());
   stepViewRef.current = stepView;
-  const takenFrom = useRef<string | null>(null);
-  const handBack = async () => {
-    send({ t: 'pause', on: false });
-    const note = handNote.trim();
-    const to = takenFrom.current ?? taskId;
+  // Hand back: the server ends the pause and tells the agent the tab was taken from to go on (with the note), the same
+  // for the phone apps' button (server/browser.ts, case 'pause').
+  const handBack = () => {
+    send({ t: 'pause', on: false, note: handNote.trim() });
     setHandNote('');
-    takenFrom.current = null;
-    if (to) await api.reply(to, `I took over the server browser for a moment and handed it back${note ? `: ${/[.!?]$/.test(note) ? note : `${note}.`}` : '.'} Go on from the page as it is now.`, 'continue').catch((e: Error) => setError(e.message));
   };
   /** The last hovered point while picking: page coordinates and where on the stage (for ↵). */
   const hoverAt = useRef<{ page: { x: number; y: number }; stage: { x: number; y: number } } | null>(null);
@@ -116,6 +114,8 @@ export function ServerBrowser({
   const img = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
+  /** The tab whose video the server ended (rtc-end: it cannot be captured); another tab starts the video again. */
+  const videoEndedOn = useRef<string | null>(null);
   // The live view as video (WebRTC, server/livevideo.ts); the JPEG pictures stay as the fallback until it plays.
   const [videoOn, setVideoOn] = useState(false);
   // The server's Chrome has a real window (videoFit): its video follows Fit's size, so the video stays on with Fit.
@@ -339,7 +339,19 @@ export function ServerBrowser({
             layoutPic();
           } else if (m.t === 'rtc') {
             void onRtc(s, m);
+          } else if (m.t === 'rtc-end') {
+            // The shown tab cannot be video (an agent's isolated context): its pictures come instead. Video again
+            // once another tab shows.
+            stopVideo();
+            videoEndedOn.current = stateRef.current?.active ?? '';
+            framedRef.current = false;
+            setFramed(false);
           } else if (m.t === 'state') {
+            const ended = videoEndedOn.current;
+            if (ended !== null && ended !== (m as State).active && !pc.current && !parkedRef.current && (!fitRef.current || videoFitRef.current)) {
+              videoEndedOn.current = null;
+              startVideo(s);
+            }
             stateRef.current = m as State;
             setState(m as State);
             rememberUrl(taskRef.current, (m as State).url);
@@ -640,6 +652,7 @@ export function ServerBrowser({
         files.push(up.path);
       }
       await api.reply(taskId, notesMessage(list, files), 'continue');
+      recordCant('Sent picked elements to the agent', 'The agent already has them.');
     } catch (e) {
       setError((e as Error).message);
       setNotes((cur) => [...list, ...cur]);
@@ -709,7 +722,10 @@ export function ServerBrowser({
   const sendDownload = async (d: Download) => {
     if (!taskId || !d.path) return;
     setDlSent((cur) => new Set(cur).add(d.id));
-    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').catch((e: Error) => setError(e.message));
+    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').then(
+      () => void recordCant(`Sent ${d.name} to the agent`, 'The agent already has it.'),
+      (e: Error) => setError(e.message),
+    );
   };
   const pagePins = pins.filter((p) => p.task === taskId && state?.url && p.url.split('#')[0] === state.url.split('#')[0]).sort((a, b) => a.n - b.n);
   const toggleSteps = () => {
@@ -918,8 +934,7 @@ export function ServerBrowser({
                 type="button"
                 className="bp-activity-btn"
                 onClick={() => {
-                  takenFrom.current = state.agentAction?.task ?? taskId;
-                  send({ t: 'pause', on: true });
+                  send({ t: 'pause', on: true, ...(taskId ? { task: taskId } : {}) });
                   stage.current?.focus({ preventScroll: true });
                 }}
                 data-tip="Take over: the agents wait, the tab is yours until you hand it back"
@@ -1085,11 +1100,11 @@ export function ServerBrowser({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    void handBack();
+                    handBack();
                   }
                 }}
               />
-              <button type="button" className="btn sm primary" onClick={() => void handBack()} data-tip="The agents go on; your note goes to the agent's task">
+              <button type="button" className="btn sm primary" onClick={handBack} data-tip="The agents go on; your note goes to the agent's task">
                 Hand back
               </button>
             </div>

@@ -24,7 +24,7 @@ import { CdpMux, PipeTransport, SocketTransport, type CdpCaller, type MuxClient 
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
-import { LiveVideo, liveVideoArgs } from './livevideo.ts';
+import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
 import { keepTabs, openerTask, TabActivity, TAB_SWEEP_MS, watchTabs } from './browsertabs.ts';
@@ -156,6 +156,9 @@ export class ServerBrowser {
       '--disable-sync',
       '--metrics-recording-only',
       '--hide-crash-restore-bubble',
+      // A scroll step moves its whole distance at once: with the animation a step that came during it started from
+      // where the animation was, so a phone's pan lost a third of its way (and viewers see frames, not the animation).
+      '--disable-smooth-scrolling',
       // navigator.webdriver stays false, as in a normal Chrome (bot checks look at it).
       '--disable-blink-features=AutomationControlled',
       // Lets Taskdesk load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
@@ -713,6 +716,8 @@ const STILL_SETTLE_MS = 700;
 const QUEUE_STEP_MS = 8_000;
 /** Input goes to a page that answers in milliseconds; one that does not is dropped, not waited for. */
 const INPUT_MS = 4_000;
+/** The most a merged scroll step of the live view moves (page px; see wheelWait). */
+const WHEEL_STEP = 300;
 
 /**
  * The focused element of the page (through shadow roots and same-origin frames): a text field or not, and which
@@ -914,7 +919,13 @@ export class LiveView {
   private lastFrame: Frame | null = null;
   private casting = false;
   private manualPause = false;
+  /** The task whose agent the person took the tab from (Take over); its agent hears when they hand it back. */
+  private takenFrom: string | null = null;
   private moving = false;
+  /** The newest pointer move that came while one was being handled: it goes next (the finger's last position). */
+  private nextMove: (() => void) | null = null;
+  /** A scroll step still waiting in the queue: newer steps add to it instead of queueing behind it. */
+  private wheelWait: { v: Viewer; m: { dx: number; dy: number } } | null = null;
   private agentWas = false;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<unknown> = Promise.resolve();
@@ -1196,7 +1207,34 @@ export class LiveView {
     }
     if (this.session !== s) return;
     const url = this.tabs.get(target)?.url ?? '';
-    await this.video.show(target, url, w, h).catch((e: Error) => this.notify(`Video: ${e.message}`));
+    await this.video.show(target, url, w, h).catch((e: Error) => {
+      // A tab in a browser context of its own (an agent's isolated context): no video of it. Pictures of this same
+      // tab instead, never the video of another tab.
+      if (e instanceof NotCapturable) return this.endVideo();
+      this.notify(`Video: ${e.message}`);
+    });
+  }
+
+  /**
+   * Ends every viewer's video (the shown tab cannot be captured): their peer connections close (older apps then fall
+   * back by themselves), `rtc-end` tells the app at once, and the pictures of the shown tab flow again.
+   */
+  private async endVideo() {
+    for (const v of this.viewers) {
+      if (!v.vid) continue;
+      const vid = v.vid;
+      v.vid = undefined;
+      v.videoOn = false;
+      v.metaKey = undefined;
+      await this.video.remove(vid).catch(() => {});
+      if (v.ws.readyState !== WebSocket.OPEN) continue;
+      v.ws.send(JSON.stringify({ t: 'rtc-end' }));
+      if (this.lastFrame) {
+        v.picW = this.lastFrame.w;
+        v.ws.send(JSON.stringify(this.lastFrame));
+      }
+    }
+    if (!this.lastFrame) void this.snapshot().catch(() => {});
   }
 
   private fitOf(): Viewer['fit'] {
@@ -1667,15 +1705,60 @@ export class LiveView {
         return;
       }
       if (m?.t === 'size' && m.ack === true) v.acks = true;
-      // Pointer moves come many per second: while one waits, newer ones are dropped (no backlog behind a slow page).
+      // Pointer moves come many per second (a phone reports up to 120): while one is handled, only the newest waits
+      // and goes next, so no backlog builds up behind a slow page and the finger's last position is never lost (it
+      // was dropped before: a drag stopped short of where the finger ended).
       const move = (m?.t === 'mouse' && m.type === 'mouseMoved') || (m?.t === 'touch' && m.type === 'touchMove');
+      const run = (msg: any, isMove: boolean) =>
+        void this.queue(() => {
+          if (this.wheelWait?.m === msg) this.wheelWait = null;
+          return this.input(v, msg);
+        })
+          .catch((e: Error) => {
+            if (!isMove && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'error', text: e.message.split('\n')[0] }));
+          })
+          .finally(() => {
+            if (!isMove) return;
+            this.moving = false;
+            const next = this.nextMove;
+            this.nextMove = null;
+            next?.();
+          });
       if (move) {
-        if (this.moving) return;
+        if (this.moving) {
+          this.nextMove = () => {
+            this.moving = true;
+            run(m, true);
+          };
+          return;
+        }
         this.moving = true;
+        return run(m, true);
       }
-      void this.queue(() => this.input(v, m).finally(() => move && (this.moving = false))).catch((e: Error) => {
-        if (!move && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'error', text: e.message.split('\n')[0] }));
-      });
+      // Anything else keeps its order: a waiting move goes first (a touchEnd never lands before the last move).
+      if (this.nextMove) {
+        const next = this.nextMove;
+        this.nextMove = null;
+        next();
+      }
+      // Scroll steps (a phone's pan when zoomed in): one that still waits takes the new step's distance.
+      if (m?.t === 'wheel') {
+        const w = this.wheelWait;
+        const dx = Number(m.dx) || 0;
+        const dy = Number(m.dy) || 0;
+        // At most WHEEL_STEP per step: Chrome scrolls one wheel event by a screen height at most (a merged burst
+        // stopped short). Beyond it a new step queues: the backlog grows with the distance, not the finger's events.
+        if (w && w.v === v && Math.abs(w.m.dx + dx) <= WHEEL_STEP && Math.abs(w.m.dy + dy) <= WHEEL_STEP) {
+          w.m.dx += dx;
+          w.m.dy += dy;
+          return;
+        }
+        const msg = { ...m, dx: Number(m.dx) || 0, dy: Number(m.dy) || 0 };
+        this.wheelWait = { v, m: msg };
+        return run(msg, false);
+      }
+      this.wheelWait = null; // a later scroll step must not jump ahead of this message
+      run(m, false);
     });
     ws.on('close', () => void this.queue(() => this.remove(v)));
     // A dropped connection (phone switching networks) emits 'error' before 'close'; never let it throw.
@@ -1710,6 +1793,7 @@ export class LiveView {
       this.timer = null;
       // Nobody watches: stop the screencast, keep the tab. Agents go on (a pause by the person ends with the view).
       this.manualPause = false;
+      this.takenFrom = null;
       this.syncPause();
       if (this.cdp && this.session && this.casting) await this.cdp.call('Page.stopScreencast', {}, this.session).catch(() => {});
       if (this.cdp && this.session) {
@@ -2046,6 +2130,7 @@ export class LiveView {
         v.videoOn = false;
         const vid = v.vid;
         await this.updateVideo(true);
+        if (v.vid !== vid) return; // the shown tab cannot be captured (endVideo): pictures only
         await this.video.add(vid, (sig) => {
           if (v.ws.readyState === WebSocket.OPEN && v.vid === vid) v.ws.send(JSON.stringify({ t: 'rtc', sdp: sig.sdp, candidate: sig.candidate, state: sig.state }));
         });
@@ -2056,7 +2141,7 @@ export class LiveView {
         return;
       case 'rtc-playing': {
         // The video shows (or stopped): pictures only while it does not.
-        v.videoOn = !!m.on;
+        v.videoOn = !!m.on && !!v.vid; // a late "playing" after endVideo would stop the pictures for good
         v.metaKey = undefined;
         const f = this.lastFrame;
         if (!f || v.ws.readyState !== WebSocket.OPEN) return;
@@ -2082,7 +2167,10 @@ export class LiveView {
         if (v.parked) {
           v.fit = null;
           // Like leaving: a pause by the person ends when nobody watches.
-          if (![...this.viewers].some((x) => !x.parked)) this.manualPause = false;
+          if (![...this.viewers].some((x) => !x.parked)) {
+            this.manualPause = false;
+            this.takenFrom = null;
+          }
           this.syncPause();
           await this.applyFit();
           if (this.casting && this.session && ![...this.viewers].some((x) => !x.parked)) {
@@ -2096,10 +2184,21 @@ export class LiveView {
         void this.snapshot().catch(() => {});
         return this.pushState();
       }
-      case 'pause':
-        this.manualPause = !!m.on;
+      case 'pause': {
+        // Take over (on) and Hand back (off), the same from every client (web, phone apps). Handing back also tells the
+        // agent the tab was taken from to go on: its browser call may have ended while it waited, or its turn with it.
+        const on = !!m.on;
+        if (on && !this.manualPause) {
+          const fallback = typeof m.task === 'string' ? m.task : this.target ? tabTask(this.profile, this.target).task : undefined;
+          this.takenFrom = agentAction(this.profile)?.task ?? fallback ?? null;
+        }
+        const back = !on && this.manualPause ? this.takenFrom : null;
+        if (!on) this.takenFrom = null;
+        this.manualPause = on;
         this.syncPause();
+        if (back) handBackTo(this.profile, back, typeof m.note === 'string' ? m.note : '');
         return this.pushState();
+      }
       case 'refresh':
         this.lastFrame = null;
         return this.snapshot();
@@ -2226,6 +2325,19 @@ function saveTabTasks() {
   }, 2_000);
   saveTimer.unref();
 }
+/** Who tells a task's agent that the person handed the tab back (runner.ts sets it; browser.ts cannot import it). */
+let handBackHook: ((profile: string, task: string, note: string) => void) | null = null;
+export function onHandBack(fn: (profile: string, task: string, note: string) => void) {
+  handBackHook = fn;
+}
+function handBackTo(profile: string, task: string, note: string) {
+  try {
+    handBackHook?.(profile, task, note);
+  } catch {
+    // a message that cannot go out never breaks the live view
+  }
+}
+
 /** The task whose agent's browser call runs now, per profile (null between calls). */
 const callingTask = new Map<string, string | null>();
 
