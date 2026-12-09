@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { userData, checkSlug, secretName, overCap, contabo, hetzner, PLANS } from './lib.mjs';
+import { userData, checkSlug, secretName, overCap, contabo, hetzner, PLANS, checkOwnerName, capOf, reuseRefusal, destroyRefusal } from './lib.mjs';
 
 const TOKEN = 'tdc1_' + 'A'.repeat(22) + '_' + 'b'.repeat(43);
 
@@ -37,14 +37,37 @@ test('user data: no root password, no password SSH, before the install', () => {
 test('user data refuses a missing or odd claim and channel', () => {
   assert.throws(() => userData({ claim: 'nope' }));
   assert.throws(() => userData({ claim: TOKEN, channel: 'trunk' }));
+  for (const bad of ['Ada\nbootcmd: x', 'Ada\rX', 'A\u2028B', 'A\u0085B', 'A\u0000', 'x'.repeat(61)])
+    assert.throws(() => userData({ claim: TOKEN, owner: { id: 'admin', name: bad } }), /owner name/, JSON.stringify(bad));
+  assert.equal(checkOwnerName('Zoë Müller-Smith'), 'Zoë Müller-Smith');
 });
-
-
 
 test('customer names and secret names', () => {
   assert.equal(checkSlug('acme-gmbh'), 'acme-gmbh');
   for (const bad of ['', 'ab', 'Acme', '-acme', 'a_b_c', 'x'.repeat(25)]) assert.throws(() => checkSlug(bad));
   assert.equal(secretName('acme-gmbh', 'CLAIM'), 'HOSTED_ACME_GMBH_CLAIM');
+});
+
+test('cap: a positive number; 0, text and a bare flag are refused', () => {
+  assert.equal(capOf(undefined, undefined), 30);
+  assert.equal(capOf('50', 30), 50);
+  assert.equal(capOf(undefined, 12), 12);
+  for (const bad of [0, '0', 'abc', true, -5]) assert.throws(() => capOf(bad, 30));
+  assert.throws(() => capOf(undefined, 0), 'capEur 0 in the config is not silently 30');
+});
+
+test('reuse only a pooled server no customer uses; destroy only the customer’s own', () => {
+  const pool = { id: '42', name: 'taskdesk-pool', cancelDate: null };
+  assert.equal(reuseRefusal(pool, []), '');
+  assert.match(reuseRefusal({ ...pool, name: 'taskdesk-acme' }, []), /not taskdesk-pool/);
+  assert.match(reuseRefusal(pool, [{ customer: 'acme', instance: '42' }]), /acme still uses it/);
+  assert.equal(reuseRefusal(pool, [{ customer: 'old', instance: '42', destroyedAt: 'x' }]), '');
+  assert.match(reuseRefusal({ ...pool, cancelDate: '2027-01-07' }, []), /cancelled/);
+  assert.equal(reuseRefusal({ ...pool, cancelDate: '2027-01-07' }, [], { allowCancelled: true }), '');
+  assert.match(reuseRefusal(null, []), /does not know/);
+  assert.equal(destroyRefusal({ name: 'taskdesk-acme' }, 'acme'), '');
+  assert.match(destroyRefusal({ name: 'taskdesk-other' }, 'acme'), /not taskdesk-acme/);
+  assert.match(destroyRefusal({ name: 'taskdesk-pool' }, 'acme'), /not taskdesk-acme/);
 });
 
 test('cap: refuses a server that would pass it', () => {
@@ -97,4 +120,14 @@ test('Hetzner: create and delete', async () => {
   assert.equal(calls[0].body.server_type, 'cx53');
   await hetzner.destroy(http, '7');
   assert.equal(calls[1].method, 'DELETE');
+  const f = fake({ 'POST /servers': { server: { id: 8 } } });
+  await hetzner.create(f.http, { plan: 'cloud', name: 'n', userData: 'u', sshKeys: ['123'] });
+  assert.deepEqual(f.calls[0].body.ssh_keys, [123], 'Hetzner wants key ids as numbers');
+});
+
+test('find a server by name after a failed create call', async () => {
+  let f = fake({ 'GET /v1/compute/instances?displayName=taskdesk-acme&size=50': { data: [{ instanceId: 9, displayName: 'taskdesk-acme' }, { instanceId: 10, displayName: 'taskdesk-acme-2' }] } });
+  assert.deepEqual(await contabo.findByName(f.http, 'taskdesk-acme'), ['9']);
+  f = fake({ 'GET /servers?name=taskdesk-acme': { servers: [{ id: 5 }] } });
+  assert.deepEqual(await hetzner.findByName(f.http, 'taskdesk-acme'), ['5']);
 });

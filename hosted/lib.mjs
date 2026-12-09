@@ -1,8 +1,7 @@
 // Taskdesk hosted pilot (docs/hosted.md): the pure parts of the provisioner (hosted/provision.mjs). One private server per
 // customer, running the unchanged open-source install: bootstrap.sh with the Taskdesk network, the update timer on the
-// stable channel and memory limits. The customer owns their data: we keep no key, password or copy of it (backups go to
-// a bucket of the customer's own, docs/hosted.md). No network calls here: provider adapters
-// take an injected `http(method, path, body)`, so the tests (hosted/provision.test.mjs) run them against a fake.
+// stable channel and memory limits. The customer owns their data: we keep no key, password, backup or copy of it
+// (docs/hosted.md). No network calls here: provider adapters take an injected `http(method, path, body)`, so the tests (hosted/provision.test.mjs) run them against a fake.
 //
 // Nothing private lives in this file or the repo: the provider keys and each customer's one-time setup token live in the
 // kit's key store, the customer records in the operator's own folder (~/.config/taskdesk-hosting).
@@ -22,6 +21,49 @@ export function checkSlug(slug) {
 
 /** The key store's names for one customer's secrets (taskdesk secret set <NAME>). */
 export const secretName = (slug, what) => `HOSTED_${checkSlug(slug).replace(/-/g, '_').toUpperCase()}_${what}`;
+
+/**
+ * The owner's display name goes into the user data: refuse control and line-break characters (YAML also breaks lines on
+ * \r, U+0085, U+2028 and U+2029, which could add keys like bootcmd) and keep it short.
+ */
+export function checkOwnerName(name) {
+  const s = String(name || '');
+  if (!s || s.length > 60 || /[\p{C}\u0085\u2028\u2029]/u.test(s)) throw new Error('owner name must be 1-60 characters without control or line-break characters');
+  return s;
+}
+
+/** The spend cap in EUR from --cap or the config (default 30); refuses what is not a positive number. */
+export function capOf(flag, configured) {
+  const v = flag !== undefined ? flag : configured !== undefined ? configured : 30;
+  const n = typeof v === 'boolean' ? NaN : Number(v);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`the cap must be a positive amount in EUR, not ${JSON.stringify(v)}`);
+  return n;
+}
+
+/**
+ * Whether a server may be reinstalled for a new customer (create --reuse): only one we put into the pool, that no live
+ * customer record uses, and (unless allowed for a test) not cancelled, since a cancelled server ends with the
+ * customer's data at the end of its term. Returns the reason to refuse, or ''.
+ */
+export function reuseRefusal(inst, records = [], { allowCancelled = false } = {}) {
+  if (!inst) return 'the provider does not know this server';
+  if (inst.name !== POOL_NAME) return `it is named "${inst.name}", not ${POOL_NAME} (destroy --pool puts a server into the pool)`;
+  const user = records.find((r) => !r.destroyedAt && String(r.instance) === String(inst.id));
+  if (user) return `customer ${user.customer} still uses it`;
+  if (inst.cancelDate && !allowCancelled) return `it is cancelled (ends ${inst.cancelDate}); a customer's data would end with it`;
+  return '';
+}
+
+/** Whether destroy may wipe this server: it must still carry this customer's name (never another customer's server). */
+export function destroyRefusal(inst, slug) {
+  if (!inst) return 'the provider does not know this server';
+  if (inst.name !== serverName(slug)) return `it is named "${inst.name}", not ${serverName(slug)}`;
+  return '';
+}
+
+/** The server's name at the provider. */
+export const serverName = (slug) => `taskdesk-${checkSlug(slug)}`;
+export const POOL_NAME = 'taskdesk-pool';
 
 /** A value for a shell env file in single quotes (the bootstrap env is read by `set -a; .`). */
 const shq = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
@@ -44,7 +86,7 @@ export function userData({ claim, channel = 'stable', owner = null, installUrl =
   if (!['stable', 'beta', 'edge'].includes(channel)) throw new Error(`unknown channel ${channel}`);
   const env = ['TASKDESK_NETWORK=mesh', `TASKDESK_CLAIM=${claim}`, `TASKDESK_UPDATE_CHANNEL=${channel}`, 'WITH_LIMITS=1'];
   if (owner && owner.id) env.push(`TASKDESK_OWNER_ID=${shq(owner.id)}`);
-  if (owner && owner.name) env.push(`TASKDESK_OWNER_NAME=${shq(owner.name)}`);
+  if (owner && owner.name) env.push(`TASKDESK_OWNER_NAME=${shq(checkOwnerName(owner.name))}`);
   const files = [['/root/.taskdesk-bootstrap.env', env.join('\n') + '\n']];
   return [
     '#cloud-config',
@@ -63,7 +105,10 @@ export function userData({ claim, channel = 'stable', owner = null, installUrl =
   ].join('\n');
 }
 
-/** Refuse a new server when the test spend (the ledger) plus its first month would pass the cap. */
+/**
+ * Refuse a new server when the ledger plus its first month would pass the cap. It caps what new servers start to cost
+ * (each one's first month and setup fee), not the monthly bill: renewals and pooled servers are not counted.
+ */
 export function overCap(ledger, add, cap) {
   const spent = (ledger || []).reduce((s, e) => s + (Number(e.eur) || 0), 0);
   return spent + add > cap ? { spent, add, cap } : null;
@@ -105,13 +150,18 @@ export const contabo = {
   /** Wipe the customer's data at once (a blank reinstall), then cancel; `pool` keeps it for the next customer. */
   async destroy(http, id, { pool = false } = {}) {
     await http('PUT', `/v1/compute/instances/${id}`, { imageId: this.image, defaultUser: 'root', userData: WIPED });
-    await http('PATCH', `/v1/compute/instances/${id}`, { displayName: pool ? 'taskdesk-pool' : 'taskdesk-cancelled' });
+    await http('PATCH', `/v1/compute/instances/${id}`, { displayName: pool ? POOL_NAME : 'taskdesk-cancelled' });
     if (!pool) {
       // A server cancelled before (e.g. a pooled one) refuses a second cancel: that is fine, it ends anyway.
       const before = await this.get(http, id).catch(() => null);
       if (!(before && before.cancelDate)) await http('POST', `/v1/compute/instances/${id}/cancel`, {});
     }
     return { wiped: true, cancelled: !pool };
+  },
+  /** Servers with this display name (to find one whose create call failed after the provider made it). */
+  async findByName(http, name) {
+    const r = await http('GET', `/v1/compute/instances?displayName=${encodeURIComponent(name)}&size=50`);
+    return (r.data || []).filter((i) => i.displayName === name).map((i) => String(i.instanceId));
   },
   async addSshKey(http, name, publicKey) {
     const r = await http('POST', '/v1/secrets', { name, value: publicKey, type: 'ssh' });
@@ -127,7 +177,7 @@ export const hetzner = {
   id: 'hetzner',
   async create(http, { plan, name, userData: ud, sshKeys = [] }) {
     const p = PLANS[plan].hetzner;
-    const r = await http('POST', '/servers', { name, server_type: p.type, image: 'ubuntu-24.04', location: 'nbg1', user_data: ud, ssh_keys: sshKeys, labels: { taskdesk: 'hosted' } });
+    const r = await http('POST', '/servers', { name, server_type: p.type, image: 'ubuntu-24.04', location: 'nbg1', user_data: ud, ssh_keys: sshKeys.map(Number), labels: { taskdesk: 'hosted' } });
     return { id: String(r.server.id), eur: p.eur + p.setupEur };
   },
   async reinstall() {
@@ -140,6 +190,10 @@ export const hetzner = {
   async destroy(http, id) {
     await http('DELETE', `/servers/${id}`);
     return { wiped: true, cancelled: true };
+  },
+  async findByName(http, name) {
+    const r = await http('GET', `/servers?name=${encodeURIComponent(name)}`);
+    return (r.servers || []).map((x) => String(x.id));
   },
   async addSshKey(http, name, publicKey) {
     return String((await http('POST', '/ssh_keys', { name, public_key: publicKey })).ssh_key.id);

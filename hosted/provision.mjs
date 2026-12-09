@@ -5,7 +5,7 @@
 //                                   [--owner-name "Ada"] [--channel stable] [--ssh-key ~/.ssh/id.pub]
 //   node hosted/provision.mjs watch <customer>      the install's steps, then the join code for the customer
 //   node hosted/provision.mjs list                  every customer this operator made
-//   node hosted/provision.mjs destroy <customer> [--pool]
+//   node hosted/provision.mjs destroy <customer> --yes [--pool]
 //
 // What `create` does: a setup token (the claim of docs/deploy.md "Without SSH"), then the server with the token in its
 // user data. We never SSH in and keep no SSH key on it (--ssh-key only for debugging a test server). The customer joins
@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PLANS, PROVIDERS, checkSlug, secretName, userData, overCap, isUp } from './lib.mjs';
+import { PLANS, PROVIDERS, checkSlug, secretName, userData, overCap, isUp, capOf, checkOwnerName, reuseRefusal, destroyRefusal, serverName } from './lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const claim = createRequire(import.meta.url)(join(ROOT, 'electron/setupclaim.cjs'));
@@ -133,13 +133,21 @@ async function create(slug, o) {
   const providerId = o.provider || 'contabo';
   const provider = PROVIDERS[providerId];
   if (!provider) die(`unknown provider ${providerId} (contabo, hetzner)`);
-  const cap = Number(o.cap || config().capEur || 30);
+  const cap = capOf(o.cap, config().capEur);
   const cost = o.reuse ? 0 : PLANS[plan][providerId].eur + PLANS[plan][providerId].setupEur;
   const over = overCap(ledger(), cost, cap);
-  if (over && !o['no-cap']) die(`this server's first month (€${cost.toFixed(2)}) would pass the cap: €${over.spent.toFixed(2)} spent of €${cap} (--cap, or capEur in config.json)`);
+  if (over) die(`this server's first month (€${cost.toFixed(2)}) would pass the cap on new servers: €${over.spent.toFixed(2)} started of €${cap} (--cap, or capEur in config.json)`);
+  const owner = o['owner-name'] ? { id: 'admin', name: checkOwnerName(o['owner-name']) } : null;
 
   const http = await providerHttp(providerId);
-  const name = `taskdesk-${slug}`;
+  const name = serverName(slug);
+  if (o.reuse) {
+    if (!provider.reinstall) die(`${providerId} cannot reinstall a pooled server; create a new one`);
+    const inst = await provider.get(http, String(o.reuse)).catch(() => null);
+    const records = existsSync(CUSTOMERS) ? readdirSync(CUSTOMERS).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(CUSTOMERS, f), 'utf8'))) : [];
+    const why = reuseRefusal(inst, records.filter((r) => r.provider === providerId), { allowCancelled: o['allow-cancelled'] === true });
+    if (why) die(`will not reuse ${providerId} ${o.reuse}: ${why}`);
+  }
   const rec = { customer: slug, plan, provider: providerId, createdAt: new Date().toISOString(), channel: o.channel || 'stable' };
 
   say(`1/3 Setup token`);
@@ -148,16 +156,30 @@ async function create(slug, o) {
   rec.claimId = claim.parseToken(token).id;
 
   say(`2/3 Server at ${providerId} (${PLANS[plan].label})`);
-  const ud = userData({ claim: token, channel: rec.channel, owner: o['owner-name'] ? { id: 'admin', name: o['owner-name'] } : null });
+  const ud = userData({ claim: token, channel: rec.channel, owner });
   const sshKeys = [];
   if (o['ssh-key']) sshKeys.push(await provider.addSshKey(http, `${name}-debug-${Date.now()}`, readFileSync(String(o['ssh-key']).replace(/^~/, homedir()), 'utf8').trim()));
-  const made = o.reuse ? await provider.reinstall(http, o.reuse, { name, userData: ud, sshKeys }) : await provider.create(http, { plan, name, userData: ud, sshKeys });
-  rec.instance = made.id;
   rec.reused = Boolean(o.reuse);
   rec.debugSsh = sshKeys.length > 0;
   if (sshKeys.length) rec.debugKeyId = String(sshKeys[0]);
+  // Record and count it before the provider call: a call that fails after the provider made the server (a timeout)
+  // must not leave a server nobody knows about.
+  rec.instance = o.reuse ? String(o.reuse) : null;
+  writeRecord({ ...rec, pending: true });
+  if (cost) addSpend({ at: rec.createdAt, customer: slug, provider: providerId, instance: rec.instance, eur: cost });
+  let made;
+  try {
+    made = o.reuse ? await provider.reinstall(http, String(o.reuse), { name, userData: ud, sshKeys }) : await provider.create(http, { plan, name, userData: ud, sshKeys });
+  } catch (e) {
+    const found = o.reuse || !provider.findByName ? [] : await provider.findByName(http, name).catch(() => []);
+    if (found.length) {
+      writeRecord({ ...rec, instance: found[0], pending: false });
+      die(`${e.message}\nbut ${providerId} has a server named ${name} (${found.join(', ')}): recorded it; watch ${slug}, or destroy ${slug} --yes`);
+    }
+    die(`${e.message}\nno server named ${name} at ${providerId}; the record stays pending (check the provider's panel, then delete ${recordPath(slug)})`);
+  }
+  rec.instance = made.id;
   writeRecord(rec);
-  if (made.eur) addSpend({ at: rec.createdAt, customer: slug, provider: providerId, instance: made.id, eur: made.eur });
   say(`    ${providerId} ${made.id}${o.reuse ? ' (reinstalled from the pool)' : ''}`);
   say(`3/3 Watching the install (node hosted/provision.mjs watch ${slug} picks it up again any time)`);
   await watch(slug, o);
@@ -219,17 +241,33 @@ function list() {
     say(`${r.customer.padEnd(20)} ${state.padEnd(10)} ${r.plan.padEnd(6)} ${r.provider} ${r.instance} ${r.ip || ''}`);
   }
   const spent = ledger().reduce((s, e) => s + e.eur, 0);
-  say(`\nserver spend in the ledger: €${spent.toFixed(2)} of the €${config().capEur || 30} cap`);
+  say(`\nserver spend in the ledger: €${spent.toFixed(2)} of the €${config().capEur ?? 30} cap on new servers`);
 }
 
 async function destroy(slug, o) {
   const rec = readRecord(slug);
   if (!rec) die(`no customer ${slug}`);
   if (rec.destroyedAt) die(`${slug} was destroyed at ${rec.destroyedAt}`);
+  if (!rec.instance) die(`${slug} has no server id (a create that failed); check the provider's panel`);
+  if (o.yes !== true) die(`this wipes ${slug}'s server (${rec.provider} ${rec.instance}) and every file on it; run again with --yes`);
+  const P = PROVIDERS[rec.provider];
   const http = await providerHttp(rec.provider);
+  const why = destroyRefusal(await P.get(http, rec.instance).catch(() => null), slug);
+  if (why) die(`will not wipe ${rec.provider} ${rec.instance}: ${why}`);
   say(`Server ${rec.provider} ${rec.instance}: wipe${o.pool ? ' and keep in the pool' : ' and cancel'}`);
-  const d = await PROVIDERS[rec.provider].destroy(http, rec.instance, { pool: Boolean(o.pool) });
-  const inst = await PROVIDERS[rec.provider].get(http, rec.instance).catch(() => null);
+  const d = await P.destroy(http, rec.instance, { pool: Boolean(o.pool) });
+  let inst = null;
+  if (P.reinstall) {
+    // Contabo: the blank reinstall runs for a few minutes; say "wiped" only once it is done.
+    const until = Date.now() + 20 * 60_000;
+    await sleep(20_000);
+    while (Date.now() < until) {
+      inst = await P.get(http, rec.instance).catch(() => null);
+      if (inst && inst.status === 'running') break;
+      await sleep(15_000);
+    }
+    if (!inst || inst.status !== 'running') die(`the blank reinstall of ${rec.instance} did not finish in 20 minutes (status ${inst && inst.status}); check the provider's panel`);
+  }
   say(`    wiped${d.cancelled ? `, cancelled${inst && inst.cancelDate ? ` (ends ${inst.cancelDate})` : ''}` : ', in the pool'}`);
   dropSecret(secretName(slug, 'CLAIM'));
   if (rec.debugKeyId && PROVIDERS[rec.provider].dropSshKey) {
