@@ -568,8 +568,8 @@ export const DE_ONBOARDING: Record<string, string> = {
   'Setup progress': 'Einrichtungsfortschritt',
   // The fresh-computer tour (#829): install step, mascot, computer use
   "Not on this computer yet: Install puts Cua Driver here (about a minute), then Allow… asks for its two switches.": "Noch nicht auf diesem Computer: „Installieren“ holt Cua Driver her (etwa eine Minute), danach fragt „Erlauben…“ nach seinen zwei Schaltern.",
-  "Skip: start on this computer; join the server later with File › Change Server": "Überspringen: auf diesem Computer starten; dem Server später über Ablage › Server wechseln beitreten",
-  "Skip: start on this computer; join a server later with File › Change Server (S)": "Überspringen: auf diesem Computer starten; einem Server später über Ablage › Server wechseln beitreten (S)",
+  "Skip: start on this computer; join the server later with File › Change Server": "Überspringen: auf diesem Computer starten; dem Server später über Datei › Server wechseln beitreten",
+  "Skip: start on this computer; join a server later with File › Change Server (S)": "Überspringen: auf diesem Computer starten; einem Server später über Datei › Server wechseln beitreten (S)",
   "Everything Taskdesk needs is here.": "Alles, was Taskdesk braucht, ist da.",
   "Install what Taskdesk needs.": "Installiere, was Taskdesk braucht.",
   "Next you connect the model your agents think with.": "Als Nächstes verbindest du das Modell, mit dem deine Agenten denken.",
