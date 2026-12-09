@@ -94,7 +94,146 @@ test('find: the installed .exe on Windows, a cua-driver on the PATH or in ~/.loc
   assert.equal(c.find({ platform: 'windows', env: { ...env, TASKDESK_CUA: '0' }, exists: () => true }), null);
   assert.equal(c.find({ platform: 'linux', env: { PATH: '/usr/bin:/opt/x' }, home: '/home/ann', exists: (p) => p === '/opt/x/cua-driver' }), '/opt/x/cua-driver');
   assert.equal(c.find({ platform: 'linux', env: { PATH: '/usr/bin' }, home: '/home/ann', exists: (p) => p === '/home/ann/.local/bin/cua-driver' }), '/home/ann/.local/bin/cua-driver');
-  assert.equal(c.find({ platform: 'mac', env: {}, exists: () => true }), null, 'a Mac keeps its own (install.sh)');
+  const macBin = '/Users/ann/.local/bin/cua-driver';
+  assert.equal(c.find({ platform: 'mac', env: {}, home: '/Users/ann', exists: (p) => p === macBin || p === '/Applications/CuaDriver.app' }), macBin);
+  assert.equal(c.find({ platform: 'mac', env: {}, home: '/Users/ann', exists: (p) => p === macBin }), null, 'a Mac needs the app too (its permissions belong to it)');
+  assert.equal(c.find({ platform: 'mac', env: {}, home: '/Users/ann', exists: (p) => p === '/opt/homebrew/bin/cua-driver' || p.endsWith('.app') }), '/opt/homebrew/bin/cua-driver');
+  assert.equal(c.find({ platform: 'mac', env: { TASKDESK_CUA: '0' }, exists: () => true }), null);
+});
+
+test('Mac: the universal tarball, every entry inside its own folder, and only Cua AI\'s signed app', () => {
+  assert.equal(c.macTarName('0.73.0'), 'cua-driver-rs-0.73.0-darwin-universal.tar.gz');
+  const top = c.macTop('0.73.0');
+  const good = [`${top}/`, `${top}/cua-driver`, `${top}/CuaDriver.app/`, `${top}/CuaDriver.app/Contents/MacOS/cua-driver`, ''].join('\n');
+  assert.equal(c.checkEntries(good, top), null);
+  assert.equal(c.checkEntries(`./${top}/CuaDriver.app/Contents/MacOS/cua-driver\n`, top), null);
+  assert.match(c.checkEntries(`${good}\n/etc/passwd`, top), /unexpected entry/);
+  assert.match(c.checkEntries(`${good}\n${top}/../../.zshrc`, top), /unexpected entry/);
+  assert.match(c.checkEntries(`${good}\nother/x`, top), /unexpected entry/);
+  assert.match(c.checkEntries(`${top}/cua-driver\n`, top), /no CuaDriver\.app/);
+  assert.match(c.checkEntries('', top), /empty/);
+  const args = c.macVerifyArgs('/A/CuaDriver.app');
+  assert.deepEqual(args.slice(0, 4), ['--verify', '--deep', '--strict', '-R']);
+  assert.equal(args[5], '/A/CuaDriver.app');
+  assert.equal(args[4], `=${c.MAC_REQUIREMENT}`);
+  for (const part of ['anchor apple generic', 'identifier "com.trycua.driver"', 'leaf[subject.OU] = "YCK386LBJ7"', '1.2.840.113635.100.6.1.13']) assert.ok(c.MAC_REQUIREMENT.includes(part), part);
+  assert.equal(c.linkAction(null), 'make');
+  assert.equal(c.linkAction({ isSymbolicLink: () => true }), 'replace');
+  assert.equal(c.linkAction({ isSymbolicLink: () => false }), 'leave', 'a file of the person\'s own stays');
+});
+
+/** A fake Mac: GitHub, tar, codesign, ditto, pgrep and the driver, with /Applications and the home in a temp folder. */
+function macWorld({ tamper = false, unsigned = false, evilEntry = false, readOnly = false, mcpRunning = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cua-mac-'));
+  const appsDir = path.join(dir, 'Applications');
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(appsDir);
+  fs.mkdirSync(home);
+  const v = '0.73.0';
+  const name = c.macTarName(v);
+  const tar = Buffer.from('tar bytes');
+  const sums = Buffer.from(`${hex(tar)}  ${name}\n`);
+  const list = [rel(`cua-driver-rs-v${v}`, 5, { assets: [{ name, browser_download_url: `https://x/${name}`, digest: `sha256:${hex(tar)}` }, { name: 'SHA256SUMS', browser_download_url: 'https://x/SHA256SUMS', digest: `sha256:${hex(sums)}` }] })];
+  const fetchImpl = async (url) => {
+    const body = url.includes('api.github.com') ? Buffer.from(JSON.stringify(url.includes('&page=1') ? list : [])) : url.endsWith('.tar.gz') ? (tamper ? Buffer.from('evil') : tar) : sums;
+    return { ok: true, status: 200, json: async () => JSON.parse(body.toString()), arrayBuffer: async () => body };
+  };
+  const ran = [];
+  const versionFile = (app) => path.join(app, 'Contents', 'MacOS', 'version');
+  const makeApp = (app, version, signed = true) => {
+    fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true });
+    fs.writeFileSync(path.join(app, 'Contents', 'MacOS', 'cua-driver'), 'bin');
+    fs.writeFileSync(versionFile(app), version);
+    if (signed) fs.writeFileSync(path.join(app, 'Contents', 'signed'), 'Cua AI, Inc.');
+  };
+  const run = async (bin, args, opts) => {
+    ran.push([bin, ...args]);
+    if (args[0] === '--version') {
+      const app = path.resolve(fs.realpathSync(bin), '..', '..', '..');
+      return fs.existsSync(versionFile(app)) ? { code: 0, out: `cua-driver ${fs.readFileSync(versionFile(app), 'utf8')}\n` } : { code: 1, out: '' };
+    }
+    if (bin === '/usr/bin/tar' && args[0] === '-tzf') {
+      assert.equal(fs.readFileSync(args[1]).toString(), tar.toString(), 'only the checked tarball is read');
+      const top = c.macTop(v);
+      return { code: 0, out: [`${top}/`, `${top}/CuaDriver.app/Contents/MacOS/cua-driver`, ...(evilEntry ? ['../x'] : [])].join('\n') };
+    }
+    if (bin === '/usr/bin/tar' && args[0] === '-xzf') {
+      makeApp(path.join(args[3], c.macTop(v), 'CuaDriver.app'), v, !unsigned);
+      return { code: 0, out: '' };
+    }
+    if (bin === '/usr/bin/codesign') return fs.existsSync(path.join(args.at(-1), 'Contents', 'signed')) ? { code: 0, out: '' } : { code: 3, out: 'test-requirement: code failed to satisfy specified code requirement(s)' };
+    if (bin === '/usr/bin/ditto') {
+      fs.cpSync(args[0], args[1], { recursive: true });
+      return { code: 0, out: '' };
+    }
+    if (bin === '/usr/bin/pgrep') return { code: mcpRunning ? 0 : 1, out: '' };
+    return { code: 0, out: '' }; // lsregister, stop
+  };
+  // Only the temp folder counts (never the real Homebrew or /usr/local of the machine running the test).
+  const exists = (p) => p.startsWith(dir) && fs.existsSync(p);
+  const logs = [];
+  let clock = NOW;
+  const keeper = c.createKeeper({ platform: 'mac', env: {}, stateFile: path.join(dir, 'state.json'), tmpRoot: dir, fetchImpl, run, exists, log: (m) => logs.push(m), now: () => clock, appsDir, home });
+  if (readOnly) fs.chmodSync(appsDir, 0o555);
+  return { keeper, dir, appsDir, home, ran, logs, makeApp, tick: (ms) => (clock += ms), app: path.join(appsDir, 'CuaDriver.app'), link: path.join(home, '.local', 'bin', 'cua-driver') };
+}
+
+test('Mac: a Mac without the driver gets Cua AI\'s app in /Applications and ~/.local/bin/cua-driver pointing into it', async () => {
+  const w = macWorld();
+  assert.equal(w.keeper.path(), null);
+  assert.deepEqual(await w.keeper.check(), { did: 'installed', version: '0.73.0' });
+  assert.equal(fs.readlinkSync(w.link), path.join(w.app, 'Contents', 'MacOS', 'cua-driver'));
+  assert.equal(w.keeper.path(), w.link);
+  assert.ok(w.ran.some((r) => r[0] === '/usr/bin/codesign' && r.at(-1).startsWith(w.dir) && !r.at(-1).startsWith(w.appsDir)), 'the unpacked app is checked before it goes in');
+  assert.ok(w.ran.some((r) => r[0] === '/usr/bin/codesign' && r.at(-1) === w.app), 'and again in place');
+  assert.ok(!w.ran.some((r) => r[0] === '/usr/bin/pgrep'), 'a first install stops no daemon');
+  assert.deepEqual(fs.readdirSync(w.appsDir), ['CuaDriver.app'], 'no backup left');
+  assert.deepEqual(fs.readdirSync(w.dir).filter((f) => f.startsWith('taskdesk-cua-')), [], 'the tarball is gone');
+  assert.equal((await w.keeper.check()).did, 'nothing', 'the same day: nothing more');
+});
+
+test('Mac: an update replaces the app, keeps a link of its own, and stops the old daemon only when no session uses it', async () => {
+  const w = macWorld({ mcpRunning: true });
+  w.makeApp(w.app, '0.72.0');
+  fs.mkdirSync(path.dirname(w.link), { recursive: true });
+  fs.symlinkSync(path.join(w.app, 'Contents', 'MacOS', 'cua-driver'), w.link);
+  assert.deepEqual(await w.keeper.check(), { did: 'updated', version: '0.73.0' });
+  assert.equal(fs.readFileSync(path.join(w.app, 'Contents', 'MacOS', 'version'), 'utf8'), '0.73.0');
+  assert.ok(!w.ran.some((r) => r[1] === 'stop'), 'a session still uses the old daemon');
+  // Later, with no session: the next check stops it.
+  const w2 = macWorld();
+  w2.makeApp(w2.app, '0.72.0');
+  fs.mkdirSync(path.dirname(w2.link), { recursive: true });
+  fs.symlinkSync(path.join(w2.app, 'Contents', 'MacOS', 'cua-driver'), w2.link);
+  await w2.keeper.check();
+  assert.ok(w2.ran.some((r) => r[0] === w2.link && r[1] === 'stop'), 'no session: stopped at once');
+});
+
+test('Mac: refused downloads, unsigned apps, entries outside the folder and a person\'s own app change nothing', async () => {
+  for (const [opts, why] of [[{ tamper: true }, /does not match SHA256SUMS/], [{ unsigned: true }, /not signed by Cua AI/], [{ evilEntry: true }, /unexpected entry/]]) {
+    const w = macWorld(opts);
+    const r = await w.keeper.check();
+    assert.equal(r.did, 'failed');
+    assert.match(r.error, why);
+    assert.deepEqual(fs.readdirSync(w.appsDir), [], 'nothing in /Applications');
+    assert.ok(!fs.existsSync(w.link));
+    assert.ok(!w.ran.some((r) => r[0] === '/usr/bin/ditto'));
+  }
+  const own = macWorld();
+  own.makeApp(own.app, '0.0.1', false);
+  fs.writeFileSync(path.join(own.dir, 'marker'), '');
+  const r = await own.keeper.check();
+  assert.match(r.error, /not Cua AI's signed release: left as it is/);
+  assert.equal(fs.readFileSync(path.join(own.app, 'Contents', 'MacOS', 'version'), 'utf8'), '0.0.1');
+});
+
+test('Mac: a standard account (no write access to /Applications) gets nothing and no prompt', { skip: process.getuid?.() === 0 ? 'root writes everywhere' : false }, async () => {
+  const w = macWorld({ readOnly: true });
+  const r = await w.keeper.check();
+  assert.equal(r.did, 'failed');
+  assert.match(r.error, /not writable for this account/);
+  assert.ok(!w.ran.some((x) => x[0] === '/usr/bin/tar'), 'nothing downloaded or unpacked');
+  fs.chmodSync(w.appsDir, 0o755);
 });
 
 /** A fake GitHub with one release and a fake unpack step that "unpacks" by writing the driver's folder. */

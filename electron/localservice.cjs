@@ -154,6 +154,20 @@ function mayRestart({ quitting, lastStart, now, gapMs = 10_000 }) {
 }
 
 /**
+ * Whether the app starts its own service when it starts: always while it shows that service (no server set,
+ * `selfService`); on the Mac also while it shows a server (`privateUrl`), in the background without a window, since
+ * the Mac's link to the server (server/macagent.ts, "Connect your computer") and the private side run in it. Before,
+ * only the Private window started it, so the Mac channel came up only after ⌥⌘P. Linux needs none with a server: its
+ * link to the server runs inside the app (computeragent.cjs) and it has no private side. The smoke test with a server
+ * makes no launchd job.
+ */
+function shouldStart({ bundle, selfService, platform = process.platform, privateUrl, smoke = false }) {
+  if (!bundle) return false;
+  if (selfService) return true;
+  return platform === 'darwin' && !!privateUrl && !smoke;
+}
+
+/**
  * Starts and keeps the app's service. `canReplace(url)` checks that the current launchd service can be restarted.
  * Returns { mode, retry(), stop() }: retry() (the start page's retry loop) starts a child again that ended; stop()
  * ends a child (launchd's job keeps running, like install.sh's).
@@ -297,4 +311,4 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   };
 }
 
-module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, start };
+module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, shouldStart, start };
