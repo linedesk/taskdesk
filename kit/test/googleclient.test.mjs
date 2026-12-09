@@ -7,10 +7,10 @@ import { builtinSecret, googleClient, GOOGLE_KEYS } from '../lib/googleclient.mj
 
 // A Taskdesk Cloud server's file (made up values).
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'))
-const file = path.join(dir, 'google-client.json')
+const file = path.join(dir, 'google.json')
 const cloud = { phone: '100-phone.apps.googleusercontent.com', desktop: { id: '100-desk.apps.googleusercontent.com', secret: 'GOCSPX-example' } }
 fs.writeFileSync(file, JSON.stringify(cloud))
-const on = { TASKDESK_GOOGLE_CLIENT_FILE: file }
+const on = { TASKDESK_OAUTH_DIR: dir }
 const none = () => null
 
 test('no Google client of Taskdesk in the repository (Google APIs terms 4(b)(1): none in open source projects)', () => {
@@ -18,7 +18,7 @@ test('no Google client of Taskdesk in the repository (Google APIs terms 4(b)(1):
 })
 
 test('a self-hosted install (no operator file) has no built-in client', () => {
-  const missing = { TASKDESK_GOOGLE_CLIENT_FILE: path.join(dir, 'nope.json') }
+  const missing = { TASKDESK_OAUTH_DIR: path.join(dir, 'nope') }
   assert.equal(googleClient(missing), null)
   assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, missing), null)
 })

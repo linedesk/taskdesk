@@ -111,12 +111,12 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
 
 test("providers: the Cloud's Google client from the operator's file, the server's own wins, off turns it off", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'));
-  const file = path.join(dir, 'google-client.json');
+  const file = path.join(dir, 'google.json');
   const shipped = '100-phone.apps.googleusercontent.com';
   fs.writeFileSync(file, JSON.stringify({ phone: shipped }));
   // A self-hosted server (no operator file): no Google without a client of its own.
-  assert.deepEqual(v.providers({ TASKDESK_GOOGLE_CLIENT_FILE: path.join(dir, 'nope.json') }), []);
-  const on = { TASKDESK_GOOGLE_CLIENT_FILE: file };
+  assert.deepEqual(v.providers({ TASKDESK_OAUTH_DIR: path.join(dir, 'nope') }), []);
+  const on = { TASKDESK_OAUTH_DIR: dir };
   const [g] = v.providers(on);
   assert.equal(g.id, 'google');
   assert.equal(g.clientId, shipped);
@@ -125,6 +125,7 @@ test("providers: the Cloud's Google client from the operator's file, the server'
   assert.equal(v.providers({ ...on, TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-own.apps.googleusercontent.com' })[0].clientId, '123-own.apps.googleusercontent.com');
   assert.deepEqual(v.providers({ ...on, TASKDESK_VAULT_GOOGLE_CLIENT_ID: 'off' }), []);
   assert.deepEqual(v.providers({ ...on, TASKDESK_GOOGLE_CLIENT: 'off' }), []);
+  assert.deepEqual(v.providers({ ...on, TASKDESK_CLOUD_CLIENTS: 'off' }), []);
 });
 
 test('providers: the Android app gets its own redirects', () => {

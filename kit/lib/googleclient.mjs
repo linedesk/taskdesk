@@ -1,31 +1,16 @@
-// Taskdesk's own Google OAuth clients, for Taskdesk Cloud only. Google's API terms (developers.google.com/terms,
-// 4(b)(1)) say a developer's credentials identify that developer's API client, must not be used by other API clients
-// and "may not be embedded in open source projects". So they are not in this repository, and a self-hosted install
-// uses a Google Cloud project of its own (kit/docs/connectors.md > Google). A Taskdesk Cloud server gets them from
-// its operator as a file outside the repository: /etc/taskdesk/google-client.json (TASKDESK_GOOGLE_CLIENT_FILE
-// overrides the path), shaped
+// Google's Taskdesk Cloud clients (kit/lib/cloudclients.mjs, docs/cloud-clients.md): the operator's
+// /etc/taskdesk/oauth/google.json, never in the repository, shaped
 //   { "phone": "<iOS client id>", "desktop": { "id": "<Desktop client id>", "secret": "<its secret>" } }
-//   - `phone`: the iOS client of the public phone app (protected connectors, server/vault.ts).
+//   - `phone`: the iOS client of the phone apps (protected connectors, server/vault.ts; Android signs in with the same
+//     client's redirect scheme, Google's Android client type has no browser redirect).
 //   - `desktop`: the Desktop client of the open Google connector (workspace-mcp, kit/recipes.json `google`).
-// The person's own client always wins, and TASKDESK_GOOGLE_CLIENT=off turns the file off.
-import fs from 'node:fs'
+// A self-hosted server has no such file: each install uses a Google Cloud project of its own
+// (kit/docs/connectors.md > Google). The person's own client always wins; TASKDESK_GOOGLE_CLIENT=off turns it off.
+import { cloudClient } from './cloudclients.mjs'
 
-export const GOOGLE_CLIENT_FILE = '/etc/taskdesk/google-client.json'
-
-const cache = new Map()
-/** The operator's clients (Taskdesk Cloud), or null: no file (every self-hosted install), unreadable, or turned off. */
+/** Google's Taskdesk Cloud clients, or null (not Taskdesk Cloud, or turned off). */
 export function googleClient(env = process.env) {
-  if (String(env.TASKDESK_GOOGLE_CLIENT ?? '').trim().toLowerCase() === 'off') return null
-  const file = env.TASKDESK_GOOGLE_CLIENT_FILE?.trim() || GOOGLE_CLIENT_FILE
-  if (!cache.has(file)) {
-    let v = null
-    try {
-      const j = JSON.parse(fs.readFileSync(file, 'utf8'))
-      if (j && typeof j === 'object') v = j
-    } catch {}
-    cache.set(file, v)
-  }
-  return cache.get(file)
+  return cloudClient('google', env)
 }
 
 /** The kit's key names of the open Google connector's client (one pair: both come from the same client). */
