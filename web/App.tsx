@@ -40,6 +40,7 @@ import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from 
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, RowMark } from "./icons.tsx";
+import { IconButton } from "./ui.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
@@ -469,6 +470,9 @@ export function App() {
   // The sidebar's one "Set up" item (AppsBox.tsx): hidden for good once the person closes it (their settings), and
   // 14 days after the first start (`setupBoxShown`); ⌘K "Show Set up in the sidebar" brings it back.
   const [appsClosed, setAppsClosed] = useState(true);
+  // The sidebar's "<computer> waits for your OK" notice can be hidden (×): it stays hidden for that computer on this
+  // device and shows again when another computer asks. Allow and Refuse stay in Your computer (⇧D).
+  const [macAskHidden, setMacAskHidden] = useState(() => store.get("mac-ask-hidden") ?? "");
   const [onboardedAt, setOnboardedAt] = useState<number | null>(null);
   const [setupForced, setSetupForced] = useState(false);
   // The UI language (web/i18n.ts): English or German, each person's own.
@@ -5680,12 +5684,26 @@ export function App() {
           />
         )}
         {server && <SiteLoginRequests />}
-        {server && macPage?.side === "server" && macPage.pending && (
-          <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your computer · ⇧D">
-            <span className="team-state" />
-            {macPage.pending.hostName ?? macPage.pending.name} waits for your OK to run your tasks
-            <kbd>⇧D</kbd>
-          </button>
+        {server && macPage?.side === "server" && macPage.pending && macPage.pending.id !== macAskHidden && (
+          <div className="logins-warn mac-warn has-close">
+            <button type="button" className="logins-warn-main" onClick={() => setMacOpen(true)} data-tip="Allow or refuse it in Your computer · ⇧D">
+              <span className="team-state" />
+              {macPage.pending.hostName ?? macPage.pending.name} waits for your OK to run your tasks
+              <kbd>⇧D</kbd>
+            </button>
+            <IconButton
+              size="sm"
+              label="Hide"
+              tip="Hide · it stays waiting in Your computer (⇧D)"
+              onClick={() => {
+                const id = macPage.pending?.id ?? "";
+                setMacAskHidden(id);
+                store.set("mac-ask-hidden", id);
+              }}
+            >
+              <I.close />
+            </IconButton>
+          </div>
         )}
         {mp && brokenLogins > 0 && (
           <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip="Connectors · ⇧L">
