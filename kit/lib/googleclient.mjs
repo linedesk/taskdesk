@@ -1,44 +1,40 @@
-// Taskdesk's own Google OAuth clients (kit/google-client.json), so no install needs a Google Cloud project of its
-// own for Gmail, Calendar and Drive:
-//   - `phone`: an iOS client for the public phone app (protected connectors, server/vault.ts). The Android app signs
-//     in with the same client's redirect scheme (Google's Android client type has no browser redirect).
-//   - `desktop`: a Desktop client for the open Google connector (workspace-mcp, kit/recipes.json `google`).
-// Client IDs and an installed app's secret are public by design (they ship inside every copy), so they live in the
-// repository. The person's own client always wins, and TASKDESK_GOOGLE_CLIENT=off turns the defaults off.
-// They are used only once `live` is true in the file (after Google's verification of the project); until then every
-// install keeps its own Google Cloud project, and TASKDESK_GOOGLE_CLIENT=on uses them anyway (tests, the team).
+// Taskdesk's own Google OAuth clients, for Taskdesk Cloud only. Google's API terms (developers.google.com/terms,
+// 4(b)(1)) say a developer's credentials identify that developer's API client, must not be used by other API clients
+// and "may not be embedded in open source projects". So they are not in this repository, and a self-hosted install
+// uses a Google Cloud project of its own (kit/docs/connectors.md > Google). A Taskdesk Cloud server gets them from
+// its operator as a file outside the repository: /etc/taskdesk/google-client.json (TASKDESK_GOOGLE_CLIENT_FILE
+// overrides the path), shaped
+//   { "phone": "<iOS client id>", "desktop": { "id": "<Desktop client id>", "secret": "<its secret>" } }
+//   - `phone`: the iOS client of the public phone app (protected connectors, server/vault.ts).
+//   - `desktop`: the Desktop client of the open Google connector (workspace-mcp, kit/recipes.json `google`).
+// The person's own client always wins, and TASKDESK_GOOGLE_CLIENT=off turns the file off.
 import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'google-client.json')
+export const GOOGLE_CLIENT_FILE = '/etc/taskdesk/google-client.json'
 
-let cached
-/**
- * The shipped clients, or null when turned off (TASKDESK_GOOGLE_CLIENT=off), not live yet (the file's `live`, unless
- * TASKDESK_GOOGLE_CLIENT=on) or the file is missing.
- */
+const cache = new Map()
+/** The operator's clients (Taskdesk Cloud), or null: no file (every self-hosted install), unreadable, or turned off. */
 export function googleClient(env = process.env) {
-  const mode = String(env.TASKDESK_GOOGLE_CLIENT ?? '').trim().toLowerCase()
-  if (mode === 'off') return null
-  if (cached === undefined) {
+  if (String(env.TASKDESK_GOOGLE_CLIENT ?? '').trim().toLowerCase() === 'off') return null
+  const file = env.TASKDESK_GOOGLE_CLIENT_FILE?.trim() || GOOGLE_CLIENT_FILE
+  if (!cache.has(file)) {
+    let v = null
     try {
-      cached = JSON.parse(fs.readFileSync(FILE, 'utf8'))
-    } catch {
-      cached = null
-    }
+      const j = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (j && typeof j === 'object') v = j
+    } catch {}
+    cache.set(file, v)
   }
-  if (!cached) return null
-  return cached.live === true || mode === 'on' ? cached : null
+  return cache.get(file)
 }
 
 /** The kit's key names of the open Google connector's client (one pair: both come from the same client). */
 export const GOOGLE_KEYS = ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET']
 
 /**
- * A built-in value for a key the person has not stored: Taskdesk's Desktop client, only while neither key of the
- * pair is stored (an own client ID never runs with our secret, or the other way round). `stored(name)` reads the
- * person's own store.
+ * A built-in value for a key the person has not stored: the Cloud's Desktop client, only while neither key of the
+ * pair is stored (an own client ID never runs with the Cloud's secret, or the other way round). `stored(name)` reads
+ * the person's own store.
  */
 export function builtinSecret(name, stored, env = process.env) {
   const i = GOOGLE_KEYS.indexOf(name)
