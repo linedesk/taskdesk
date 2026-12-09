@@ -444,4 +444,16 @@ export const DE_SETTINGS: Record<string, string> = {
   "Settings full screen": "Einstellungen im Vollbild",
   "Read the task while you change a setting": "Die Aufgabe lesen, während du etwas einstellst",
   "Settings beside the chat, or full screen": "Einstellungen neben dem Chat oder im Vollbild",
+  // Settings › Behavior on a server: local speech to text (web/ServerDictation.tsx)
+  "Speech to text on this server": "Spracherkennung auf diesem Server",
+  "Local speech to text": "Lokale Spracherkennung",
+  "whisper.cpp on this server: the mic works in every app without a key; about 600 MB on disk": "whisper.cpp auf diesem Server: Das Mikrofon funktioniert in jeder App ohne Schlüssel; etwa 600 MB auf der Festplatte",
+  "Install on this server": "Auf diesem Server installieren",
+  "Builds whisper.cpp and downloads its model as root (a few minutes); if speech to text was turned off here, Taskdesk restarts once and working tasks resume": "Baut whisper.cpp und lädt sein Modell als root (ein paar Minuten); war die Spracherkennung hier ausgeschaltet, startet Taskdesk einmal neu und laufende Aufgaben machen weiter",
+  "Installing local speech to text: a few minutes.": "Lokale Spracherkennung wird installiert: ein paar Minuten.",
+  "Installing…": "Wird installiert…",
+  "Works": "Funktioniert",
+  "Install failed": "Installation fehlgeschlagen",
+  "Turned off": "Ausgeschaltet",
+  "Not installed": "Nicht installiert",
 };

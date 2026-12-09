@@ -30,6 +30,7 @@ import {
 } from "./dialogs.tsx";
 import { here, setMode } from "./mode.ts";
 import { VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
+import { ServerDictation } from "./ServerDictation.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { chime, SOUND_OFF_KEY } from "./sound.ts";
@@ -4901,6 +4902,7 @@ export function App() {
                 </SetRow>
               )}
             </SetGroup>
+            {server && <ServerDictation flash={flash} />}
           </>
         );
       case "care": {
