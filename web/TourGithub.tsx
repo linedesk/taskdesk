@@ -9,6 +9,7 @@ import { I } from './icons.tsx';
 import { StarTick } from './StarPrompt.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
+import { Button } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 
 /** GitHub's page to install Taskdesk's GitHub App and pick the repositories (or change them later). */
@@ -113,9 +114,9 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <b>Repositories</b>
             <span>Agents only reach the ones you pick. Change them any time on GitHub.</span>
           </span>
-          <button type="button" className="btn tour-check-act" onClick={openRepos} title="Pick the repositories agents may use (R)">
-            Pick repositories <kbd>R</kbd>
-          </button>
+          <Button className="tour-check-act" kbd="R" onClick={openRepos} title="Pick the repositories agents may use (R)">
+            Pick repositories
+          </Button>
         </li>
       </ul>
     );
