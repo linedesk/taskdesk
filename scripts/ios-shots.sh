@@ -501,4 +501,6 @@ if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card no
 console.log("text ask: reply sent, card answered");'
 # Last: these switch the app to its in-app demo.
 if full; then issue_shots; fi
+# End the server, so a second run (SHOTS_ONLY=german in the iOS workflow) gets its port.
+kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
 cat "$OUT/server.log"
