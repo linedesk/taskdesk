@@ -43,7 +43,7 @@
     "button-raw": 3
   },
   "web/Artifact.tsx": {
-    "btn-class": 15,
+    "btn-class": 4,
     "button-raw": 2
   },
   "web/Artifacts.tsx": {
@@ -58,11 +58,9 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "btn-class": 7,
     "button-raw": 9
   },
   "web/Browser.tsx": {
-    "btn-class": 27,
     "button-raw": 4,
     "color-raw": 1,
     "svg-inline": 2
@@ -92,7 +90,6 @@
     "btn-class": 1
   },
   "web/DatePick.tsx": {
-    "button-raw": 6,
     "dialog-raw": 1
   },
   "web/Dock.tsx": {
@@ -106,7 +103,6 @@
     "dialog-raw": 1
   },
   "web/HireBot.tsx": {
-    "btn-class": 2,
     "button-raw": 5,
     "dialog-raw": 1
   },
@@ -114,18 +110,18 @@
     "part-class": 1
   },
   "web/InboxPage.tsx": {
-    "btn-class": 27,
+    "btn-class": 3,
     "button-raw": 4,
     "menu-raw": 1
   },
   "web/Issues.tsx": {
-    "btn-class": 10,
+    "btn-class": 1,
     "button-raw": 6,
     "color-raw": 2,
     "svg-inline": 4
   },
   "web/Lightbox.tsx": {
-    "button-raw": 7,
+    "button-raw": 1,
     "dialog-raw": 1
   },
   "web/LinkChoice.tsx": {
@@ -159,7 +155,7 @@
     "dialog-raw": 1
   },
   "web/ModelsPage.tsx": {
-    "btn-class": 8,
+    "btn-class": 1,
     "button-raw": 1,
     "part-class": 2
   },
@@ -217,7 +213,6 @@
   "web/Settings.tsx": {
     "btn-class": 5,
     "button-raw": 6,
-    "dialog-raw": 1,
     "part-class": 4
   },
   "web/SetupChecklist.tsx": {
@@ -228,7 +223,6 @@
     "btn-class": 2
   },
   "web/SidePane.tsx": {
-    "btn-class": 6,
     "button-raw": 3
   },
   "web/SideSort.tsx": {
@@ -254,7 +248,6 @@
     "button-raw": 1
   },
   "web/TaskPages.tsx": {
-    "btn-class": 6,
     "button-raw": 2
   },
   "web/Team.tsx": {
@@ -269,8 +262,7 @@
     "button-raw": 3
   },
   "web/Todos.tsx": {
-    "btn-class": 7,
-    "button-raw": 10
+    "button-raw": 6
   },
   "web/TourModel.tsx": {
     "btn-class": 19,
@@ -291,11 +283,11 @@
     "button-raw": 1
   },
   "web/WhatsApp.tsx": {
-    "btn-class": 8,
+    "btn-class": 2,
     "part-class": 2
   },
   "web/Widget.tsx": {
-    "btn-class": 10,
+    "btn-class": 1,
     "button-raw": 1,
     "color-raw": 8,
     "dialog-raw": 1
@@ -364,8 +356,7 @@
     "selector-dup": 6
   },
   "web/dialogs.tsx": {
-    "btn-class": 5,
-    "button-raw": 8,
+    "button-raw": 6,
     "part-class": 1
   },
   "web/jobs.tsx": {
@@ -378,12 +369,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 147,
+    "color-raw": 143,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 132,
+    "radius-raw": 129,
     "selector-dup": 11,
-    "styles-rule": 2708,
+    "styles-rule": 2698,
     "z-index-raw": 36
   }
 }
