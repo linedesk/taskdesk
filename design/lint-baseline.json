@@ -62,7 +62,6 @@
     "button-raw": 9
   },
   "web/Browser.tsx": {
-    "btn-class": 27,
     "button-raw": 4,
     "color-raw": 1,
     "svg-inline": 2
