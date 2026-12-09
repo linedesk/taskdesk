@@ -2358,7 +2358,7 @@ export function Chat(props: {
             </span>
           )}
           {(() => {
-            const nl = nowLine(task);
+            const nl = task.heavyWait ? nowLine(task) : null; // the plain Now line is not shown in the header
             return nl && (
               <span className={`now-chip ${task.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
                 <i className="now-dot" />
