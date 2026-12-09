@@ -124,8 +124,9 @@ struct ProviderUsage: Codable, Identifiable {
         sections.enumerated().sorted { a, b in
             let ra = ready(a.element), rb = ready(b.element)
             if ra != rb { return ra }
-            let c = label(a.element).localizedCompare(label(b.element))
-            if c != .orderedSame { return c == .orderedAscending }
+            // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
+            let ka = label(a.element).lowercased().filter { !$0.isWhitespace }, kb = label(b.element).lowercased().filter { !$0.isWhitespace }
+            if ka != kb { return ka < kb }
             return a.offset < b.offset
         }.map(\.element)
     }

@@ -106,7 +106,8 @@ object SettingsRules {
     /** The order of the sections (web/vendors.ts `vendorOrder`): no provider comes first by itself. Sections with
      *  something ready to use first, then the rest, each part by name. Empty sections are left out by the caller. */
     fun <S> vendorOrder(sections: List<S>, label: (S) -> String, ready: (S) -> Boolean): List<S> =
-        sections.sortedWith(compareBy<S> { if (ready(it)) 0 else 1 }.thenBy(String.CASE_INSENSITIVE_ORDER) { label(it) })
+        // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
+        sections.sortedWith(compareBy<S> { if (ready(it)) 0 else 1 }.thenBy { label(it).lowercase().filterNot { c -> c.isWhitespace() } })
 
     /** The text a list shows while no AI provider is set up (web/vendors.ts `NO_PROVIDER`): every provider named, none first. */
     const val NO_PROVIDER = "No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint."

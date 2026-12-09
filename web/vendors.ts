@@ -22,8 +22,11 @@ export type Section = { id: 'claude' | Vendor; label: string; ready: boolean };
 
 /** The order of the sections: no provider comes first by itself. Sections with something ready to use first, then
  * the rest, each part by name. A section with nothing in it is not shown at all (the caller leaves it out). */
+/** The name a section sorts by: lower case, no spaces, so every platform sorts the same ("OpenAI" before "Open source"). */
+export const nameKey = (label: string) => label.toLowerCase().replace(/\s+/g, '');
+
 export function vendorOrder<S extends Section>(sections: S[]): S[] {
-  return [...sections].sort((a, b) => Number(b.ready) - Number(a.ready) || a.label.localeCompare(b.label));
+  return [...sections].sort((a, b) => Number(b.ready) - Number(a.ready) || (nameKey(a.label) < nameKey(b.label) ? -1 : nameKey(a.label) > nameKey(b.label) ? 1 : 0));
 }
 
 /** The text a list shows while no AI provider is set up: every provider named, none first. */

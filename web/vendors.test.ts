@@ -101,4 +101,6 @@ test('sections are equals: ready ones first, then by name; Claude has no place o
     ]),
     ['claude', 'google', 'open'],
   );
+  // The same on every platform: no spaces, lower case, so OpenAI comes before Open source.
+  assert.deepEqual(order([{ id: 'open', label: 'Open source', ready: false }, { id: 'openai', label: 'OpenAI', ready: false }]), ['openai', 'open']);
 });
