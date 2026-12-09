@@ -1033,7 +1033,7 @@ export function App() {
         ?.setUpdateChannel?.(c)
         .then((now) => {
           setDesktopChannel(now ?? null);
-          if (say && now === c) flash(`The desktop app follows the server: ${channelName(c)}`);
+          if (say && now === c) flash(tr("The desktop app follows the server: {channel}", { channel: tr(channelName(c)) }));
         })
         .catch(() => {});
     },
@@ -6305,11 +6305,11 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         </SetRow>
       )}
       {desktop && trackWarning(s.channel, desktop) && (
-        <SetRow label="One track" tip="Server, desktop app and phone app belong on the same channel. Switching the channel here moves the server and this desktop app together; the phone app is switched in its store">
+        <SetRow label={tr("One track")} tip={tr("Server, desktop app and phone app belong on the same channel. Switching the channel here moves the server and this desktop app together; the phone app is switched in its store")}>
           <Badge tone="warn">{trackWarning(s.channel, desktop)}</Badge>
           {s.channel && onMatch && (
             <Button size="sm" onClick={() => onMatch(s.channel!)}>
-              Match the server ({channelName(s.channel)})
+              {tr("Match the server ({channel})", { channel: tr(channelName(s.channel)) })}
             </Button>
           )}
         </SetRow>
