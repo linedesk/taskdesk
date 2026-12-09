@@ -145,6 +145,7 @@ async function api(): Promise<Router> {
     import('./routes/sitelogins.ts'),
     import('./routes/passwords.ts'),
     import('./routes/todos.ts'),
+    import('./routes/sounds.ts'),
     import('./routes/inbox.ts'),
     import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
@@ -158,6 +159,7 @@ async function api(): Promise<Router> {
     import('./routes/memory.ts'),
     import('./routes/care.ts'),
     import('./routes/computerimport.ts'),
+    import('./routes/joinhandover.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;
@@ -186,11 +188,11 @@ export function appApiCalls(src?: string): { name: string; method: string; path:
 }
 
 /** One API call in process, as `ctx`: the route runs exactly as for a request from the app, in the person's scope. */
-export async function callApi(ctx: Ctx, method: ApiMethod, path: string, body?: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+export async function callApi(ctx: Ctx, method: ApiMethod, path: string, body?: Record<string, unknown>, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown }> {
   // The same server-wide rule as the HTTP entry (index.ts adminOnly): places are the admin's to change.
   if (method !== 'GET' && path.split('?')[0].split('/').filter(Boolean)[1] === 'places' && !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin can change this.' } };
   const raw = method === 'GET' ? '' : JSON.stringify(body ?? {});
-  const req = Object.assign(Readable.from(raw ? [Buffer.from(raw)] : []), { method, url: path, headers: { 'x-taskdesk': '1', 'content-type': 'application/json' } });
+  const req = Object.assign(Readable.from(raw ? [Buffer.from(raw)] : []), { method, url: path, headers: { ...headers, 'x-taskdesk': '1', 'content-type': 'application/json' } });
   let status = 0;
   let out = '';
   const res = {
@@ -717,7 +719,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'use_provider',
-      `Make new tasks${multi ? ` of ${n}` : ''} run on a provider and model (id from list_accounts: claude, openrouter, codex, ollama, …; provider "auto" = Automatic: Taskdesk picks Opus or Sonnet per task). With thisTask: true, move only this task (it goes on there from the next message). Other tasks stay where they are.`,
+      `Make new tasks${multi ? ` of ${n}` : ''} run on a provider and model (id from list_accounts: claude, openrouter, codex, ollama, …; provider "auto" = Automatic: Taskdesk picks one of the person's subscriptions (their order or the one with the most room left) and its strong or fast model per task). With thisTask: true, move only this task (it goes on there from the next message). Other tasks stay where they are.`,
       { provider: z.string(), model: z.string().optional().describe('Model id; default: the first model of the provider'), thisTask: z.boolean().optional() },
       async (args) => {
         if (args.thisTask) return call('POST', `/api/tasks/${taskId}/model`, { provider: args.provider, model: args.model });

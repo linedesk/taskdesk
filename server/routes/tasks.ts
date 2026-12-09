@@ -20,7 +20,7 @@ import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, fork
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
-import { defaultProvider } from '../modelready.ts';
+import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
@@ -51,6 +51,7 @@ import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
+import { claudeCodeReply } from '../movedsignin.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00" (the server's time zone). */
@@ -107,8 +108,8 @@ async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remin
  *  still exists. A part of an automatic task is automatic too: the router picks for it. */
 async function sameModel(task: Task): Promise<{ want: string; routed: boolean; model: string } | { error: string }> {
   const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-  const routed = !!task.route && want === 'claude';
-  const model = routed ? ROUTE_START : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+  const routed = !!task.route && subscriptionOf(getProvider(want), task.owner ?? currentPerson());
+  const model = routed ? (getProvider(want).kind === 'claude' ? ROUTE_START : '') : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
   if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.` };
   return { want, routed, model };
 }
@@ -487,6 +488,20 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     return { status: r.status, body: r.body };
   }
+  if (p.kind === 'security') {
+    // Closing or opening SSH on the server: only the person (an admin), never an agent.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    patchEvent(task.id, card.id, { answered: true });
+    if (choice !== 'security-yes') {
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
+    requestSecurity(p.action);
+    void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
@@ -702,17 +717,17 @@ export function register(router: Router) {
         if (me && cwd && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
         if (!cwd || !fs.existsSync(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
         const use = getSettings().use;
-        // An install without a Claude login and no saved default: the first other provider that is set up (modelready.ts).
         const def = defaultProvider(currentPerson());
-        const other = !use && def.provider !== 'claude' ? def.provider : null;
-        // Automatic (modelroute.ts, Claude models): asked for, or the default (no saved default, no model or provider given).
-        const auto = !other && (isAuto(body) || (!use && !body.provider && !(typeof body.model === 'string' && body.model)));
+        // Automatic (modelroute.ts): asked for, or the default (no saved default, no model or provider given). It starts
+        // on the person's first ready subscription; the router then picks the subscription and its strong or fast model.
+        const start = autoStart(currentPerson());
+        const auto = !!start && (isAuto(body) || (!use && !body.provider && !(typeof body.model === 'string' && body.model)));
         const given = isAuto(body) ? '' : String(body.provider || '');
-        const fallback = auto ? 'claude' : String(given || use?.provider || other || 'claude');
-        const want = given && !auto ? fallback : auto ? 'claude' : inferProvider(isAuto(body) ? undefined : body.model, fallback);
+        const fallback = String(given || use?.provider || def.provider);
+        const want = auto ? start!.provider : given ? fallback : inferProvider(isAuto(body) ? undefined : body.model, fallback);
         if (!listProviders().some((p) => p.id === want)) return json(res, 400, { error: `No provider "${want}". Add it in ⇧A first.` });
         const provider = want;
-        const model = auto ? ROUTE_START : await modelFor(getProvider(provider), typeof body.model === 'string' && body.model && !isAuto(body) ? body.model : provider === use?.provider ? use.model : undefined);
+        const model = auto ? start!.model : await modelFor(getProvider(provider), typeof body.model === 'string' && body.model && !isAuto(body) ? body.model : provider === use?.provider ? use.model : undefined);
         if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
         // Multiplayer: this server, or the person's own Mac (macplace.ts).
         const place = me ? (body.place === MAC_PLACE ? MAC_PLACE : 'mac') : String(body.place || getSettings().place || 'mac');
@@ -848,6 +863,10 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           if (!picked) return json(res, 400, { error: 'Empty reply' });
+          // The code from claude.ai for the moved session's sign-in card (movedsignin.ts): it goes to the sign-in, never
+          // to an agent.
+          const signIn = claudeCodeReply(ctx, task.id, typeof body.askId === 'string' ? body.askId : undefined, picked);
+          if (signIn) return json(res, signIn.status, signIn.body);
           // A merge or split card (streams.ts): Taskdesk answers it, not the agent. Only its buttons answer it; other
           // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;
@@ -989,10 +1008,12 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'model') {
-          // Automatic again: Claude, and the router picks before the next turn.
+          // Automatic again: the router picks the subscription and its model before the next turn.
           if (isAuto(body)) {
             if (task.route) return json(res, 200, { ok: true });
-            updateTask(task.id, { provider: undefined, model: ROUTE_START, route: { pick: 'pending' } });
+            const start = autoStart(task.owner ?? currentPerson());
+            if (!start) return json(res, 400, { error: 'Automatic needs a subscription that is ready: Claude, ChatGPT (Codex) or Google (Antigravity). Add one in ⇧A.' });
+            updateTask(task.id, { provider: start.provider === 'claude' ? undefined : start.provider, model: start.model, route: { pick: 'pending' } });
             activity(task.id, 'provider', 'Model: Automatic', { by: byOf(ctx, task.id) });
             return json(res, 200, { ok: true });
           }

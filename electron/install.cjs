@@ -4,6 +4,8 @@
 // relaunches it from there; the new app then ejects the disk image it came from. A person who drags the app into
 // Applications by hand never sees it. Pure parts here (no Electron), tested in install.test.cjs; main.cjs runs them.
 
+const { t: L, esc, getLang } = require('./i18n.cjs');
+
 /** The page navigates here when the person presses Install and open (or ↵); main.cjs catches it. */
 const INSTALL_URL = 'taskdesk-install://now';
 /** …and here for "Not now" (Esc): the app goes on from where it is, as before. */
@@ -83,30 +85,31 @@ function safeVolume(v) {
 function conflictQuestion(type) {
   if (type === 'existsAndRunning')
     return {
-      message: 'Taskdesk is already open',
-      detail: 'Quit it and install the new one?',
-      buttons: ['Quit and install', 'Cancel'],
+      message: L('Taskdesk is already open'),
+      detail: L('Quit it and install the new one?'),
+      buttons: [L('Quit and install'), L('Cancel')],
     };
   return true; // an older copy that is not running: replaced
 }
 
 /** The window's state as the page shows it. `phase`: ask, installing, failed. */
 function installState({ phase = 'ask', error = '' } = {}) {
-  if (phase === 'installing') return { phase, title: 'Installing Taskdesk…', body: 'Taskdesk opens again from your Applications folder in a moment.', button: null };
+  if (phase === 'installing') return { phase, title: L('Installing Taskdesk…'), body: L('Taskdesk opens again from your Applications folder in a moment.'), button: null };
   if (phase === 'failed')
     return {
       phase,
-      title: 'Taskdesk could not be installed',
-      body: `${error ? `${error} ` : ''}Drag Taskdesk into your Applications folder instead, then open it from there.`,
-      button: 'Try again',
+      title: L('Taskdesk could not be installed'),
+      body: `${error ? `${L(error)} ` : ''}${L('Drag Taskdesk into your Applications folder instead, then open it from there.')}`,
+      button: L('Try again'),
     };
-  return { phase: 'ask', title: 'Install Taskdesk', body: 'Taskdesk goes into your Applications folder, starts at login and updates itself.', button: 'Install and open' };
+  return { phase: 'ask', title: L('Install Taskdesk'), body: L('Taskdesk goes into your Applications folder, starts at login and updates itself.'), button: L('Install and open') };
 }
 
 /** The install page as a data: URL, in the look of the start page (connect.cjs). It updates through window.tdState. */
 function installPage(state) {
+  const h = (key) => esc(L(key));
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Install Taskdesk</title><style>
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Install Taskdesk')}</title><style>
   :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --btn:#2b2724; --btnink:#fafaf8; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
   * { box-sizing:border-box }
@@ -141,9 +144,9 @@ function installPage(state) {
   <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
   <h1 id="t"></h1><p id="b"></p>
   <button id="go" type="button"><span id="gl"></span><kbd>↵</kbd></button>
-  <p class="note" id="n">Your Mac may ask for your password.</p>
-  <div class="busy" id="w" hidden><span class="spin"></span>Moving to Applications…</div>
-  <div><button id="l" class="later" type="button" title="Open Taskdesk from here this time">Not now<kbd>esc</kbd></button></div>
+  <p class="note" id="n">${h('Your Mac may ask for your password.')}</p>
+  <div class="busy" id="w" hidden><span class="spin"></span>${h('Moving to Applications…')}</div>
+  <div><button id="l" class="later" type="button" title="${h('Open Taskdesk from here this time')}">${h('Not now')}<kbd>esc</kbd></button></div>
 </div>
 <script>
   let s = ${json};

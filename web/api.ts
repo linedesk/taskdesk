@@ -1,4 +1,5 @@
 import type { Reaction } from './reactions.ts';
+import { serverText, t as tr } from './i18n.ts';
 // Client side of the Taskdesk service.
 import type { FeatureSettings } from './features.ts';
 import { withUndo } from './undoapi.ts';
@@ -21,8 +22,8 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
 /** The Now line of a working task: a wait for a heavy-job slot comes first (it explains why nothing moves). */
 export function nowLine(t: Pick<Task, "busy" | "now" | "heavyWait">): { text: string; step?: number; of?: number; title?: string } | null {
   if (!t.busy) return null;
-  if (t.heavyWait) return { text: `Waiting for a heavy-job slot (${t.heavyWait.inUse} of ${t.heavyWait.slots} in use)`, title: `This server runs at most ${t.heavyWait.slots} heavy commands at once (type checks, linters, tests, builds). Waiting: ${t.heavyWait.label}` };
-  return t.now ?? null;
+  if (t.heavyWait) return { text: tr('Waiting for a heavy-job slot ({inUse} of {slots} in use)', { inUse: t.heavyWait.inUse, slots: t.heavyWait.slots }), title: tr('This server runs at most {slots} heavy commands at once (type checks, linters, tests, builds). Waiting: {label}', { slots: t.heavyWait.slots, label: t.heavyWait.label }) };
+  return t.now ? { ...t.now, text: serverText(t.now.text) } : null;
 }
 
 export type Task = {
@@ -130,6 +131,8 @@ export type Task = {
   parentTaskId?: string | null;
   /** A side chat (web/sidechats.ts): the main task it belongs to; it shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
+  /** The nightly care task: its idle row stays out of Needs you and Working (web/view.ts quietAway). */
+  quiet?: boolean;
   /** How many agent mails led to this task. */
   mailHop?: number;
 };
@@ -335,6 +338,24 @@ async function voice(wav: Blob): Promise<{ id: string; seconds: number }> {
   return data as { id: string; seconds: number };
 }
 
+/** A sound everyone on this Taskdesk can pick for "Sound when a task needs you" (server/sounds.ts). */
+export type SharedSound = { id: string; name: string; by?: string; at: number; mine: boolean; /** the one who added it, or an admin */ removable?: boolean };
+
+async function addSound(file: File): Promise<SharedSound> {
+  if (viewOnly) throw new Error(VIEW_ONLY);
+  const res = await fetch(`/api/sounds?name=${encodeURIComponent(file.name || 'sound')}`, { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'application/octet-stream' }, body: file });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+  return { ...(data as SharedSound), mine: true, removable: true };
+}
+
+/** A shared sound's audio, to decode and play. */
+async function soundBytes(id: string): Promise<ArrayBuffer> {
+  const res = await fetch(`/api/sounds/${encodeURIComponent(id)}`, { headers: { 'x-taskdesk': '1' } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
 async function upload(file: File): Promise<Upload> {
   if (viewOnly) throw new Error(VIEW_ONLY);
   const res = await fetch(`/api/upload?name=${encodeURIComponent(file.name || 'pasted.png')}`, { method: 'POST', headers: { 'x-taskdesk': '1' }, body: file });
@@ -381,6 +402,11 @@ export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[
 const rawApi = {
   upload,
   voice,
+  /** Shared sounds for "Sound when a task needs you": list, add, the audio, remove. */
+  sounds: () => call<SharedSound[]>('GET', '/api/sounds'),
+  addSound,
+  soundBytes,
+  removeSound: (id: string) => call('DELETE', `/api/sounds/${encodeURIComponent(id)}`),
   /** Whether this Taskdesk has speech to text (voice messages need it). */
   speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
@@ -402,6 +428,12 @@ const rawApi = {
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
   setServerUpdate: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
+  // The server's security hardening (server/serversecurity.ts, scripts/server/secure.sh): firewall, updates, SSH only
+  // over the private network where that works, the open ports. Admins (and their agents: the setup item `security`).
+  /** Shared server, admins: rename another person (everyone renames themselves with saveSettings({name})). */
+  renamePerson: (id: string, name: string) => call<{ id: string; name: string }>('POST', `/api/people/${encodeURIComponent(id)}`, { name }),
+  serverSecurity: () => call<{ installed: boolean; state?: string; message?: string; ssh?: string; hardened?: boolean; ports?: { proto: string; port: number; addr: string; exposure: string; what?: string }[] }>('GET', '/api/server-security'),
+  serverSecurityRun: (action: 'check' | 'apply' | 'undo', closeSsh?: boolean) => call<{ installed: boolean; pending?: string }>('POST', '/api/server-security', { action, ...(closeSsh ? { closeSsh } : {}) }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
   version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
   /** This computer's own update channel (Mac mode; a server uses setServerUpdate). */
@@ -435,7 +467,7 @@ const rawApi = {
   removePlace: (id: string) => call('POST', `/api/places/${id}/remove`, {}),
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
-  providers: () => call<{ providers: ProviderStatus[]; use: Use }>('GET', '/api/providers'),
+  providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers'),
   addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; models?: string[] }) => call<ProviderStatus>('POST', '/api/providers', body),
   updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
   removeProvider: (id: string) => call('POST', `/api/providers/${id}/delete`, {}),
@@ -683,7 +715,7 @@ const rawApi = {
   webPushSubscribe: (subscription: PushSubscriptionJSON, name: string) => call<{ ok: true }>('POST', '/api/webpush', { subscription, name }),
   webPushRemove: (endpoint: string) => call<{ ok: true }>('POST', '/api/webpush/remove', { endpoint }),
   webPushTest: (endpoint: string) => call<{ ok: boolean; status: number }>('POST', '/api/webpush/test', { endpoint }),
-  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; fallback?: Partial<Fallback> }) => call<Settings>('POST', '/api/settings', body),
   /** Taskdesk memory (server/memory.ts, docs/memory.md): the person's one store every engine shares. */
   memory: () => call<MemoryState>('GET', '/api/memory'),
   memoryNote: (name: string) => call<MemoryNote>('GET', `/api/memory/notes/${encodeURIComponent(name)}`),
@@ -723,7 +755,7 @@ const rawApi = {
     const res = await fetch('/api/chromebridge/download', { headers: { 'x-taskdesk': '1' } });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(data.error ?? `Download failed (HTTP ${res.status})`);
+      throw new Error(data.error ?? tr('Download failed (HTTP {status})', { status: res.status }));
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -949,7 +981,9 @@ export type MemoryHit = { name: string; description: string; type: string | null
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
 export type Language = 'en' | 'de';
-export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean };
+/** The order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out (server/fallback.ts). */
+export type Fallback = { by: 'order' | 'room'; order: string[] };
+export type Settings = { fallback?: Fallback; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean };
 /** How the sidebar lists tasks (server/settings.ts Sidebar). */
 export type Sidebar = { sort: 'list' | 'groups' | 'folders'; folders: string[]; taskFolders: Record<string, string> };
 /** How Automatic picks (server/modelroute.ts). */

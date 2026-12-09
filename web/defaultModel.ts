@@ -1,9 +1,10 @@
 // Pure helpers for the default model cache and NewSession's model resolution (tested in defaultModel.test.ts).
 import type { Model, ProviderKind, ProviderStatus } from './api.ts';
+import { t } from './i18n.ts';
 
 export type ModelPick = { provider: string; model: string };
 
-/** "Automatic" (server/modelroute.ts): Taskdesk picks Opus or Sonnet per task. */
+/** "Automatic" (server/modelroute.ts): Taskdesk picks a subscription and its strong or fast model per task. */
 export const AUTO_PICK: ModelPick = { provider: 'auto', model: 'auto' };
 export const isAutoPick = (p: ModelPick | null | undefined): boolean => !!p && (p.provider === 'auto' || p.model === 'auto');
 
@@ -65,13 +66,13 @@ export function formatModelName(
   p: ModelPick,
   saved?: SavedDefault | null,
 ): string {
-  if (isAutoPick(p)) return 'Automatic';
+  if (isAutoPick(p)) return t('Automatic');
   const pid = p.provider || 'claude';
   const m = models.find((x) => x.provider === pid && x.id === p.model);
   const prov = providers.find((x) => x.id === pid);
   const savedLabel = !m && saved && saved.use.provider === pid && saved.use.model === p.model ? saved.modelLabel : undefined;
   const savedProv = !prov && saved && saved.use.provider === pid ? saved.providerName : undefined;
-  const raw = m?.label ?? savedLabel ?? (p.model || 'Default model');
+  const raw = m?.label ?? savedLabel ?? (p.model || t('Default model'));
   const name = raw.includes('/') ? raw.split('/').slice(1).join('/') : raw;
   return !p.provider || p.provider === 'claude' ? name : `${name} · ${prov?.name ?? savedProv ?? p.provider}`;
 }

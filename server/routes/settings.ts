@@ -2,7 +2,9 @@
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { getSettings, languageOf, memoryModeOf, saveSettings, sidebarOf, useMacOf } from '../settings.ts';
+import { NAME_RULE, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, sidebarOf, useMacOf } from '../settings.ts';
+import { broadcast } from '../store.ts';
+import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -74,6 +76,12 @@ export function register(router: Router) {
           if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return json(res, 400, { error: 'routeMode must be economy, balanced or quality' });
           return json(res, 200, saveSettings({ routeMode: body.routeMode as RouteMode }));
         }
+        // The order of the person's subscriptions (Automatic, and which one takes over at a limit): each person's own.
+        if (body.fallback && typeof body.fallback === 'object' && Object.keys(body).length === 1) {
+          const by = (body.fallback as { by?: unknown }).by;
+          if (by !== undefined && by !== 'order' && by !== 'room') return json(res, 400, { error: 'fallback.by must be order or room' });
+          return json(res, 200, saveSettings({ fallback: fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) }) }));
+        }
         // When new turns go to the person's paired computer (placement.ts) is each person's own too.
         if (typeof body.useMac === 'string' && Object.keys(body).length === 1) {
           if (!['off', 'busy', 'prefer'].includes(body.useMac)) return json(res, 400, { error: 'useMac must be off, busy or prefer' });
@@ -107,6 +115,16 @@ export function register(router: Router) {
         // Which side products show (web/features.ts): each person's own.
         if (body.features && typeof body.features === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
+        // Multiplayer: the name is each person's own (people.json, `setOwnName`), also with the tour's `onboarded`.
+        // On a shared server a name is how people see each other: never an agent's (also not the person's own agent).
+        if (isMultiplayer() && typeof body.name === 'string' && (ctx.actor.kind === 'agent' || ctx.via)) return json(res, 403, { error: 'Only the person changes their name.' });
+        if (isMultiplayer() && typeof body.name === 'string') {
+          if (!actingPerson(ctx)) return json(res, 403, { error: 'You are not a person of this server.' });
+          if (body.name.trim() && !setOwnName(body.name)) return json(res, 400, { error: NAME_RULE });
+          delete body.name;
+          broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+          if (!Object.keys(body).length) return json(res, 200, getSettings());
+        }
         if (!isAdmin(ctx)) {
           if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));
           if (Object.keys(body).length) return json(res, 403, { error: 'Only an admin can change the settings.' });
@@ -120,6 +138,7 @@ export function register(router: Router) {
         if (typeof body.awakeServer === 'boolean') patch.awakeServer = body.awakeServer;
         if (typeof body.awakeComputerUse === 'boolean') patch.awakeComputerUse = body.awakeComputerUse;
         const saved = saveSettings(patch);
+        if (patch.name !== undefined) broadcast({ type: 'me' });
         if (patch.keepAwake !== undefined || patch.awakeServer !== undefined || patch.awakeComputerUse !== undefined) awakeSettingChanged();
         return json(res, 200, saved);
       }

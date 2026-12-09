@@ -6,15 +6,15 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type Task, type WorkflowJob } from "./api.ts";
 import { Page } from "./Page.tsx";
 import { I, RowMark } from "./icons.tsx";
-import { useT } from "./i18n.ts";
+import { serverText, useT, whenAt } from "./i18n.ts";
 import { ago } from "./md.tsx";
 import { RepeatPicker } from "./Repeat.tsx";
 import { cronWords, fromCron, toCron, type Tr } from "./repeat.ts";
 import { rowMark } from "./rowstatus.ts";
-import { whenText } from "./when.ts";
 import { needsYou, viewOf } from "./view.ts";
 import { isTyping } from "./typing.ts";
 import { undoable } from "./undo.ts";
+import { Empty } from "./ui.tsx";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -40,7 +40,7 @@ function Row({ t, now, where, owner, onOpen, pill, meta, when, action }: Omit<Co
       <button type="button" className="tp-main" onClick={() => onOpen(t)}>
         <RowMark mark={rowMark(t, viewOf(t, now), needsYou(t))} />
         <span className="tp-text">
-          <span className="tp-title">{t.bot?.name?.trim() || t.title}</span>
+          <span className="tp-title">{t.bot?.name?.trim() || serverText(t.title)}</span>
           <span className="tp-meta">
             {pill}
             {who && <span>{who}</span>}
@@ -57,11 +57,12 @@ function Row({ t, now, where, owner, onOpen, pill, meta, when, action }: Omit<Co
 
 export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; onBackNow: (t: Task) => void }) {
   // Soonest back first.
+  const tr = useT();
   const rows = [...tasks].sort((a, b) => (a.remindAt ?? Infinity) - (b.remindAt ?? Infinity));
   return (
-    <Page title="Later" lede="Tasks you put away until a time. Each one comes back to Needs you by itself." onBack={c.onBack} back={false} className="tp-pg">
+    <Page title={tr("Later")} lede={tr("Tasks you put away until a time. Each one comes back to Needs you by itself.")} onBack={c.onBack} back={false} className="tp-pg">
       {rows.length === 0 ? (
-        <p className="tp-empty">Nothing for later. Press H on a task to hide it until a time.</p>
+        <Empty>{tr("Nothing for later. Press H on a task to hide it until a time.")}</Empty>
       ) : (
         <div className="tp-list">
           {rows.map((t) => (
@@ -69,10 +70,10 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
               key={t.id}
               t={t}
               {...c}
-              when={t.remindAt ? `back ${whenText(t.remindAt, c.now)}` : ""}
+              when={t.remindAt ? tr("back {when}", { when: whenAt(t.remindAt, c.now) }) : ""}
               action={
-                <button type="button" className="btn tp-act" onClick={() => onBackNow(t)} data-tip="Bring it back to Needs you now">
-                  Back now
+                <button type="button" className="btn tp-act" onClick={() => onBackNow(t)} data-tip={tr("Bring it back to Needs you now")}>
+                  {tr("Back now")}
                 </button>
               }
             />
@@ -91,7 +92,7 @@ type JobRow = { t: Task; j: WorkflowJob };
 
 /** How the last run ended, in a few words. */
 const lastWords = (j: WorkflowJob, tr: Tr) => {
-  const since = (ms: number) => (ago(ms) === "now" ? tr("just now") : tr("{t} ago", { t: ago(ms) }));
+  const since = (ms: number) => (ago(ms) === tr("now") ? tr("just now") : tr("{t} ago", { t: ago(ms) }));
   if (j.last) {
     const how = j.last.end === "failed" ? tr("failed") : j.last.end === "quiet" ? tr("nothing new") : tr("reported");
     const text = j.last.text?.trim();
@@ -176,7 +177,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
         </button>
       </div>
       {rows.length === 0 ? (
-        <p className="tp-empty">{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</p>
+        <Empty>{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</Empty>
       ) : (
         <div className="tp-list" role="list">
           {rows.map((r, i) => {
@@ -184,7 +185,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
             const k = key(r);
             const on = !!cur && key(cur) === k;
             const name = jobName(j);
-            const taskName = t.bot?.name?.trim() || t.title;
+            const taskName = t.bot?.name?.trim() || serverText(t.title);
             const who = c.owner(t);
             return (
               <div key={k} role="listitem" className={`tp-row sch-row${on ? " sel" : ""}${j.paused ? " paused" : ""}`} onMouseDown={() => setSel(i)}>
@@ -201,7 +202,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                     </span>
                     <span className="sch-runs">
                       <span>
-                        {tr("Next")}: {j.paused ? tr("paused") : whenText(j.nextRunAt, c.now)}
+                        {tr("Next")}: {j.paused ? tr("paused") : whenAt(j.nextRunAt, c.now)}
                       </span>
                       <span className={j.last?.end === "failed" ? "bad" : ""}>
                         {tr("Last")}: {lastWords(j, tr)}
@@ -229,7 +230,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                         onDone={(rp) => {
                           setEditing(null);
                           const cron = toCron(rp);
-                          if (cron && cron !== j.cron) void undoable(`Changed the schedule of ${name}`, () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron)).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
+                          if (cron && cron !== j.cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron)).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
                         }}
                       />
                     )}

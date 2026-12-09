@@ -1,7 +1,10 @@
 // German translations for the Taskdesk web and desktop UI.
 // Keys are the English source strings passed to t(...); a missing key shows the English text.
 // Keep placeholders like {name} and {n} identical. Informal "du", like most German apps.
-export const DE: Record<string, string> = {
+import { PARTS } from './de/index.ts';
+
+// The core strings (account menu, sidebar, settings sections). The rest lives per area in ./de/*.ts.
+export const DE_CORE: Record<string, string> = {
   // Account menu and footer
   'Settings': 'Einstellungen',
   'Usage': 'Nutzung',
@@ -32,6 +35,10 @@ export const DE: Record<string, string> = {
   'Error': 'Fehler',
   'Your turn': 'Du bist dran',
   'Archive': 'Archiv',
+  // Same English, other German: the key carries a context after ## (web/i18n.ts englishOf).
+  'Archive##verb': 'Archivieren',
+  'Next##step': 'Weiter',
+  'Start##verb': 'Starten',
   'Later': 'Später',
   'Workflows': 'Workflows',
   'Flows': 'Flows',
@@ -47,8 +54,7 @@ export const DE: Record<string, string> = {
   free: 'frei',
   'This computer': 'Dieser Computer',
   'Get the Taskdesk apps': 'Hol dir die Taskdesk-Apps',
-  'desktop app': 'Desktop-App',
-  'phone app': 'Handy-App',
+  'Desktop app': 'Desktop-App',
   'Install': 'Installieren',
   'Connect': 'Verbinden',
   'To-dos': 'To-dos',
@@ -169,6 +175,16 @@ export const DE: Record<string, string> = {
   'Set on the phone': 'Am Handy eingestellt',
   'Share this number': 'Diese Nummer teilen',
   'Shortcut hints': 'Hinweise zu Tastenkürzeln',
+  'Sound when a task needs you': 'Ton, wenn eine Aufgabe dich braucht',
+  'Sound': 'Ton',
+  'Pick and play': 'Auswählen und abspielen',
+  'Remove': 'Entfernen',
+  'Remove this sound for everyone': 'Diesen Ton für alle entfernen',
+  'Add a sound…': 'Ton hinzufügen…',
+  'An MP3, WAV or M4A up to 1 MB; everyone on this Taskdesk can pick it': 'MP3, WAV oder M4A bis 1 MB; alle auf diesem Taskdesk können ihn wählen',
+  'Pick and play · you shared it': 'Auswählen und abspielen · von dir geteilt',
+  'Pick and play · shared on this Taskdesk': 'Auswählen und abspielen · auf diesem Taskdesk geteilt',
+  'On a question, Done or an error; pick the sound below or add one for everyone here; this device': 'Bei einer Frage, Fertig oder einem Fehler; Ton unten wählen oder einen für alle hier hinzufügen; dieses Gerät',
   'Show Bots': 'Bots anzeigen',
   'Signed in as': 'Angemeldet als',
   'The number Taskdesk uses': 'Die Nummer, die Taskdesk nutzt',
@@ -291,3 +307,6 @@ export const DE: Record<string, string> = {
   'To-dos: what agents do': 'To-dos: was Agenten erledigen',
   'From a task’s done card. Ticking it here ticks it there too.': 'Aus der Fertig-Karte einer Aufgabe. Hier abhaken hakt es auch dort ab.',
 };
+
+// One dictionary: the core plus every area. The same key in two places must have the same German (web/i18n.test.ts).
+export const DE: Record<string, string> = Object.assign({}, DE_CORE, ...Object.values(PARTS));

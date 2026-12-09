@@ -10,7 +10,7 @@ what checks them.
 | --- | --- |
 | Tokens: colors (light and dark), type scale, radii, spacing, layers (z-index), motion, focus ring | `design/tokens.json`, the one source |
 | The tokens as CSS variables | `web/tokens.css`, generated: `node scripts/tokens.mjs` (never edit it by hand) |
-| Shared React parts | `web/ui.tsx`: `Button`, `IconButton`, `Badge`, `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
+| Shared React parts | `web/ui.tsx`: `Button`, `IconButton` (sizes xs, sm, md), `CloseX` (the × that closes or removes), `Badge`, `Dot` (status dots: ok, wait, bad, info, warn, prio, muted, accent; `pulse`), `Progress` (a bar from 0 to 100: tones neutral, muted, accent, ok, info, warn, bad; sizes xs, sm, md; `moving`, `meter`), `Empty` (empty and loading states: md, `sm`, `center`, `boxed`, `page` with icon, title and actions), `Notice` (tones neutral, info, warn, danger; `inline` for an error under a field), `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
 | Their class names (tested) | `web/ui/classes.ts` |
 | Icons | `web/icons.tsx`, used by name: `<Icon name="archive" />` |
 | The shared CSS rules | `web/styles.css` (base rules and "Shared parts in the shadcn style"), one file per feature in `web/css/` |
@@ -29,7 +29,8 @@ what checks them.
 4. A value that is not a token yet: add it to `design/tokens.json`, run `node scripts/tokens.mjs`, and use the
    variable. A phone app that needs another value names why in the token's `mobile` entry.
 5. A new shared part goes into `web/ui/parts.tsx` with its classes in `web/ui/classes.ts` (and a test), and into the
-   gallery (`web/DesignGallery.tsx`).
+   gallery (`web/DesignGallery.tsx`). Add its class to the lint's `part-class` rule (`scripts/design-lint.mjs`), so new code
+   uses the component instead of the class.
 6. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
    `design-lint: allow <reason>` on that line.
 
@@ -41,8 +42,8 @@ problem fails; a fixed one asks you to lower the baseline (`--update`), so it ca
 | Check | Command | Baseline | Runs in |
 | --- | --- | --- | --- |
 | Tokens: web, iOS and Android match `design/tokens.json` | `node scripts/tokens.mjs --check` | none (must match) | CI, `pnpm design:check` |
-| Design lint: raw colors, sizes, radii, z-index, inline styles, raw buttons and dialogs, unknown tokens (web, Swift, Kotlin) | `node scripts/design-lint.mjs` | `design/lint-baseline.json` | CI, `pnpm design:check` |
-| Design audit: every main page in headless Chrome, desktop and phone width, light and dark: axe-core (WCAG 2.2 AA), colors, sizes and radii on screen that are no token, sideways overflow, page errors | `pnpm build && pnpm design:audit` | `design/audit-baseline.json` | workflow "Design audit" on PRs that touch the web UI |
+| Design lint: raw colors, sizes, radii, z-index, inline styles, raw buttons and dialogs, unknown tokens (web, Swift, Kotlin); one-off parts: buttons with their own class, hand-written part classes, `all: unset`, selectors defined twice, new rules in `web/styles.css` | `node scripts/design-lint.mjs` | `design/lint-baseline.json` | CI, `pnpm design:check` |
+| Design audit: every main page and the main dialogs in headless Chrome, desktop, 760 px and phone width, light and dark: axe-core (WCAG 2.2 AA), colors, sizes and radii on screen that are no token, sideways overflow, page errors | `pnpm build && pnpm design:audit` | `design/audit-baseline.json` | workflow "Design audit" on PRs that touch the web UI |
 | Screenshots: each page compared with master's newest ones | `pnpm design:audit --shots <dir> --compare <old dir>` | none (for the reviewer) | the same workflow: changed screens in the job summary, images in the artifact |
 
 `--list` on the lint and the audit prints every finding with its place. Details: [ui.md](ui.md), "Design lint" and
@@ -50,6 +51,7 @@ problem fails; a fixed one asks you to lower the baseline (`--update`), so it ca
 
 ## Open points
 
-- The phone apps still use the warm stone palette, the web the zinc one (13 named differences in
-  `design/tokens.json`). Bringing them together is a product decision.
+- The phone apps use the web's zinc colors. Their page background is the web's `--sidebar` tone, so white cards
+  stand off it. The one named difference left is the amber of priority tasks (`prio`, `prio-soft`): darker on the
+  phones, because there the ⚡ and the time left are small text.
 - What is left in the baselines is the backlog: fix it file by file and lower the baseline in the same PR.

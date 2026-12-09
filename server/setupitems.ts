@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type ItemId = 'model' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
+export type ItemId = 'model' | 'security' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
 export type DoneBy = 'agent' | 'person' | 'detected';
 export type Platform = 'mac' | 'server';
@@ -47,19 +47,43 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
+    id: 'security',
+    title: 'Server security',
+    optional: true,
+    recommended: true,
+    only: 'server',
+    about: 'Lock the server down: a firewall that lets in only what Taskdesk needs, SSH only over your private network where that works, automatic security updates, and a check of every open port.',
+    manual: {
+      label: 'Show steps',
+      steps: [
+        'Ask the setup session to harden the server, or as root: sudo /opt/taskdesk-deploy/scripts/server/secure.sh apply',
+        'It reports every port that is still open to the internet. Undo any time: sudo /opt/taskdesk-deploy/scripts/server/secure.sh undo',
+      ],
+    },
+    agent: {
+      how: [
+        'Offer it on one `ask_user` card, "Harden the server (Recommended)" first, then Later and No. In two short lines: a firewall that lets in only what Taskdesk needs (on the Taskdesk network: its relay 443/tcp, 3478/udp, 41642/udp; on Tailscale: nothing but Tailscale), every other way in only over the private network, automatic security updates, fail2ban while SSH stays public, and a check of the open ports afterwards. It never locks anyone out: it closes public SSH only when SSH over the private network works, and puts it back by itself if the check after that fails.',
+        '`GET /api/server-security` first: `network` says which network the server uses. On Tailscale: closing public SSH (SSH only over the tailnet) is only for the person to click: `POST /api/server-security {action: "apply", closeSsh: true}` from you only puts the card of Taskdesk for it up (202), so do not make a card of your own for it; the run checks first that SSH over the tailnet works and else leaves public SSH open (keys only, fail2ban) and says why, and public SSH opens again by itself after 10 minutes unless the person logs in over the tailnet or confirms (`{action: "confirm"}`, again a card). On the Taskdesk network the desktop app reaches the server through Taskdesk, not SSH, and that network has no SSH path of its own: public SSH stays (keys only, fail2ban); say so in the card, offer no option to close it.',
+        'Do it: `POST /api/server-security {action: "apply"}` (an admin\'s session; it runs as root through the server\'s own job, no sudo needed). Then read `GET /api/server-security` every 20 s until `state` is done or failed (a few minutes: it installs packages). Report in a few short lines: what it set up, how SSH is reached now, and each port in `ports` with `exposure: open` (what listens there). Failed: say why from `message` in one line and offer to try again or Later. Undo on request: `{action: "undo"}`.',
+      ].join('\n     '),
+      you: 'Choose; nothing else',
+      check: '`GET /api/server-security`: hardened, firewall and updates on; `GET /api/setup-items`: security done',
+    },
+  },
+  {
     id: 'github',
     title: 'GitHub',
     optional: true,
     recommended: true,
-    about: 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix as a pull request.',
+    about: 'Two levels. Signing in is all bug reports need: an agent opens the Taskdesk issue for you. Agents should code for you too? Pick the repositories they may work in, only those: they clone, push branches and open pull requests there as you.',
     manual: {
       terminal: 'github',
       label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page and authorize "Taskdesk Agents".', 'Then pick the repositories agents may work in (all, or only some) on the page the terminal links. Only those: change them any time at github.com/settings/installations.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
+      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page and authorize "Taskdesk Agents". That is all bug reports need (Report a bug, ⇧Q).', 'Agents should code for you too? Pick the repositories they may work in (all, or only some) on the page the terminal links. Only those: change them any time at github.com/settings/installations.'],
     },
     agent: {
-      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `taskdesk github login` (Taskdesk\'s GitHub App: the terminal shows a one-time code, the person types it at github.com/login/device, then picks the repositories agents may use). A repository agents cannot reach later: the person adds it at github.com/settings/installations (Taskdesk Agents › Configure). Never ask for a token in the chat.',
-      you: 'Type a one-time code at github.com/login/device and pick the repositories',
+      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `taskdesk github login` (Taskdesk\'s GitHub App: the terminal shows a one-time code, the person types it at github.com/login/device; that alone is enough for bug reports). Then ask whether agents should code for them too; only then the person picks the repositories (the link the terminal shows, github.com/apps/taskdesk-agents/installations/new). A repository agents cannot reach later: the person adds it at github.com/settings/installations (Taskdesk Agents › Configure). Never ask for a token in the chat.',
+      you: 'Type a one-time code at github.com/login/device (and, to let agents code, pick the repositories)',
       check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
     },
   },
@@ -84,8 +108,8 @@ export const SETUP_ITEMS: SetupItem[] = [
         '1. Create it from the desktop app (best): open "Create my server" (start page or File › Set Up a New Server… › Create my server; when `api_list` lists a call for it, make that call to open it). The person picks the provider (Hetzner, DigitalOcean, Vultr, Akamai, or a Hostinger VPS they bought), pastes an API token there (never in the chat), picks region and size with the price, and clicks Create. The app makes the machine, shows the install and joins after their yes. Signing up at the provider and paying is the person\'s own step: give the sign-up and token page links of their pick.',
         '2. Without "Create my server" (an older app, another provider, the browser): the walkthrough of docs/deploy.md. The person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
         '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the join code.',
-        '4. Before the join, say plainly what moves over: tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server. On the server its welcome tour connects the model account, offers to import connectors, keys and memory from this computer, and its own setup session sets up GitHub, repos and the rest.',
-        '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then end this session with report_done: the items still open continue on the server.',
+        '4. Before the join, say plainly what moves over: the desktop app moves the setup to the server by itself at the join (server/joinhandover.ts): the name and settings, the welcome tour (done there, not asked again), the checklist, connectors with their keys, memory and CLAUDE.md, and this setup session itself, which goes on there with this chat. Claude and GitHub sign in once more on the server (their logins belong to this computer). Other tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server.',
+        '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then stop here without report_done: this session goes on on the server. If the app could not move it (an older server), the server\'s Import from your computer brings the rest over.',
         '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Change Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
       ].join('\n     '),
       you: 'Choose; for a server: an account at the cloud provider and its API token (or the user data), then confirm the join',
@@ -194,7 +218,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'passwords',
       label: 'Open passwords',
       steps: [
-        'Passwords is off until you have a vault: Open passwords (or Settings › Features › Passwords) turns it on.',
+        'Settings › Passwords is always listed on a server: opening it (or Settings › Features › Passwords) turns Passwords on, also before the first vault.',
         'Quickest: Settings › Passwords › a Taskdesk vault. Import the export file of your password manager, or add logins one by one, and pick its level: fills at once, asks you, or never for agents. Keep payment cards in a vault that asks you.',
         'Or connect your password manager: in it, a vault (Bitwarden: a folder or collection, KeePassXC: a group) with the logins agents may use. Then Settings › Passwords: pick 1Password, Bitwarden or KeePassXC and add the vault with its read-only credential (1Password: a service-account token, Bitwarden: an API key and the master password, KeePassXC: the .kdbx path and password). It fills at once (free).',
         'Vaults that should ask you each time (and your cards): phone app › Settings › Protected › Website logins. You approve each one with your fingerprint or face.',
@@ -202,8 +226,8 @@ export const SETUP_ITEMS: SetupItem[] = [
       ],
     },
     agent: {
-      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from their password manager (Bitwarden or Vaultwarden, 1Password, or a KeePass file); the agent never sees a password or card number. Two tiers, one sentence each: free vaults fill at once; on-request vaults ask the person on the phone or the computer each time (fingerprint or face). Payment cards only in an on-request vault. Settings › Passwords only shows once the Passwords feature is on (it is off until a vault exists): before you send the person there, turn it on for them (`POST /api/settings` with `{features: {passwords: true}}`). The quickest start is a Taskdesk vault (the default; docs/passwords.md): Settings › Passwords, import the export file of the person\'s password manager or add logins, and pick the level (fills at once, asks you, never for agents). Or connect the manager the person uses, as a free vault in Settings › Passwords: 1Password (a read-only service account for one vault, 1Password › Developer › Service accounts, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the account\'s API key and master password; best a separate account for agents; the vault is a folder or collection) or KeePassXC (a .kdbx on the server, its password, a group). The fields are hidden; never ask for a token or password in the chat. On-request vaults and cards: the phone app (Settings › Protected › Website logins), or the setup command of docs/logins.md "Setup" on a Mac. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
-      you: 'Make a vault for agents in your password manager; type its read-only credential into hidden fields',
+      how: 'Do it for the person; they only choose. First `GET /api/passwords`: `phone` says whether the phone app is set up. Then one card (`ask_user`) where the person picks the level, never you, and never free without their pick. With the phone app: "Asks you each time (Recommended)" (level "approval": each sign-in waits for their fingerprint or face on the phone) / "Fills at once" (level "free": agents sign in without asking) / "Connect my password manager instead" / "Not now". Without the phone app, say that "Fills at once" is the only level until the phone app is set up (then a vault that asks can follow), and offer "Make a vault that fills at once" / "Set up the phone app first" / "Connect my password manager instead" / "Not now". Context, short: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with logins and cards from the vault and never see a password or card number; payment cards only in a vault that asks. Recommend a small vault: only the logins agents need, not the whole password manager. On a pick, do every step yourself through the API (`api_list`, then `api`): 1) turn the Passwords feature on (`POST /api/settings` with `{features: {passwords: true}}`), 2) make the vault (`POST /api/passwords/vault` with `{name: "Agents", level}` as picked; an agent may make only the first vault), 3) logins in: add the few the person names (`login_change` create, with `generate: true` for new accounts), or import an export file: ask the person to export only the logins agents need (a folder or a selection in their manager; give the exact menu path, docs/passwords.md), find the file in Downloads, Desktop or Documents on their paired computer (`run_on_mac` with `ls`), check it with `POST /api/passwords/preview` and import it with `POST /api/passwords/import` with `{slug, macPath, deleteAfter: true}` (formats: `GET /api/passwords`). `deleteAfter` moves the plaintext export to the computer\'s Trash after a full import (nothing failed); say so in one line (the answer\'s `trashNote`), and when it stayed, ask the person to delete it. When the computer asks before each command, the call says so: then the person imports it with one click in Settings › Passwords and deletes the file. Never ask for a password, token or file content in the chat. Then open Settings › Passwords for them (always listed on a server) so they see the vault, and check. Connect instead: a vault in Settings › Passwords for 1Password (a read-only service account for one vault, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the API key and master password; best a separate account for agents) or KeePassXC (a .kdbx on the server, its password, a group); the credential goes only into the page\'s hidden fields. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). "Not now": manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
+      you: 'Pick the level on one card; export only the logins agents need when you want them imported',
       check: '`login_list` lists at least one login and `card_list` the cards when there are some (never print a secret)',
     },
   },
@@ -335,9 +359,9 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
 ];
 
-/** The order on a server: what a fresh server needs first (a model, GitHub, the password manager, the phone), then
+/** The order on a server: what a fresh server needs first (a model, GitHub, its security, the password manager, the phone), then
  *  the rest in the list's order. */
-export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
+export const SERVER_FIRST: ItemId[] = ['model', 'github', 'security', 'logins', 'iphone'];
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
   const here = list.filter((i) => !i.only || i.only === platform).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));

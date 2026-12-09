@@ -106,7 +106,43 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.ok(ms.signIn.write.includes('Mail.Send'));
   assert.equal(g.redirectUri, 'com.googleusercontent.apps.123-abc:/oauthredirect');
   assert.ok(g.access.read.includes('drive.readonly') && !g.access.read.includes('auth/drive '));
-  assert.deepEqual(v.providers({}), []);
+  assert.deepEqual(v.providers({ TASKDESK_CLOUD_CLIENTS: 'off' }), []);
+});
+
+test("providers: the Cloud's Google client from the operator's file, the server's own wins, off turns it off", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'));
+  const file = path.join(dir, 'google.json');
+  const shipped = '100-phone.apps.googleusercontent.com';
+  fs.writeFileSync(file, JSON.stringify({ phone: shipped }));
+  // A self-hosted server (no operator file): no Google without a client of its own.
+  assert.deepEqual(v.providers({ TASKDESK_OAUTH_DIR: path.join(dir, 'nope') }), []);
+  const on = { TASKDESK_OAUTH_DIR: dir };
+  const [g] = v.providers(on);
+  assert.equal(g.id, 'google');
+  assert.equal(g.clientId, shipped);
+  assert.equal(g.redirectUri, 'com.googleusercontent.apps.100-phone:/oauthredirect');
+  assert.equal(v.providers(on, 'android')[0].clientId, shipped);
+  assert.equal(v.providers({ ...on, TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-own.apps.googleusercontent.com' })[0].clientId, '123-own.apps.googleusercontent.com');
+  assert.deepEqual(v.providers({ ...on, TASKDESK_VAULT_GOOGLE_CLIENT_ID: 'off' }), []);
+  assert.deepEqual(v.providers({ ...on, TASKDESK_GOOGLE_CLIENT: 'off' }), []);
+  assert.deepEqual(v.providers({ ...on, TASKDESK_CLOUD_CLIENTS: 'off' }), []);
+});
+
+test("providers: the Cloud's Microsoft app from the operator's file, the server's own wins, off turns it off", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msclient-'));
+  const app = '00000000-0000-4000-8000-000000000001';
+  fs.writeFileSync(path.join(dir, 'microsoft.json'), JSON.stringify({ phone: app }));
+  assert.deepEqual(v.providers({ TASKDESK_OAUTH_DIR: path.join(dir, 'nope') }), []);
+  const on = { TASKDESK_OAUTH_DIR: dir, TASKDESK_APNS_TOPIC: 'com.example.ios' };
+  const [ms] = v.providers(on);
+  assert.equal(ms.id, 'microsoft');
+  assert.equal(ms.clientId, app);
+  assert.equal(ms.redirectUri, 'msauth.com.example.ios://auth');
+  assert.equal(v.providers(on, 'android')[0].redirectUri, 'msauth.dev.taskdesk.mobile://auth');
+  assert.equal(v.providers({ ...on, TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'own' })[0].clientId, 'own');
+  assert.deepEqual(v.providers({ ...on, TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'off' }), []);
+  assert.deepEqual(v.providers({ ...on, TASKDESK_MICROSOFT_CLIENT: 'off' }), []);
+  assert.deepEqual(v.providers({ ...on, TASKDESK_CLOUD_CLIENTS: 'off' }), []);
 });
 
 test('providers: the Android app gets its own redirects', () => {

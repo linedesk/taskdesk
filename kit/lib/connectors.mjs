@@ -8,9 +8,11 @@ import path from 'node:path'
 import { directory, dirTrust, recipes, resolve } from './catalog.mjs'
 import { LOGIN_TEXT, loginMethod } from './probe.mjs'
 import { applyPluginServersQuietly } from './plugins.mjs'
-import { getSecret, hasSecret, keychainRead, keychainWrite, promptSecret } from './secrets.mjs'
+import { deleteSecret, getSecret, hasSecret, keychainRead, keychainWrite, promptSecret } from './secrets.mjs'
+import { CONNECTOR_NAME, appConnector, isGithubMcp } from './github.mjs'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
 import { signinState } from './signin.mjs'
+import { ms365Pin } from './msclient.mjs'
 
 const SOURCE_TEXT = { recipe: 'tested recipe', directory: 'Anthropic directory', registry: 'MCP Registry', url: 'added by URL' }
 
@@ -275,6 +277,30 @@ export function renameConnector(from, to) {
   return { registered, login: Object.keys(moved).length > 0 }
 }
 
+/**
+ * One GitHub connector per person, signed in with the GitHub App's token (lib/github.mjs): adds or updates `github`,
+ * and removes every other connector to GitHub's MCP server with the keys only they used (a personal access token
+ * reaches every repository; the app's token only the picked ones). Runs after `taskdesk github login` and with each
+ * refresh, so it is idempotent and quiet. Returns { added, updated, removed: [names], keys: [deleted key names] }.
+ */
+export function adoptGithubConnector({ load = loadConnectors, store = save, reg = c => register(CONNECTOR_NAME, c), unreg = unregister, delKey = deleteSecret } = {}) {
+  const all = load()
+  const want = appConnector()
+  const had = all[CONNECTOR_NAME]
+  const updated = !!had && JSON.stringify(had) !== JSON.stringify(want)
+  const removed = Object.keys(all).filter(n => n !== CONNECTOR_NAME && isGithubMcp(all[n]))
+  if (had && !updated && !removed.length) return { added: false, updated: false, removed: [], keys: [] }
+  const oldKeys = new Set([...removed.flatMap(n => secretsOf(all[n])), ...(updated ? secretsOf(had) : [])])
+  for (const n of removed) delete all[n]
+  all[CONNECTOR_NAME] = want
+  for (const c of Object.values(all)) for (const k of secretsOf(c)) oldKeys.delete(k)
+  store(all)
+  reg(want)
+  for (const n of removed) unreg(n)
+  const keys = [...oldKeys].filter(k => delKey(k))
+  return { added: !had, updated, removed, keys }
+}
+
 export function removeConnector(name) {
   const connectors = loadConnectors()
   const existed = name in connectors
@@ -372,6 +398,16 @@ export function printHeaders(name, { gateway = false } = {}) {
   process.stdout.write(JSON.stringify(headers))
 }
 
+/** Saves `id` as the Microsoft app of ms365 connector `name` (its sign-in is bound to it from now on); returns it. */
+export function pinMs365Client(name, id) {
+  const all = loadConnectors()
+  if (all[name]) {
+    ;(all[name].env ??= {}).MS365_MCP_CLIENT_ID = id
+    save(all)
+  }
+  return id
+}
+
 /** Starts a local (stdio) connector with its keys in the environment. */
 export function runServer(name) {
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
@@ -386,6 +422,9 @@ export function runServer(name) {
   // The desktop app may start this without the shell's PATH; make Homebrew, ~/.local/bin and node findable.
   env.PATH = [path.dirname(NODE), '/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME ?? '', '.local', 'bin'), env.PATH].filter(Boolean).join(':')
   for (const [k, v] of Object.entries(c.env ?? {})) env[k] = fill(v, lookup)
+  // An open Microsoft connector not signed in yet signs in through Taskdesk's own Entra app (lib/msclient.mjs).
+  const ms = ms365Pin(c, env)
+  if (ms) env.MS365_MCP_CLIENT_ID = pinMs365Client(name, ms)
   if (c.protected) {
     let grant = {}
     try {

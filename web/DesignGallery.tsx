@@ -5,9 +5,13 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Dialog, Icon, IconButton, Kbd, Select, Spinner, Switch, type IconName } from "./ui.tsx";
-import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS } from "./ui/classes.ts";
+import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
+import { SetupRail } from "./SetupChecklist.tsx";
+import { Toast } from "./Toast.tsx";
+import { UpdatePanel } from "./UpdateProgress.tsx";
+import { useT } from "./i18n.ts";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
@@ -23,16 +27,18 @@ function Section({ id, title, note, children }: { id: string; title: string; not
 }
 
 function Name({ r }: { r: TokenRow }) {
+  const tr = useT();
   return (
     <span className="dg-name">
       <code>--{r.name}</code>
       <span className="dg-val">{r.light === r.dark ? r.light : `${r.light} / ${r.dark}`}</span>
-      {r.phone && <span className="dg-phone" data-tip="The phone apps use another value (design/tokens.json names why)">phone {r.phone}</span>}
+      {r.phone && <span className="dg-phone" data-tip={tr("The phone apps use another value (design/tokens.json names why)")}>{tr("phone {value}", { value: r.phone })}</span>}
     </span>
   );
 }
 
 export function DesignGallery({ onBack }: { onBack: () => void }) {
+  const tr = useT();
   const [dialog, setDialog] = useState(false);
   const [on, setOn] = useState(true);
   const [pick, setPick] = useState("b");
@@ -50,8 +56,8 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
   }, [dialog, onBack]);
   const icons = ICONS.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Page title="Design system" lede="The tokens and shared parts every screen uses. Source: design/tokens.json and web/ui.tsx." onBack={onBack} back={false} className="dg">
-      <Section id="colors" title="Colors" note="Shown in the theme this computer uses. A value pair reads light / dark.">
+    <Page title={tr("Design system")} lede={tr("The tokens and shared parts every screen uses. Source: design/tokens.json and web/ui.tsx.")} onBack={onBack} back={false} className="dg">
+      <Section id="colors" title={tr("Colors")} note={tr("Shown in the theme this computer uses. A value pair reads light / dark.")}>
         <div className="dg-swatches">
           {groups.colors.map((r) => (
             <div key={r.name} className="dg-swatch">
@@ -62,24 +68,24 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         </div>
       </Section>
 
-      <Section id="type" title="Type" note="The only font sizes of the app.">
+      <Section id="type" title={tr("Type")} note={tr("The only font sizes of the app.")}>
         <div className="dg-rows">
           {groups.type.filter((r) => r.name.startsWith("fs-")).map((r) => (
             <div key={r.name} className="dg-row">
-              <span className="dg-sample" style={{ fontSize: `var(--${r.name})` }}>Needs you · 3 tasks</span>
+              <span className="dg-sample" style={{ fontSize: `var(--${r.name})` }}>{tr("Needs you · 3 tasks")}</span>
               <Name r={r} />
             </div>
           ))}
           {groups.type.filter((r) => r.name.startsWith("font-")).map((r) => (
             <div key={r.name} className="dg-row">
-              <span className="dg-sample" style={{ fontFamily: `var(--${r.name})` }}>Taskdesk 0123456789</span>
+              <span className="dg-sample" style={{ fontFamily: `var(--${r.name})` }}>{/* i18n-ignore */}Taskdesk 0123456789</span>
               <Name r={r} />
             </div>
           ))}
         </div>
       </Section>
 
-      <Section id="shape" title="Radii, spacing, shadows">
+      <Section id="shape" title={tr("Radii, spacing, shadows")}>
         <div className="dg-grid">
           {groups.radii.map((r) => (
             <div key={r.name} className="dg-tile">
@@ -104,7 +110,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         </div>
       </Section>
 
-      <Section id="layers" title="Layers and motion" note="z-index 0–9 orders things inside one part; above that, use a layer.">
+      <Section id="layers" title={tr("Layers and motion")} note={tr("z-index 0–9 orders things inside one part; above that, use a layer.")}>
         <div className="dg-rows">
           {[...groups.layers, ...groups.motion, ...groups.other].map((r) => (
             <div key={r.name} className="dg-row">
@@ -114,7 +120,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         </div>
       </Section>
 
-      <Section id="buttons" title="Buttons" note="One primary per area. Row actions outline, minor ones ghost, destructive ones danger.">
+      <Section id="buttons" title={tr("Buttons")} note={tr("One primary per area. Row actions outline, minor ones ghost, destructive ones danger.")}>
         {BUTTON_SIZES.map((size) => (
           <div key={size} className="dg-line">
             {BUTTON_VARIANTS.map((v) => (
@@ -127,35 +133,39 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         ))}
         <div className="dg-line">
           <Button variant="primary" kbd="⌘↵">
-            Send
+            {tr("Send")}
           </Button>
-          <Button icon={<I.plus />}>New task</Button>
-          <Button disabled>Disabled</Button>
+          <Button icon={<I.plus />}>{tr("New task")}</Button>
+          <Button disabled>{tr("Disabled")}</Button>
           <Button variant="primary" disabled>
-            Disabled
+            {tr("Disabled")}
           </Button>
         </div>
         <div className="dg-line">
-          <IconButton label="Archive">
+          <IconButton label={tr("Archive##verb")}>
             <I.archive />
           </IconButton>
-          <IconButton label="Pinned" on>
+          <IconButton label={tr("Pinned")} on>
             <I.pin />
           </IconButton>
-          <IconButton label="Delete" danger>
+          <IconButton label={tr("Delete")} danger>
             <I.trash />
           </IconButton>
-          <IconButton label="Small" size="sm">
+          <IconButton label={tr("Small")} size="sm">
             <I.plus />
           </IconButton>
-          <IconButton label="Disabled" disabled>
+          <IconButton label={tr("Disabled")} disabled>
             <I.archive />
           </IconButton>
-          <span className="dg-cap">icon buttons</span>
+          <IconButton label={tr("Extra small")} size="xs">
+            <I.plus />
+          </IconButton>
+          <CloseX label={tr("Close the example")} onClick={() => {}} />
+          <span className="dg-cap">{tr("icon buttons")}</span>
         </div>
       </Section>
 
-      <Section id="states" title="Badges and states">
+      <Section id="states" title={tr("Badges and states")}>
         <div className="dg-line">
           {BADGE_TONES.map((t) => (
             <Badge key={t} tone={t}>
@@ -164,66 +174,137 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           ))}
         </div>
         <div className="dg-line">
+          {DOT_TONES.map((t) => (
+            <span key={t} className="dg-check">
+              <Dot tone={t} /> {t}
+            </span>
+          ))}
+          <span className="dg-check">
+            <Dot tone="ok" pulse /> pulse
+          </span>
+          <span className="dg-check">
+            <Dot tone="info" size="sm" /> sm
+          </span>
+        </div>
+        <div className="dg-stack">
+          {PROGRESS_TONES.map((t, i) => (
+            <span key={t} className="dg-check dg-progress">
+              <Progress tone={t} value={20 + i * 12} /> {t}
+            </span>
+          ))}
+          {PROGRESS_SIZES.map((z) => (
+            <span key={z} className="dg-check dg-progress">
+              <Progress size={z} value={55} /> {z}
+            </span>
+          ))}
+          <span className="dg-check dg-progress">
+            <Progress tone="info" value={70} moving /> moving
+          </span>
+        </div>
+        <div className="dg-line">
           <Spinner />
           <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
           <Kbd>esc</Kbd>
         </div>
       </Section>
+      <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>
+        <div className="dg-stack">
+          <Empty>{tr("No folder matches.")}</Empty>
+          <Empty size="sm">{tr("Nothing open in this group.")}</Empty>
+          <Empty size="sm" center boxed>{tr("Nothing waiting. Add one above.")}</Empty>
+          <div className="dg-empty-page">
+            <Empty page icon={<Icon name="check" />} title={tr("Inbox zero")} actions={<Button size="sm">{tr("Open Channels")}</Button>}>
+              {tr("New messages come in here by themselves, every 2 minutes.")}
+            </Empty>
+          </div>
+        </div>
+      </Section>
 
-      <Section id="forms" title="Form controls">
+      <Section id="notices" title={tr("Notices")} note={tr("<Notice tone>: a box for a state the person should know about; inline for an error under a field or in a row.")}>
+        <div className="dg-stack">
+          {NOTICE_TONES.map((t) => (
+            <Notice key={t} tone={t}>
+              {tr("{tone}: the server browser is not running. Start it from Settings › Browser, or ask the agent to start it for you.", { tone: t })}
+            </Notice>
+          ))}
+          <Notice tone="warn" action={<Button size="sm">{tr("Update")}</Button>} onClose={() => {}}>
+            {tr("Taskdesk is 23 changes behind. Update now, tasks resume by themselves.")}
+          </Notice>
+          {NOTICE_TONES.map((t) => (
+            <Notice key={t} tone={t} inline>
+              {tr("{tone} inline: that token was not accepted.", { tone: t })}
+            </Notice>
+          ))}
+        </div>
+      </Section>
+
+      <Section id="forms" title={tr("Form controls")}>
         <div className="dg-form">
           <label className="dg-field">
-            <span>Text</span>
-            <input type="text" className="plain" placeholder="What needs doing" />
+            <span>{tr("Text")}</span>
+            <input type="text" className="plain" placeholder={tr("What needs doing")} />
           </label>
           <label className="dg-field">
-            <span>Notes</span>
-            <textarea className="plain" rows={2} placeholder="Optional" />
+            <span>{tr("Notes")}</span>
+            <textarea className="plain" rows={2} placeholder={tr("Optional")} />
           </label>
           <div className="dg-field">
-            <span>Select</span>
-            <Select ariaLabel="Example choice" value={pick} onChange={setPick} options={[{ value: "a", label: "Opus" }, { value: "b", label: "Sonnet" }, { value: "c", label: "Haiku", disabled: true }]} />
+            <span>{tr("Select")}</span>
+            <Select ariaLabel={tr("Example choice")} value={pick} onChange={setPick} options={[{ value: "a", label: "Opus" }, { value: "b", label: "Sonnet" }, { value: "c", label: "Haiku", disabled: true }]} />
           </div>
         </div>
         <div className="dg-line">
           <label className="dg-check">
-            <Switch checked={on} onChange={(e) => setOn(e.target.checked)} /> Switch
+            <Switch checked={on} onChange={(e) => setOn(e.target.checked)} /> {tr("Switch")}
           </label>
           <label className="dg-check">
-            <input type="checkbox" defaultChecked /> Checkbox
+            <input type="checkbox" defaultChecked /> {tr("Checkbox")}
           </label>
           <label className="dg-check">
-            <input type="radio" name="dg-r" defaultChecked /> Radio
+            <input type="radio" name="dg-r" defaultChecked /> {tr("Radio")}
           </label>
           <label className="dg-check">
-            <input type="checkbox" disabled /> Disabled
+            <input type="checkbox" disabled /> {tr("Disabled")}
           </label>
         </div>
       </Section>
 
-      <Section id="dialog" title="Dialog">
+      <Section id="dialog" title={tr("Dialog")}>
         <div className="dg-line">
-          <Button onClick={() => setDialog(true)}>Open a dialog</Button>
+          <Button onClick={() => setDialog(true)}>{tr("Open a dialog")}</Button>
         </div>
         {dialog && (
           <Dialog onClose={() => setDialog(false)} className="dg-dialog">
-            <h2>Archive this task?</h2>
-            <p className="dialog-lede">It moves to the archive. Undo with Z.</p>
+            <h2>{tr("Archive this task?")}</h2>
+            <p className="dialog-lede">{tr("It moves to the archive. Undo with Z.")}</p>
             <div className="dialog-bar">
               <Button variant="ghost" kbd="esc" onClick={() => setDialog(false)}>
-                Cancel
+                {tr("Cancel")}
               </Button>
               <Button variant="primary" onClick={() => setDialog(false)}>
-                Archive
+                {tr("Archive##verb")}
               </Button>
             </div>
           </Dialog>
         )}
       </Section>
 
-      <Section id="icons" title={`Icons (${ICONS.length})`} note="web/icons.tsx. Use them by name: <Icon name=… />.">
-        <input type="search" className="plain dg-filter" placeholder="Filter icons" aria-label="Filter icons" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Section id="live" title={tr("Notices in place")} note={tr("The app's floating parts with long texts, so the design audit checks how they wrap at every width.")}>
+        <div className="dg-live">
+          <Toast toast={{ text: tr("Archived {title}", { title: `“${tr("Connect the Google account of the team and check the shared calendars")}”` }), undo: true, next: "x" }} onUndo={() => {}} onOpen={() => {}} onNext={() => {}} />
+          {/* i18n-ignore: what the server says, as it says it */}
+          <UpdatePanel feed={{ where: "server", phase: "installing", message: "Installing ff3862f again (the last install did not finish before the restart)." }} startedAt={Date.now()} onClose={() => {}} />
+          {/* i18n-ignore */}
+          <UpdatePanel feed={{ where: "server", phase: "failed", message: "pnpm install failed: ERR_PNPM_OUTDATED_LOCKFILE Cannot install with frozen-lockfile because pnpm-lock.yaml is not up to date" }} startedAt={Date.now()} onClose={() => {}} onRetry={() => {}} />
+          <div className="dg-rail">
+            <SetupRail onOpenSection={() => false} onTerminal={() => {}} flash={() => {}} />
+          </div>
+        </div>
+      </Section>
+
+      <Section id="icons" title={tr("Icons ({n})", { n: ICONS.length })} note={tr("web/icons.tsx. Use them by name: <Icon name=… />.")}>
+        <input type="search" className="plain dg-filter" placeholder={tr("Filter icons")} aria-label={tr("Filter icons")} value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="dg-icons">
           {icons.map((n) => (
             <div key={n} className="dg-icon" data-tip={n}>

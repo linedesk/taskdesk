@@ -14,9 +14,9 @@ import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { binInstalled, modelsReady } from '../modelready.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
-import { createTask, getEvents, getTask, listTasks } from '../store.ts';
+import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
-import { cleanup, dictationStatus, transcribe } from '../dictate.ts';
+import { cleanup, dictationStatus, guessLanguage, transcribe } from '../dictate.ts';
 import { saveVoice } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
 import { botsShown, getSettings, userName } from '../settings.ts';
@@ -35,7 +35,7 @@ import { incognitoAvailable } from '../incognito.ts';
 import { whatsappAvailable } from '../whatsapp.ts';
 import type { Ctx } from '../ctx.ts';
 import { ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
-import { isMultiplayer, listPeople, publicPeople, type Person } from '../people.ts';
+import { isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
 import { runAs } from '../runas.ts';
 import { origin, sendAs } from './tasks.ts';
 import { retroEpisodes } from '../retro.ts';
@@ -128,7 +128,7 @@ export function capsFor(ctx: Ctx) {
     linkedServer: isServer() ? null : linkedServer(),
     mobileListening: mobileListening(),
     pushConfigured: pushConfigured() || relayUrl() !== null, // the public phone app can always go through the push relay
-    dictationInstalled: dictationStatus().installed,
+    dictationInstalled: dictationStatus(ctx.person).installed,
     voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
     vaultProviders: isServer() ? vaultProviders().length : 0,
@@ -276,7 +276,7 @@ export function register(router: Router) {
         if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
         chunks.push(chunk as Buffer);
       }
-      if (!dictationStatus().installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });
       try {
         return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto'));
@@ -288,7 +288,7 @@ export function register(router: Router) {
       // `installed` is false while the person turned voice input off: every client then hides its mic and keys
       // (web/Voice.tsx, the Mac app's hold-fn, the iPhone); `off` says why.
       if (method === 'GET') {
-        const s = dictationStatus();
+        const s = dictationStatus(ctx.person);
         const off = !getSettings().voice;
         return json(res, 200, { ...s, installed: s.installed && !off, off });
       }
@@ -303,7 +303,9 @@ export function register(router: Router) {
         }
         const lang = url.searchParams.get('lang') ?? 'auto';
         try {
-          return json(res, 200, { text: await transcribe(Buffer.concat(chunks), /^(auto|de|en)$/.test(lang) ? lang : 'auto') });
+          const text = await transcribe(Buffer.concat(chunks), /^(auto|de|en)$/.test(lang) ? lang : 'auto');
+          // `language`: what the text is in, so the next request of the same dictation can skip detection.
+          return json(res, 200, { text, language: guessLanguage(text) });
         } catch (e) {
           return json(res, 503, { error: (e as Error).message });
         }
@@ -319,6 +321,17 @@ export function register(router: Router) {
     // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) })) : []);
+    }
+    // An admin renames another person (POST /api/people/<id> {name}); everyone renames only themselves (POST /api/settings
+    // {name}). Never an agent: names are how people see each other.
+    if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
+      if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
+      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › General).' });
+      const body = await readBody(req);
+      const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
+      if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
+      broadcast({ type: 'me', person: p.id });
+      return json(res, 200, { id: p.id, name: p.name });
     }
     if (parts[1] === 'folders' && parts.length === 2) return json(res, 200, folders(ctx));
     // The reply box's folder picker: the subfolders of a task's folder (only inside the person's own home).
