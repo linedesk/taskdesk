@@ -565,4 +565,5 @@ export const DE_ONBOARDING: Record<string, string> = {
   "J, E, 1 and ⌘K": "J, E, 1 und ⌘K",
   "AI models and providers…": "KI-Modelle und Anbieter…",
   'Practice progress': 'Übungsfortschritt',
+  'Setup progress': 'Einrichtungsfortschritt',
 };

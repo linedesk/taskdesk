@@ -79,7 +79,7 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
         <div className="sc-count">
           {progressLine(p)}
         </div>
-        <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label="Setup progress" />
+        <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>
       <ul className="sr-list">
         {items.map((i) => {
