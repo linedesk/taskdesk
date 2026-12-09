@@ -128,6 +128,7 @@ async function api(): Promise<Router> {
   // Every module the HTTP server registers (index.ts) but errors.ts (the window's own error reports, never an agent's),
   // so the `api` tool reaches each button of the app. apiroutes.test.ts checks the two lists.
   const mods = await Promise.all([
+    import('./routes/publish.ts'), // before tasks.ts, which reads every POST body under /api/tasks/:id
     import('./routes/tasks.ts'),
     import('./routes/system.ts'),
     import('./routes/media.ts'),
@@ -374,7 +375,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         let answer: string | null = null;
         try {
           // Nor for an approval card (only the person's passkey answers it) a card of several questions or a next-step box (for the person).
-          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer ? null : await orchestrate(taskId, 'ask');
+          // Nor in an Inbox conversation's session: its card is the person's decision on their own message (inbox.ts).
+          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer || getTask(taskId)?.channel === 'inbox' ? null : await orchestrate(taskId, 'ask');
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }
@@ -767,7 +769,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...memoryTools(taskId, n),
     def(
       'widget',
-      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, fonts, images or fetch: they are blocked), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the whole new version.`,
+      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared.`,
       {
         title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
         html: z.string().describe('The HTML fragment (inline style and script)'),

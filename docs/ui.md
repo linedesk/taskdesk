@@ -1,9 +1,10 @@
 # UI rules (web, desktop app, phone apps)
 
 Taskdesk uses one look everywhere: the shadcn style, built in our own CSS (`web/styles.css`, no Tailwind, no component
-library), in Taskdesk's warm stone colors and Geist. The shared rules are the block "Shared parts in the shadcn style"
-at the end of `web/styles.css`; shared React parts are in `web/ui.tsx`. The iPhone (`ios/Taskdesk/Theme.swift`) and
-Android (`android/…/Theme.kt`) apps use the same colors, radii and button kinds.
+library), with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
+React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Taskdesk/Theme.swift`) and
+Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Where things are and how to build new UI:
+[design-system.md](design-system.md).
 
 ## Rules
 
@@ -19,10 +20,36 @@ Android (`android/…/Theme.kt`) apps use the same colors, radii and button kind
 4. **Rows.** The name first, its meta under it; a state is a badge (`.badge`, `.badge.outline`, `.badge.ok`,
    `.badge.bad`), not a long "a · b · c" text on the right. The row's main action is an outline button; the rest goes
    into its ⋯ menu.
-5. **Colors.** Only the tokens in `:root` of `web/styles.css`. Green means live or connected, red means failed or
+5. **Colors.** Only the tokens of `design/tokens.json` (generated into `web/tokens.css`, `node scripts/tokens.mjs`). Green means live or connected, red means failed or
    destructive; nothing else is colored.
 6. **Type.** Only the sizes of the type scale (`--fs-*`). Page titles `--fs-2xl`, group titles `--fs-lg`, body
    `--fs-md`, meta `--fs-sm`.
 
 A new page or component follows these rules from its first version; screenshots of every UI change (light and dark)
 go into its PR.
+
+## Design lint
+
+`pnpm design:check` (CI, job "Typecheck, test, build") reads web, iOS and Android and fails on new raw colors,
+font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `web/icons.tsx`, own dialogs and
+`var(--…)` names that no file defines. Today's findings are in `design/lint-baseline.json`; the counts may only go
+down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must
+stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/design-lint.mjs`.
+
+## Design audit
+
+`pnpm build && pnpm design:audit` opens every main page (the gallery `#/design`, the task list, To-dos, Later,
+Scheduled, Bots, Hire a Bot and the Settings sections) on a test instance with demo data in headless Chrome, at desktop
+and phone width, light and dark, and checks what the static lint cannot see:
+
+- axe-core (WCAG 2.2 AA): contrast, names of buttons and fields, roles;
+- colors, font sizes and radii on screen that are no token value;
+- pages wider than the screen (sideways overflow);
+- errors in the page.
+
+Like the lint it ratchets: `design/audit-baseline.json` holds the counts per page, view and rule, which may only go
+down (`--update` after a fix, `--list` shows each finding, `--only design,todos` runs a few pages). `--shots <dir>`
+writes a screenshot per page and view, `--compare <old dir>` marks the screens that look different
+(`scripts/pngdiff.mjs`, `<dir>/diff/*.png`, `<dir>/summary.md`). The workflow `.github/workflows/design.yml` runs it
+on every PR that touches the web UI, compares with the newest screenshots from master and lists the changed screens
+in the job summary. Chrome comes from `$CHROME` or the usual places (`scripts/headless.mjs`).

@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +12,7 @@ import { openApproval, type Approval } from './approval.ts';
 import type { Bot } from './bots.ts';
 import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
+import { addPrs, prsIn } from '../web/prs.ts';
 import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type PlanItem } from './now.ts';
 
 import type { SessionCommand } from '../web/slash.ts';
@@ -34,7 +36,7 @@ export type Task = {
   /** One sentence on what the task is, for the details panel. */
   brief?: string;
   /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 8: the
-   *  top of the details panel opens them again (web/Previews.tsx). */
+   *  Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
   previews?: TaskPreview[];
   cwd: string;
   model: string;
@@ -173,6 +175,9 @@ export type Task = {
   /** Multiplayer: people besides the owner who follow a task a Bot started: the Bot's manager and team (and the
    *  followers of a task such a task started). It shows in their Mine list and its cards reach them (web/view.ts). */
   followers?: string[];
+  /** The GitHub PRs the task's chat links, "owner/repo#123", newest last (web/prs.ts): the sidebar search and ⌘K find
+   *  the task by them. */
+  prs?: string[];
   /** The Claude account the session runs on (null = the default order). */
   account?: string | null;
   /** An account the person picked for this task; it stays on it (null = none). */
@@ -271,7 +276,7 @@ export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?
  *  stay in the file but getEvents leaves them out. */
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null }
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; proposal?: Proposal; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string }
@@ -504,6 +509,10 @@ export function migrateTasks(fn: (task: Task) => boolean): number {
 
 export function deleteTask(id: string) {
   tasks = tasks.filter((t) => t.id !== id);
+  // Its published pages (publish.ts) go with it: their links stop working.
+  try {
+    unpublishTask(path.join(DATA_DIR, 'published'), id);
+  } catch {}
   save();
   emit({ type: 'task-deleted', id });
 }
@@ -597,7 +606,47 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   if (ev.kind === 'done') syncTodos(taskId);
   if (ev.kind === 'done' || ev.kind === 'user') plans.delete(taskId);
   if (ev.kind === 'tool') syncNow(taskId, ev);
+  syncPrs(taskId, JSON.stringify(input));
   return ev;
+}
+
+/** Keeps Task.prs in step with the PR links of the chat (web/prs.ts). Not updateTask: it must not move the task in the
+ *  lists. */
+function syncPrs(taskId: string, text: string) {
+  const found = prsIn(text);
+  if (!found.length) return;
+  const task = getTask(taskId);
+  const next = task && addPrs(task.prs, found);
+  if (!task || !next) return;
+  task.prs = next;
+  save();
+  emit({ type: 'task', task });
+}
+
+/** Tasks from before Task.prs: their PRs from their events, once (`prs-indexed` in the data folder), in the background
+ *  a task at a time so the start is not held up. */
+export async function indexPrs(): Promise<void> {
+  const mark = path.join(DATA_DIR, 'prs-indexed');
+  if (fs.existsSync(mark)) return;
+  for (const t of [...tasks]) {
+    let text = '';
+    try {
+      text = await fs.promises.readFile(eventsFile(t.id), 'utf8');
+    } catch {
+      continue;
+    }
+    const next = addPrs(t.prs, prsIn(text));
+    if (next) {
+      t.prs = next;
+      emit({ type: 'task', task: t });
+    }
+  }
+  save();
+  try {
+    fs.writeFileSync(mark, `${new Date().toISOString()}\n`);
+  } catch {
+    // read-only data: it runs again at the next start
+  }
 }
 
 /** How often a task's events were changed in place (patchEvent): indexes over them (routes/media.ts) build again. */
@@ -614,6 +663,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   }
   Object.assign(ev, fields);
   appendEventLine(taskId, `${JSON.stringify({ patch: eventId, fields })}\n`);
+  syncPrs(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
   emit({ type: 'event', taskId, event: ev, patch: true });
   if (ev.kind === 'ask') syncAsking(taskId);

@@ -12,7 +12,7 @@ import { duration, kTok, tildify } from './md.tsx';
 import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
-import { PreviewsPanel } from './Previews.tsx';
+import { ArtifactsPanel } from './Artifacts.tsx';
 import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
@@ -511,7 +511,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
   const [shown, more] = useMore(list, 12);
   return (
     <aside className="panel">
-      {onPreview && <PreviewsPanel task={task} onOpen={onPreview} />}
+      <ArtifactsPanel task={task} events={events} onPreview={onPreview} />
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
       {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
@@ -617,7 +617,7 @@ function Scheduled({ task }: { task: Task }) {
             </div>
             <div className="sched-meta">
               <span className="sched-when" data-tip={`Cron: ${j.cron}`}>
-                <I.clock />
+                <I.repeat />
                 {cronText(j.cron)}
               </span>
               <span className={`sched-next ${j.paused ? 'off' : ''}`} data-tip={j.paused ? pausedTip(j) : 'Next run'}>

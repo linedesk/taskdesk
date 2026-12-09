@@ -1,5 +1,5 @@
 // Dictation like Wispr Flow: hold fn and speak, release and the text is typed where the cursor is.
-// A short tap on fn starts hands-free mode; the next fn press ends it. Esc cancels.
+// A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
 // (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
 // apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const RATE = 16000;
-const TAP_MS = 300; // shorter fn press = tap = hands-free
+const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, like Wispr Flow; hands-free is the toggle key)
 const PARTIAL_MS = 650; // how often the live text updates
 const PARTIAL_WINDOW_S = 25; // live text uses at most the last 25 s; the final pass uses everything
 const SHOW_AFTER_MS = 200;
@@ -147,6 +147,56 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     });
   }
 
+  // The popup for text no box took (nothing focused): near the mouse, the text, Copy (Enter) and Close (Esc).
+  // The text is not put on the clipboard by itself: the person's clipboard stays theirs until they press Copy.
+  let popup = null;
+  function showPopup(text) {
+    send('dict:state', { state: 'done' });
+    setTimeout(() => !rec && overlay?.hide(), 400);
+    const W = 420;
+    const H = Math.min(260, 110 + Math.ceil(text.length / 52) * 19);
+    const pt = screen.getCursorScreenPoint();
+    const wa = screen.getDisplayNearestPoint(pt).workArea;
+    const x = Math.min(Math.max(pt.x - W / 2, wa.x + 8), wa.x + wa.width - W - 8);
+    const y = Math.min(Math.max(pt.y + 18, wa.y + 8), wa.y + wa.height - H - 8);
+    if (!popup || popup.isDestroyed()) {
+      popup = new BrowserWindow({
+        width: W,
+        height: H,
+        x: Math.round(x),
+        y: Math.round(y),
+        show: false,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        hasShadow: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'dictpopup-preload.cjs') },
+      });
+      popup.setAlwaysOnTop(true, 'screen-saver');
+      popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      popup.on('closed', () => (popup = null));
+      popup.on('blur', () => setTimeout(() => popup && !popup.isDestroyed() && !popup.isFocused() && popup.close(), 20000));
+      popup.loadFile(path.join(__dirname, 'dictpopup.html'));
+    } else popup.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H });
+    const p = popup;
+    const put = () => {
+      p.webContents.send('dictpopup:text', text);
+      p.show();
+      p.focus();
+    };
+    if (p.webContents.isLoading()) p.webContents.once('did-finish-load', put);
+    else put();
+    log('dictation popup', text.length);
+  }
+  ipcMain.on('dictpopup:copy', (e, text) => {
+    if (popup && e.sender === popup.webContents) clipboard.writeText(text);
+  });
+  ipcMain.on('dictpopup:close', (e) => {
+    if (popup && e.sender === popup.webContents) popup.close();
+  });
+
   async function post(samples) {
     const res = await fetch(`${serviceUrl}/api/dictate?lang=auto`, {
       method: 'POST',
@@ -228,10 +278,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     log('dictation start', mode, target, `focused=${main ? main.isFocused() : 'none'}`, `visible=${main ? main.isVisible() : 'none'}`);
     // The key went up while this started (the microphone prompt): a tap listens on, a hold ends now.
     if (mode === 'hold' && !key.held && key.upAt >= key.downAt) {
-      if (key.upAt - key.downAt < TAP_MS) {
-        r.mode = 'free';
-        send('dict:start', { mode: 'free' });
-      } else void stop();
+      if (key.upAt - key.downAt < TAP_MS) cancel();
+      else void stop();
     }
   }
 
@@ -291,11 +339,13 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     // Cancelled before the bar showed (a shortcut like ⌥ + L): nothing to say.
     if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
     send('dict:state', { state: 'cancelled' });
-    setTimeout(() => overlay?.hide(), 500);
+    setTimeout(() => !rec && overlay?.hide(), 500);
   }
 
   async function stop() {
-    if (!rec) return;
+    // Once: a press while it already finishes (the last audio, the request) must not deliver it again.
+    if (!rec || rec.stopping) return;
+    rec.stopping = true;
     pageState('busy');
     try {
       await deliverText(rec);
@@ -316,6 +366,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     });
     while (r.busy) await new Promise((res) => setTimeout(res, 15));
     finish(r);
+    // A new recording may start while this one is still on its way (request, clean-up): the bar is then that one's.
+    const say = (...a) => !rec && send(...a);
     const inTaskdesk = r.target === 'taskdesk' && !deliver;
     let text = '';
     let reused = false;
@@ -332,9 +384,9 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         } catch (err) {
           log('dictation error', String(err.message || err));
           if (inTaskdesk) pageLive('cancel');
-          send('dict:state', { state: 'error', message: String(err.message || err) });
-          overlay?.showInactive();
-          setTimeout(() => overlay?.hide(), 2500);
+          say('dict:state', { state: 'error', message: String(err.message || err) });
+          if (!rec) overlay?.showInactive();
+          setTimeout(() => !rec && overlay?.hide(), 2500);
           return;
         }
       }
@@ -343,20 +395,20 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
     if (!text) {
       if (inTaskdesk) pageLive('cancel');
-      send('dict:state', { state: 'empty' });
-      setTimeout(() => overlay?.hide(), 700);
+      say('dict:state', { state: 'empty' });
+      setTimeout(() => !rec && overlay?.hide(), 700);
       return;
     }
     if (config.cleanup) {
-      send('dict:text', { text });
-      send('dict:state', { state: 'polishing' });
+      say('dict:text', { text });
+      say('dict:state', { state: 'polishing' });
       if (inTaskdesk) pageLive('polish', text);
       text = await polish(text);
     }
-    send('dict:text', { text, final: true });
+    say('dict:text', { text, final: true });
     (deliver || insert)(text, r.target);
     log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
-    send('dict:state', { state: 'done' });
+    say('dict:state', { state: 'done' });
     setTimeout(() => {
       if (!rec) overlay?.hide();
     }, 900);
@@ -404,25 +456,23 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       pageLive('final', text).then((res) => {
         log('page final', res);
         // No box took the text (no task open, box gone): keep it on the clipboard so nothing is lost.
-        if (res !== 'inserted' && res !== 'edited') {
-          clipboard.writeText(text);
-          send('dict:state', { state: 'copied' });
-          overlay?.showInactive();
-          setTimeout(() => !rec && overlay?.hide(), 2200);
-        }
+        if (res !== 'inserted' && res !== 'edited') showPopup(text);
       });
       return;
     }
     // Another app without the Mac's helper: Windows presses Ctrl+V through PowerShell; Linux has nothing that can press
     // paste, so the text stays on the clipboard.
     const winPaste = !helper && process.platform === 'win32';
-    if (!helper && !winPaste) {
-      clipboard.writeText(text);
-      send('dict:state', { state: 'copied' });
-      overlay?.showInactive();
-      setTimeout(() => !rec && overlay?.hide(), 2200);
+    if (!helper && !winPaste) return void showPopup(text);
+    // No text box in the front app (the helper says so): the popup, not a paste into nothing.
+    if (helper) {
+      frontFocus().then((f) => (f === 'none' ? showPopup(text) : pasteNow(text, winPaste)));
       return;
     }
+    pasteNow(text, winPaste);
+  }
+
+  function pasteNow(text, winPaste) {
     // Another app: put the text on the clipboard, press ⌘V, then give the old clipboard back.
     const saved = { text: clipboard.readText(), html: clipboard.readHTML(), image: clipboard.readImage(), rtf: clipboard.readRTF() };
     clipboard.writeText(text);
@@ -432,9 +482,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         if (!err) return void setTimeout(() => restore(), 400);
         // Not pasted: the text stays on the clipboard, so nothing is lost.
         log('paste failed:', err.message.split('\n')[0]);
-        send('dict:state', { state: 'copied' });
-        overlay?.showInactive();
-        setTimeout(() => !rec && overlay?.hide(), 2200);
+        showPopup(text);
       });
       return;
     }
@@ -472,6 +520,23 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   });
 
+  // Ask the helper whether a text box is focused in the front app: 'text' | 'none' | 'unknown' (also when it does not answer).
+  let focusWait = null;
+  function frontFocus() {
+    if (!helper) return Promise.resolve('unknown');
+    return new Promise((resolve) => {
+      const t = setTimeout(() => {
+        focusWait = null;
+        resolve('unknown');
+      }, 500);
+      focusWait = (v) => {
+        clearTimeout(t);
+        resolve(v);
+      };
+      helper.stdin.write('focus\n');
+    });
+  }
+
   function onKey(word) {
     if (word === 'down') Object.assign(key, { held: true, downAt: Date.now() });
     else if (word === 'up') Object.assign(key, { held: false, upAt: Date.now() });
@@ -481,10 +546,9 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       if (!rec) void start('hold');
     } else if (word === 'up') {
       if (!rec || rec.mode !== 'hold') return;
-      if (Date.now() - rec.downAt < TAP_MS) {
-        rec.mode = 'free'; // a tap: keep listening until the next fn press
-        send('dict:start', { mode: 'free' });
-      } else void stop();
+      // A tap (or fn pressed by accident): drop it, nothing typed.
+      if (Date.now() - rec.downAt < TAP_MS) cancel();
+      else void stop();
     } else if (word === 'other') {
       // fn was a modifier (fn + arrow, fn + F-key): not dictation.
       if (rec && rec.mode === 'hold') cancel();
@@ -498,6 +562,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       helperState = word;
       log('fn helper', word);
       onChange();
+    } else if (word.startsWith('focus ')) {
+      const w = focusWait;
+      focusWait = null;
+      w?.(word.slice(6));
     } else if (word === 'noaccess') {
       log('fn helper: no Accessibility permission, cannot paste');
     }
@@ -588,6 +656,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       if (process.platform !== 'darwin') globalShortcut.unregister('Control+Alt+D');
     },
     capture: () => overlay?.webContents.capturePage(), // tests and screenshots
+    popup: (text) => showPopup(text), // tests and screenshots
   };
 }
 

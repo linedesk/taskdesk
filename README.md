@@ -27,8 +27,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/shot-card-dark.png">
-  <img src="assets/readme/shot-card.png" alt="Taskdesk: an agent asks which branch its pull request should target, as a card with three options.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/story-dark.gif">
+  <img src="assets/readme/story.gif" alt="Taskdesk in action: you hand over a task and close your laptop, it keeps running on your server, signs in with your password manager after you approve on your phone, asks one question as a card, and reports when it is done.">
 </picture>
 
 Agents in a terminal stop all the time ("should I continue?"), need you to watch them and end when you close the
@@ -37,8 +37,8 @@ choice), on your own computer or your own server.
 After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
 buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
-> **Beta.** Taskdesk is in testing, changes fast and not everything works perfectly yet. Agents act with your real logins,
-> files and money, so mistakes can cost you. Try it on a machine and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
+> **Before you start.** Agents act with your real logins, files and money, so mistakes can cost you. Start on a machine
+> and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
 
 ## Get started
 
@@ -50,9 +50,15 @@ of your own when you want agents that keep working while your computer sleeps.
 
 | System | Download |
 | --- | --- |
-| macOS | [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg): open it and drag Taskdesk to Applications |
+| macOS | [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) (M1 and newer) or [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg): open it and drag Taskdesk to Applications |
 | Linux | `sudo apt install taskdesk` or `sudo dnf install taskdesk` from our signed repositories ([taskdesk.dev/linux/](https://taskdesk.dev/linux/), set up as in [SETUP.md](SETUP.md)), or the [AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)) |
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe): connects to a Taskdesk server for now ([3](#3-on-a-server)) |
+
+These are the **stable** builds. The **beta** gets each release a few days earlier: [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-arm64.dmg) / [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-x64.dmg),
+[TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/TaskdeskSetup.exe),
+[AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-x86_64.AppImage)
+([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-aarch64.AppImage)); an app
+installed from them stays on beta. Switch any time in Settings › Care › Channel: Stable, Beta, or Edge (every merge).
 
 ### 2. Or let your AI agent install it
 
@@ -79,6 +85,9 @@ On a fresh server, as root:
 curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
 
+That installs the newest stable release. To start on the beta instead:
+`curl -fsSL https://taskdesk.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
+
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
 it sets itself up on first boot. Then join with that code; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
@@ -90,7 +99,7 @@ From source on a Mac: `git clone https://github.com/taskdeskdev/taskdesk.git && 
 | | |
 | --- | --- |
 | Web | Every Taskdesk service (a Linux server or a Mac) serves the full app in the browser, so any device can use it, Windows included. Only the service itself needs Linux or macOS. |
-| macOS | [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg) (Apple silicon and Intel), updates itself. Carries Taskdesk itself: it runs on this computer with nothing else to install, or connects to your server. `./scripts/install.sh` builds the app of a checkout instead. |
+| macOS | [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) or [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg) (one download each, about 220 MB), updates itself. Carries Taskdesk itself: it runs on this computer with nothing else to install, or connects to your server. `./scripts/install.sh` builds the app of a checkout instead. |
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm). Carries Taskdesk itself (it runs while the app is open), or connects to your server. |
 | iPhone and iPad | Public beta on [TestFlight](https://testflight.apple.com/join/5MjGPRa6), with a demo to try it without a Taskdesk. Push notifications from your own Taskdesk come end-to-end encrypted through our [push relay](push-relay/README.md); or build it yourself with Xcode ([docs/iphone.md](docs/iphone.md)). |
