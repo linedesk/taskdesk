@@ -135,6 +135,13 @@ function putAway(t: InboxThread, what: string, fields: Parameters<typeof api.inb
   return undoable(`${what} ${quote(t.subject || who(t))}`, () => api.inboxEditThread(t.id, fields), () => (back?.(), api.inboxEditThread(t.id, before)));
 }
 
+/** A new channel: Z removes it again (only one this action made; one that was there already stays). */
+function addSource(what: string, fields: Parameters<typeof api.inboxAddSource>[0]) {
+  return undoable(what, () => api.inboxAddSource(fields), (r) => (r.created ? api.inboxRemoveSource(r.source.id) : undefined));
+}
+/** An action that has gone out (to an agent, to a channel): Z says so instead of taking back the step before it. */
+const cant = (what: string, why: string) => void recordCant(what, why);
+
 export const threadRef = (t: Pick<InboxThread, "id" | "subject" | "people">) => `[Inbox thread ${t.id}: ${t.subject || t.people.join(", ") || "conversation"}] `;
 
 // ---------------- The list ----------------
@@ -411,13 +418,13 @@ function useOffers(): [Offer[] | null, () => void] {
 }
 
 /** One click adds a connector as a channel: Taskdesk reads it at once and every 2 minutes after. */
-function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () => void; flash: (m: string) => void }) {
+function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () => void; flash: Flash }) {
   const [busy, setBusy] = useState<string | null>(null);
   if (!offers) return <p className="muted">Looking at your connectors…</p>;
   const add = (o: Offer) => {
     setBusy(o.connector);
-    api.inboxAddSource({ channel: o.channel, account: o.account, label: o.label, connector: o.connector }).then(
-      (r) => (reload(), flash(r.created ? "Added. Its messages come in now." : "That channel is there already.")),
+    addSource(`Added the channel ${quote(o.label)}`, { channel: o.channel, account: o.account, label: o.label, connector: o.connector }).then(
+      (r) => (reload(), flash(r.created ? "Added. Its messages come in now." : "That channel is there already.", { undo: r.created })),
       (e: Error) => flash(e.message),
     ).finally(() => setBusy(null));
   };
@@ -443,7 +450,7 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
   );
 }
 
-function SetupCard({ flash }: { flash: (m: string) => void }) {
+function SetupCard({ flash }: { flash: Flash }) {
   const [offers, reload] = useOffers();
   return (
     <div className="ib-setup">
@@ -469,7 +476,7 @@ function SyncLine({ s }: { s: InboxSource }) {
 // ---------------- Channels and their writing style ----------------
 
 /** Drafts on their own: on or off, and the model they run on (default: the cheaper model of your provider). */
-function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: (m: string) => void }) {
+function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -478,7 +485,11 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: (m: string) =
   const on = auto?.on !== false;
   const r = auto?.resolved;
   const prov = providers.find((p) => p.id === (auto?.provider ?? r?.provider));
-  const set = (f: { on?: boolean; provider?: string; model?: string }) => api.inboxSetAuto(f).catch((e: Error) => flash(e.message));
+  const set = (f: { on?: boolean; provider?: string; model?: string }) => {
+    const before = { on, provider: auto?.provider ?? "", model: auto?.model ?? "" };
+    const what = f.on !== undefined ? `Turned drafts on their own ${f.on ? "on" : "off"}` : "Changed the drafts' model";
+    return undoable(what, () => api.inboxSetAuto(f), () => api.inboxSetAuto(before)).catch((e: Error) => flash(e.message));
+  };
   return (
     <section className="ib-src ib-auto">
       <div className="ib-src-head">
@@ -527,15 +538,15 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: (m: string) =
 
 /** The person's sorting rules: what needs them, what is only to know, what goes to the archive. Every conversation's
  *  agent sorts by them (and its memory); `done` archives in the channel. */
-function SortRules({ rules, flash }: { rules: string; flash: (m: string) => void }) {
+function SortRules({ rules, flash }: { rules: string; flash: Flash }) {
   const [text, setText] = useState(rules);
   const [editing, setEditing] = useState(false);
   useEffect(() => {
     if (!editing) setText(rules);
   }, [rules, editing]);
   const save = () =>
-    api.inboxSetRules(text).then(
-      () => (setEditing(false), flash("Sorting rules saved")),
+    undoable("Saved the sorting rules", () => api.inboxSetRules(text), () => api.inboxSetRules(rules)).then(
+      () => (setEditing(false), flash("Sorting rules saved", { undo: true })),
       (e: Error) => flash(e.message),
     );
   return (
@@ -581,7 +592,7 @@ function SortRules({ rules, flash }: { rules: string; flash: (m: string) => void
   );
 }
 
-function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; auto?: InboxAuto; rules: string; flash: (m: string) => void }) {
+function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; auto?: InboxAuto; rules: string; flash: Flash }) {
   const [adding, setAdding] = useState({ channel: "email", account: "", connector: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -597,10 +608,11 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
   };
   const add = () => {
     if (!adding.account.trim()) return flash("Name the account: the address, workspace or number.");
-    api.inboxAddSource({ channel: adding.channel, account: adding.account.trim(), connector: adding.connector.trim() || undefined }).then(
+    const account = adding.account.trim();
+    addSource(`Added the channel ${quote(account)}`, { channel: adding.channel, account, connector: adding.connector.trim() || undefined }).then(
       (r) => {
         setAdding({ ...adding, account: "", connector: "" });
-        flash(r.created ? (r.studying ? "Added. The agent studies your writing style there now." : "Added.") : "That channel is there already.");
+        flash(r.created ? (r.studying ? "Added. The agent studies your writing style there now." : "Added.") : "That channel is there already.", { undo: r.created });
       },
       (e: Error) => flash(e.message),
     );
@@ -642,7 +654,11 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               tip="What the agent may do in this channel"
               ariaLabel="Level"
               value={String(s.level)}
-              onChange={(v) => api.inboxEditSource(s.id, { level: Number(v) }).catch((er: Error) => flash(er.message))}
+              onChange={(v) =>
+                undoable(`Set ${quote(s.label || s.account)} to level ${v}`, () => api.inboxEditSource(s.id, { level: Number(v) }), () => api.inboxEditSource(s.id, { level: s.level })).catch(
+                  (er: Error) => flash(er.message),
+                )
+              }
               options={LEVELS.map((l, i) => ({ value: String(i), label: `${i} · ${l}` }))}
             />
             <button
@@ -651,7 +667,10 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               onClick={() => {
                 if (removing !== s.id) return setRemoving(s.id);
                 setRemoving(null);
-                api.inboxRemoveSource(s.id).then(() => flash("Channel removed with its threads"), (e: Error) => flash(e.message));
+                api.inboxRemoveSource(s.id).then(
+                  () => flash("Channel removed with its threads"),
+                  (e: Error) => flash(e.message),
+                );
               }}
               onBlur={() => setRemoving(null)}
             >
@@ -679,7 +698,12 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
                 type="button"
                 className="btn sm"
                 disabled={s.styleState === "studying"}
-                onClick={() => api.inboxStudyStyle(s.id).then(() => flash("The agent studies your writing style now."), (e: Error) => flash(e.message))}
+                onClick={() =>
+                  api.inboxStudyStyle(s.id).then(
+                    () => flash("The agent studies your writing style now."),
+                    (e: Error) => flash(e.message),
+                  )
+                }
               >
                 <I.refresh /> {s.style ? "Study again" : "Study my style"}
               </button>
@@ -692,8 +716,10 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
                     type="button"
                     className="btn primary sm"
                     onClick={() =>
-                      api.inboxEditSource(s.id, { style: text }).then(
-                        () => (setEditing(null), flash("Style saved")),
+                      undoable(`Edited the style of ${quote(s.label || s.account)}`, () => api.inboxEditSource(s.id, { style: text }), () =>
+                        api.inboxEditSource(s.id, { style: s.style?.text ?? "" }),
+                      ).then(
+                        () => (setEditing(null), flash("Style saved", { undo: true })),
                         (e: Error) => flash(e.message),
                       )
                     }
@@ -835,8 +861,6 @@ export function InboxThreadPane(props: {
         setPosting(false);
         // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
         if (r?.draft?.state === "failed") return flash(`Not sent: ${r.draft.error ?? "failed"}`);
-        // A sent message cannot come back; Z says so instead of taking back the step before it.
-        recordCant(`Sent ${quote(t.subject || who(t))}`, "It went out already.");
         flash(r?.draft?.state === "sending" ? `Sending via ${via}…` : `Sent via ${via}`);
         goNext();
       },
@@ -845,7 +869,10 @@ export function InboxThreadPane(props: {
   }, [t, draft, source, flash, goNext]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
-    api.inboxEditThread(t.id, { draft: draft.trim() ? draft : null }).then(() => setDirty(false), (e: Error) => flash(e.message));
+    const old = t.draft?.text ?? null;
+    undoable(`Edited the draft of ${quote(t.subject || who(t))}`, () => api.inboxEditThread(t.id, { draft: draft.trim() ? draft : null }), () =>
+      api.inboxEditThread(t.id, { draft: old }),
+    ).then(() => setDirty(false), (e: Error) => flash(e.message));
   }, [t, dirty, draft, flash]);
   const done = useCallback(() => {
     if (!t) return;
@@ -866,13 +893,16 @@ export function InboxThreadPane(props: {
       if (!t) return;
       sessionOf(t)
         .then((task) => api.reply(task, what, "continue"))
-        .then(() => flash("The agent rewrites the draft"), (e: Error) => flash(e.message));
+        .then(() => (cant(`Asked for a new draft of ${quote(t.subject || who(t))}`, "The agent already has the message."), flash("The agent rewrites the draft")), (e: Error) => flash(e.message));
     },
     [t, flash],
   );
   const researchNow = useCallback(() => {
     if (!t) return;
-    api.inboxResearch(t.id).then(() => flash("The agent researches it and writes a draft"), (e: Error) => flash(e.message));
+    api.inboxResearch(t.id).then(
+      () => flash("The agent researches it and writes a draft"),
+      (e: Error) => flash(e.message),
+    );
   }, [t, flash]);
 
   useEffect(() => {
@@ -1106,7 +1136,11 @@ export function InboxThreadPane(props: {
                 aria-label="Discard the draft"
                 onClick={() => {
                   setDirty(false);
-                  api.inboxEditThread(t.id, { draft: null }).catch((e: Error) => flash(e.message));
+                  const old = t.draft?.text ?? null;
+                  undoable(`Discarded the draft of ${quote(t.subject || who(t))}`, () => api.inboxEditThread(t.id, { draft: null }), () => api.inboxEditThread(t.id, { draft: old })).then(
+                    () => flash("Draft discarded", { undo: true }),
+                    (e: Error) => flash(e.message),
+                  );
                 }}
               >
                 <I.trash />
@@ -1122,7 +1156,7 @@ export function InboxThreadPane(props: {
 }
 
 /** The right side of a conversation that has no session yet (from before drafts on their own, or with them off). */
-export function InboxNoSession({ id, data, flash }: { id: string; data: InboxState; flash: (m: string) => void }) {
+export function InboxNoSession({ id, data, flash }: { id: string; data: InboxState; flash: Flash }) {
   const t = data.threads.find((x) => x.id === id);
   const [busy, setBusy] = useState(false);
   const model = data.auto?.resolved?.model;
