@@ -2400,7 +2400,6 @@ export function Chat(props: {
               <span className="chip-text">Incognito</span>
             </span>
           )}
-          <StatusBadge task={task} />
         </div>
         <div className="chat-actions">
           {(() => {
@@ -2838,32 +2837,6 @@ export function Chat(props: {
       </div>
       </div>
     </div>
-  );
-}
-
-/** The task's state as one small badge next to the title (the folder, model and branch are in the details panel). */
-function StatusBadge({ task }: { task: Task }) {
-  const [text, tone] =
-    task.status === "archived"
-      ? ["Archived", "muted"]
-      : task.busy || task.status === "working"
-        ? ["Working", "live"]
-        : task.pending === "ask"
-          ? ["Needs you", "strong"]
-          : task.pending === "done"
-            ? ["Done", "muted"]
-            : task.pending === "error" || task.pending === "limit"
-              ? [task.pending === "error" ? "Error" : task.limitLogin ? "Login expired" : "Usage limit", "bad"]
-              : task.pending === "stopped"
-                ? ["Stopped", "muted"]
-                : ["Your turn", "strong"];
-  // A Bot or the Personal Assistant is never "done": idle there is its normal state, so no badge.
-  if (text === "Your turn" && (task.bot || task.channel)) return null;
-  return (
-    <span className={`status-badge ${tone}`} title={task.incognito ? undefined : task.cwd}>
-      {tone === "live" && <i className="now-dot" />}
-      {text}
-    </span>
   );
 }
 
