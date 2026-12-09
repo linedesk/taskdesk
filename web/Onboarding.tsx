@@ -468,14 +468,7 @@ export function Onboarding({
                 </label>
                 {joinErr && <p className="tm-note err">{joinErr}</p>}
                 <p className="tour-note">The server’s setup showed it at the end (also in the SSH login message). Lost it? Make a new one in the server’s Settings › Taskdesk network. On a tailnet its https address works too.</p>
-                <div className="tour-foot">
-                  <button type="button" className="btn ghost" onClick={() => setWhere(null)}>
-                    Back <kbd>esc</kbd>
-                  </button>
-                  <button type="submit" className="btn primary" disabled={!code.trim() || joiningNow}>
-                    {joiningNow ? 'Joining…' : 'Join'} <kbd>↵</kbd>
-                  </button>
-                </div>
+                <Footer onNext={joinNow} onBack={() => setWhere(null)} backKey="esc" label={joiningNow ? 'Joining…' : 'Join'} busy={!code.trim() || joiningNow} />
               </form>
             )}
             {where === 'new' && <p className="tour-note">The setup page opened. Cancel there brings you back to this choice.</p>}
@@ -695,12 +688,12 @@ export function Onboarding({
 }
 
 
-function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue' }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string }) {
+function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue', backKey = '←', busy = false }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string; backKey?: string; busy?: boolean }) {
   return (
     <div className="tour-foot">
       {onBack ? (
         <button type="button" className="btn ghost" onClick={onBack}>
-          Back <kbd>←</kbd>
+          Back <kbd>{backKey}</kbd>
         </button>
       ) : (
         <span />
@@ -711,7 +704,7 @@ function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Conti
             Skip <kbd>{skipKey}</kbd>
           </button>
         )}
-        <button type="button" className="btn primary" onClick={onNext}>
+        <button type="button" className="btn primary" onClick={onNext} disabled={busy}>
           {label} <kbd>↵</kbd>
         </button>
       </span>
