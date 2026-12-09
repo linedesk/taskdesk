@@ -2,7 +2,7 @@
 // design-audit: the running app checked against the design system, page by page (docs/design-system.md).
 //
 // It starts a throwaway Taskdesk (its own data folder and port, never the service's sockets) on the built web UI
-// (`pnpm build` first), opens every page in four views (desktop and phone width, light and dark) in headless Chrome
+// (`pnpm build` first), opens every page and state (STATES) in five views (desktop and phone width, light and dark, and a 760 px window) in headless Chrome
 // (scripts/headless.mjs) and reports per page and view:
 //
 //   off-token-color   a text, background or border color that is no token (rgb compared; alpha from color-mix is fine)
