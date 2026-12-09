@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
 import { InfoTip, shortNote } from "./ui.tsx";
+import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 
 export type SettingsId =
@@ -236,20 +237,14 @@ export function Settings({
         )}
         <h1>{tr("Settings")}</h1>
         {onBeside && (
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onBeside}
-            data-tip={beside ? tr("Full screen · ⇧⌘,") : tr("Beside the chat · ⇧⌘,")}
-            aria-label={beside ? tr("Full screen") : tr("Beside the chat")}
-          >
+          <IconButton label={beside ? tr("Full screen") : tr("Beside the chat")} tip={beside ? tr("Full screen · ⇧⌘,") : tr("Beside the chat · ⇧⌘,")} onClick={onBeside}>
             {beside ? <I.expand /> : <I.panel />}
-          </button>
+          </IconButton>
         )}
         {beside && (
-          <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close · ⌘,")} aria-label={tr("Close Settings")}>
+          <IconButton label={tr("Close Settings")} tip={tr("Close · ⌘,")} onClick={onClose}>
             <I.close />
-          </button>
+          </IconButton>
         )}
       </div>
       <div className="settings-body">
