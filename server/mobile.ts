@@ -309,7 +309,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Server on the phone: the version this server runs and how far it is behind (both modes), and on a
   // server its updates: the state, Update now (everyone of the server), channel and automatic updates (the route lets
   // only an admin change those two; routes/update.ts).
-  if (parts[1] === 'version' && parts.length === 2) return method === 'GET';
+  if ((parts[1] === 'version' || parts[1] === 'track') && parts.length === 2) return method === 'GET';
   if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The server browser: its status (is there one, which profiles) and a live view ticket. The route itself allows only
   // the person's own profile (ownedProfile), like on the web.
@@ -630,7 +630,9 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
-/** A phone can reach this service now (the UI shows Pair phone only then, caps.ts). */
+/** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address, so the UI shows Pair phone (⇧I) only
+ *  then (caps.ts). A server only on the Taskdesk network pairs phones with the network's phone join code instead
+ *  (Settings › Places; the setup checklist's phone item points there, `phoneItemFor`). */
 export const mobileListening = () => bound !== null;
 
 export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveViewUpgrade) {

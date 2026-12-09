@@ -17,7 +17,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
-import { Notice, Progress } from "./ui.tsx";
+import { Badge, Button, Menu, MenuSep, Notice, Progress, Segmented } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -85,12 +85,12 @@ function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { five
         {tr("% of the week")}
       </label>
       <span className="mrow-fill" />
-      <button type="button" className="btn sm ghost" onClick={onCancel}>
+      <Button variant="ghost" size="sm" onClick={onCancel}>
         {tr("Cancel")}
-      </button>
-      <button type="button" className="btn sm primary" disabled={invalid} onClick={save} data-tip={tr("Empty: no cap, up to the limit")}>
+      </Button>
+      <Button variant="primary" size="sm" disabled={invalid} onClick={save} tip={tr("Empty: no cap, up to the limit")}>
         {tr("Save")}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -130,7 +130,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [picker, setPicker] = useState(false);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
-  const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; models: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; key: string; keyless: boolean; models: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<RouteMode>('balanced');
   const admin = amAdmin();
@@ -246,6 +246,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       .updateProvider(edit.id, {
         name: edit.name.trim() || undefined,
         ...(p && urlEditable(p) ? { baseUrl: edit.baseUrl.trim() } : {}),
+        // The key name only when it changed: the default one comes from the address and is not saved.
+        ...(p?.kind === 'anthropic' ? { keyless: edit.keyless, ...(edit.keyless || edit.key.trim() === (p.key ?? '') ? {} : { key: edit.key.trim() }) } : {}),
         models: edit.models.split(/[\s,]+/).filter(Boolean),
       })
       .then(() => (setEdit(null), providersChanged()))
@@ -320,7 +322,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const items: Item[] = [
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
       ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
-      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) }] : []),
+      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
     ];
@@ -340,7 +342,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             {groups.map((g) => (
               <div key={g.group} className="mrow-sub">
                 <span className="mrow-sub-name">{g.group}</span>
-                {g.limited && <span className="badge bad">{g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</span>}
+                {g.limited && <Badge tone="bad">{g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>}
                 <span className="mrow-fill" />
                 <UsageBar wins={g.wins} />
               </div>
@@ -363,12 +365,12 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
               autoComplete="off"
               aria-label={tr('Your key for {name}', { name: p.name })}
             />
-            <button type="button" className="btn sm ghost" onClick={() => setKeyFor(null)}>
+            <Button variant="ghost" size="sm" onClick={() => setKeyFor(null)}>
               {tr('Cancel')}
-            </button>
-            <button type="button" className="btn sm primary" disabled={!keyValue.trim() || busy} onClick={() => saveKey(p)}>
+            </Button>
+            <Button variant="primary" size="sm" disabled={!keyValue.trim() || busy} onClick={() => saveKey(p)}>
               {tr('Save')}
-            </button>
+            </Button>
           </div>
         )}
         {editing && (
@@ -383,17 +385,29 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
               </label>
             )}
+            {/* A custom endpoint's key name (issue #874): an address on the internet always gets one; Enter key then stores the key. */}
+            {p.kind === 'anthropic' && !edit.keyless && (
+              <label>
+                {tr('Key name')}
+                <input value={edit.key} onChange={(e) => setEdit({ ...edit, key: e.target.value.toUpperCase() })} placeholder="MY_GATEWAY_KEY" /* i18n-ignore */ spellCheck={false} />
+              </label>
+            )}
+            {p.kind === 'anthropic' && (
+              <label className="models-check">
+                <input type="checkbox" checked={edit.keyless} onChange={(e) => setEdit({ ...edit, keyless: e.target.checked })} /> {tr('No key (keyless server)')}
+              </label>
+            )}
             <label>
               {tr('Models shown first in the model picker (space-separated)')}
               <textarea rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
             </label>
             <div className="mrow-actions">
-              <button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>
+              <Button variant="ghost" size="sm" onClick={() => setEdit(null)}>
                 {tr('Cancel')}
-              </button>
-              <button type="button" className="btn sm primary" disabled={busy} onClick={saveEdit}>
+              </Button>
+              <Button variant="primary" size="sm" disabled={busy} onClick={saveEdit}>
                 {tr('Save')}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -410,14 +424,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           {loading ? <span className="spin sm" /> : <I.refresh />} {tr('Refresh')}
         </button>
         <span className="rowmenu" ref={addRef}>
-          <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip={tr('Add an AI provider · A')}>
+          <Button variant="primary" size="sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} tip={tr('Add an AI provider · A')}>
             <I.plus /> {tr('Add')}
-          </button>
+          </Button>
           {addOpen && (
-            <span className="rowmenu-list" role="menu">
+            <Menu as="span" className="rowmenu-list">
               {addSections.map((sec, i) => (
-                <span key={sec.id} className="rowmenu-group">
-                  {i > 0 && <span className="rowmenu-sep" />}
+                <span key={sec.id} className="menu-group">
+                  {i > 0 && <MenuSep />}
                   {sec.id === 'claude' ? (
                     <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
                       <Logo kind="claude" size={14} /> {tr('Claude account')}
@@ -431,7 +445,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   )}
                 </span>
               ))}
-            </span>
+            </Menu>
           )}
         </span>
       </div>
@@ -459,13 +473,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <div className="mrow-main mrow-mode">
             <span className="mrow-name muted">{tr('Automatic leans to')}</span>
             <span className="mrow-fill" />
-            <span className="seg" role="radiogroup" aria-label={tr('Automatic leans to')}>
-              {(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => (
-                <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} data-tip={tr(ROUTE_MODE_INFO[m].tip)} onClick={() => pickMode(m)}>
-                  {tr(ROUTE_MODE_INFO[m].label)}
-                </button>
-              ))}
-            </span>
+            <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
           </div>
         )}
       </div>

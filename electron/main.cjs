@@ -4,7 +4,7 @@
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
 const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
-const { execFile, spawn } = require('node:child_process');
+const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -17,7 +17,10 @@ const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
+const install = require('./install.cjs');
+const allowPanel = require('./allowpanel.cjs');
 const platform = require('./platform.cjs');
+const { externalAllowed } = require('./links.cjs');
 const updater = require('./updater.cjs');
 const computerAgent = require('./computeragent.cjs');
 const cuaDriver = require('./cuadriver.cjs');
@@ -147,17 +150,18 @@ function spawnDetached(cmd, args) {
   }
 }
 
-function openInChrome(url) {
-  if (!/^https?:\/\//.test(url)) return shell.openExternal(url);
-  if (!MAC) {
-    const chrome = platform.findChrome();
-    if (!chrome || !spawnDetached(chrome, [url])) shell.openExternal(url);
+/**
+ * Every link the app's pages open (target=_blank, window.open, a sign-in page): the person's default browser, on every
+ * platform. It once went into Google Chrome by name (`open -na "Google Chrome"`, Chrome's path elsewhere): on a fresh
+ * computer without Chrome, or a Chrome that was never started, "Open sign-in page" for Claude and GitHub did nothing.
+ * Only http, https and mailto reach the system (`externalAllowed`, links.cjs); any other scheme is dropped.
+ */
+function openInBrowser(url) {
+  if (!externalAllowed(url)) {
+    console.log('[link] not opened, scheme not allowed:', String(url).slice(0, 40));
     return;
   }
-  // Into the own Chrome (default profile), never the Taskdesk Chrome.
-  execFile('open', ['-na', 'Google Chrome', '--args', url], (err) => {
-    if (err) shell.openExternal(url);
-  });
+  shell.openExternal(url).catch((err) => console.log('[link] could not open', url, err.message));
 }
 
 // Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
@@ -334,6 +338,65 @@ function warnSecureDns(url) {
   });
 }
 
+// The drag helper next to System Settings (allowpanel.cjs, native/allowpanel.swift, built into the app as
+// taskdesk-allow): it opens the permission's pane and shows a small panel with the app to drag into the list. One at a
+// time. Without the helper (a build without swiftc) the buttons work as before: macOS' prompt or the pane alone.
+const ALLOW_HELPER = path.join(__dirname, 'taskdesk-allow');
+const CUA_APP = '/Applications/CuaDriver.app';
+let allowProc = null;
+function cuaDriverBin() {
+  for (const p of [path.join(os.homedir(), '.local/bin/cua-driver'), '/usr/local/bin/cua-driver', '/opt/homebrew/bin/cua-driver', path.join(CUA_APP, 'Contents/MacOS/cua-driver')]) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+function startAllowHelper({ kinds, target, name, cua = null }) {
+  if (!MAC || !target || !fs.existsSync(ALLOW_HELPER) || !fs.existsSync(target)) return false;
+  try {
+    allowProc?.kill('SIGTERM');
+  } catch {}
+  // Kinds this app is in the list for already (it was granted once): the panel then says "Turn on …", no drag.
+  const listed = readPrefs().listedPermissions?.[name] || [];
+  let child;
+  try {
+    child = spawn(ALLOW_HELPER, allowPanel.helperArgs({ kinds, target, name, listed, cua }), { stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch (err) {
+    console.log('[allow]', err?.message || err);
+    return false;
+  }
+  allowProc = child;
+  let buf = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (d) => {
+    buf += d;
+    for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+      const ev = allowPanel.parseEvent(buf.slice(0, i));
+      buf = buf.slice(i + 1);
+      if (ev) onAllowEvent(ev, { name, cua });
+    }
+  });
+  child.on('error', (err) => console.log('[allow]', err?.message || err));
+  child.on('exit', () => {
+    if (allowProc === child) allowProc = null;
+  });
+  return true;
+}
+function onAllowEvent(ev, { name, cua }) {
+  console.log('[allow]', ev.event, ev.kind || '', ev.message || '');
+  if (ev.event === 'granted' && ev.kind) {
+    const all = readPrefs().listedPermissions || {};
+    setPref('listedPermissions', { ...all, [name]: [...new Set([...(all[name] || []), ev.kind])] });
+  }
+  // Screen Recording counts only for a process started after the switch: "Restart …" in the panel.
+  if (ev.event === 'restart') {
+    if (cua) execFile(cua, ['stop'], { timeout: 15_000 }, () => {}); // the next session starts Cua Driver again
+    else {
+      app.relaunch();
+      app.exit(0);
+    }
+  }
+}
+
 // The first-start screen "Allow Taskdesk on this Mac": the state of Taskdesk's own permissions, and a way to ask for one
 // (the macOS prompt where there is one, else the right pane of System Settings).
 ipcMain.handle('permissions:status', (e) => {
@@ -347,8 +410,16 @@ ipcMain.handle('permissions:status', (e) => {
 });
 ipcMain.handle('permissions:ask', async (e, kind) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (process.platform !== 'darwin') return false;
+  // Cua Driver's two switches (Accessibility, Screen Recording) belong to CuaDriver.app: the helper with that app to
+  // drag. False when Cua Driver is not on this computer: the page then asks the service (cua-driver's own guide).
+  if (kind === 'cua') {
+    const cua = cuaDriverBin();
+    return !!cua && fs.existsSync(CUA_APP) && startAllowHelper({ kinds: allowPanel.CUA_KINDS, target: CUA_APP, name: 'Cua Driver', cua });
+  }
   const url = perms.paneUrl(String(kind));
-  if (process.platform !== 'darwin' || !url) return false;
+  if (!url) return false;
+  if (allowPanel.SELF_KINDS.includes(kind) && startAllowHelper({ kinds: [kind], target: install.bundleOf(process.execPath), name: 'Taskdesk' })) return true;
   if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true); // macOS' own prompt, once
   if (kind === 'inputMonitoring' && dict) {
     dict.askListen(); // macOS' own prompt through the fn helper, once (it never asks by itself)
@@ -395,6 +466,36 @@ ipcMain.handle('server:setup', (e) => {
   openSetup(null);
   return true;
 });
+// The tour's own "Set one up now" (web/TourWhere.tsx): the same token, watcher and join as the setup page, shown in
+// the tour. Start goes on with the setup being watched (or the saved one), else makes a token; the model comes back
+// and every change after it as 'setup:state'.
+ipcMain.handle('setup:start', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (setupModel?.mode === 'watch' && setupModel.token) {
+    setupInTour = true;
+    return tourSetupModel();
+  }
+  const saved = readSetup();
+  const token = saved?.token || (await setupClaim.makeToken());
+  openSetup(token, { trusted: saved ? saved.trusted !== false : true, fresh: !saved, tour: true });
+  return tourSetupModel();
+});
+ipcMain.handle('setup:state', (e) => (fromTaskdesk(e) ? tourSetupModel() : null));
+// The waiting screen's Join (a setup from a link waits for the person's click; the dialog still names the server).
+ipcMain.handle('setup:join', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const code = setupModel?.view?.join?.code;
+  if (code) void setupJoin(code);
+  return Boolean(code);
+});
+// Start over: forget the setup on this computer (the server, if one was made, goes on; delete it at the provider).
+ipcMain.handle('setup:forget', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  forgetSetup();
+  setupModel = null;
+  setupInTour = false;
+  return true;
+});
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
 // The page's language (web/i18n.ts, at start and on every change): the menus and dialogs follow it.
@@ -403,6 +504,12 @@ ipcMain.on('app:lang', (e, lang) => {
   const next = i18n.langOf(lang);
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
+});
+// SERVER = DESKTOP = MOBILE (server/track.ts): the page reads this app's channel and, with the server's, sets both together.
+ipcMain.handle('update:channel', (e) => (fromTaskdesk(e) ? updater.updateChannel({ write: true }) : null));
+ipcMain.handle('update:set-channel', (e, channel) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return updater.setUpdateChannel(String(channel));
 });
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
@@ -436,7 +543,7 @@ app.on('web-contents-created', (_e, contents) => {
   });
   contents.setWindowOpenHandler(({ url }) => {
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
-    openInChrome(url);
+    openInBrowser(url);
     return { action: 'deny' };
   });
 });
@@ -779,7 +886,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
     if (url.startsWith('taskdesk://private-task?')) { void startPrivateTask(url); return { action: 'deny' }; }
-    openInChrome(url);
+    openInBrowser(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
@@ -815,7 +922,7 @@ function createWindow() {
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {
       e.preventDefault();
-      openInChrome(url);
+      openInBrowser(url);
     }
   });
   // The service restarted: reconnect instead of showing an error page.
@@ -856,7 +963,7 @@ function createWindow() {
 
 // The private window: the Mac's own Taskdesk service (server/private.ts). Its tasks, chats, memory and connectors stay
 // on this Mac; nothing in it goes to the server. It has no dictation or artifact sign-in (those belong to the main
-// window). Links open in Chrome like everywhere else.
+// window). Links open in the default browser like everywhere else.
 let privateWin = null;
 let privateTimer = null;
 const PRIVATE_ORIGIN = PRIVATE_URL ? new globalThis.URL(PRIVATE_URL).origin : null;
@@ -947,7 +1054,7 @@ function openPrivate() {
   taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (url !== 'taskdesk://private') openInChrome(url);
+    if (url !== 'taskdesk://private') openInBrowser(url);
     return { action: 'deny' };
   });
   privateWin.webContents.on('will-navigate', (e, url) => {
@@ -962,7 +1069,7 @@ function openPrivate() {
     } catch {}
     if (origin !== PRIVATE_ORIGIN && !url.startsWith('data:')) {
       e.preventDefault();
-      openInChrome(url);
+      openInBrowser(url);
     }
   });
   privateWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
@@ -1443,6 +1550,8 @@ let setupOpen = false;
 let setupModel = null;
 let watcher = null;
 let setupShown = false;
+/** The welcome tour shows the setup (web/TourWhere.tsx), not the setup page. */
+let setupInTour = false;
 
 function readSetup() {
   try {
@@ -1464,8 +1573,28 @@ function forgetSetup() {
   fs.rmSync(SETUP_FILE, { force: true });
 }
 
+/**
+ * What the welcome tour shows of the setup (web/TourWhere.tsx): the user data, the providers with their steps and the
+ * prompt for an agent, the watcher's view. No token apart from the one inside the user data, which the person pastes.
+ */
+function tourSetupModel() {
+  if (!setupModel || setupModel.mode !== 'watch') return { active: false, saved: !!readSetup() };
+  const { token, cloud, bash, watchUrl, view, joining, trusted } = setupModel;
+  const providers = setupClaim.CREATE.map((p) => {
+    const data = setupClaim.pasteFor(token, p.id);
+    // In the person's language (i18n.cjs): the steps, where it runs and "Other provider". The prompt stays English: an agent reads it.
+    return { ...p, name: i18n.t(p.name), where: i18n.t(p.where), steps: setupClaim.createSteps(p.id, i18n.t), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
+  });
+  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers };
+}
+
 function renderSetup() {
   if (!win || !setupModel) return;
+  // The tour shows it in the app's own page: no page of its own, the model goes over IPC.
+  if (setupInTour) {
+    win.webContents.send('setup:state', tourSetupModel());
+    return;
+  }
   if (setupShown && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdSetup && window.tdSetup(${JSON.stringify(setupModel)})`).catch(() => {});
     return;
@@ -1477,12 +1606,16 @@ function renderSetup() {
 }
 
 /** The setup page: watching `token` (or the saved one), else the start with "Make a setup token" and the paste field. */
-function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
+function openSetup(token, { trusted = true, fresh = false, error = '', tour = false } = {}) {
   if (!win) return;
-  clearTimeout(retryTimer);
-  retryTimer = null;
-  setupOpen = true;
-  setupShown = false;
+  // `tour`: the welcome tour shows the setup itself (its window stays on the app's page); else the setup page.
+  setupInTour = tour;
+  if (!tour) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    setupOpen = true;
+    setupShown = false;
+  }
   const saved = readSetup();
   if (!token && saved) ({ token, trusted } = saved);
   if (!token) {
@@ -1503,6 +1636,12 @@ function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
     // A token made or pasted here asks to join at once (the dialog names the server); a linked one waits for a click.
     onJoin: (code) => {
       console.log('[setup] the join code is there');
+      // The install takes a while: someone who went to another window hears that the server is ready.
+      if (win && !win.isFocused() && Notification.isSupported()) {
+        const n = new Notification({ title: 'Your Taskdesk server is ready', body: trusted ? 'Taskdesk asks once, then joins it.' : 'Open Taskdesk to join it.' });
+        n.on('click', () => win?.show());
+        n.show();
+      }
       if (trusted) void setupJoin(code);
     },
     // Joined, expired, deleted after a report, or a report that named another server: stop and forget the token here.
@@ -1616,29 +1755,105 @@ if (LINUX && process.env.TASKDESK_UPDATE_TEST === '1') {
 }
 
 /**
- * The Mac app from the disk image or Downloads: offer to move it into Applications first (Gatekeeper runs a downloaded
- * app from a random folder until it is moved; the service's launchd job needs a lasting path). True when it moves (the
- * app then starts again from there).
+ * The Mac app from the disk image, Downloads or translocated by Gatekeeper: the "Install Taskdesk" window first
+ * (install.cjs). Gatekeeper runs a downloaded app from a random folder until it is moved, and the service's launchd job
+ * needs a lasting path. Resolves false when the app goes on from where it is (not offered, or "Not now"); while it
+ * installs, Electron relaunches the app from /Applications and this one quits (the promise never resolves).
  */
-function offerMoveToApplications() {
-  if (!MAC || !BUNDLE || !app.isPackaged || process.env.TASKDESK_SMOKE === '1' || app.isInApplicationsFolder()) return false;
-  if (readPrefs().moveAsked) return false;
-  setPref('moveAsked', true);
-  const r = dialog.showMessageBoxSync({
-    type: 'question',
-    message: L('Move Taskdesk to your Applications folder?'),
-    detail: L('Taskdesk keeps working in the background from there, starts at login and updates itself.'),
-    buttons: [L('Move to Applications'), L('Not now')],
-    defaultId: 0,
-    cancelId: 1,
+let installWin = null;
+function offerInstall() {
+  const here = install.bundleOf(process.execPath);
+  const later = install.laterKey({ bundle: here, version: app.getVersion() });
+  const offer = install.shouldOffer({
+    mac: MAC,
+    bundle: BUNDLE,
+    packaged: app.isPackaged,
+    smoke: process.env.TASKDESK_SMOKE === '1',
+    inApplications: MAC && app.isInApplicationsFolder(),
+    declined: !!later && readPrefs().installLater === later,
   });
-  if (r !== 0) return false;
-  try {
-    return app.moveToApplicationsFolder();
-  } catch (err) {
-    console.log('[move]', err?.message || err);
-    return false;
-  }
+  if (!offer) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    installWin = new BrowserWindow({
+      ...install.WINDOW,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      titleBarStyle: 'hiddenInset',
+      title: L('Install Taskdesk'),
+      show: false,
+      backgroundColor: '#fafaf8',
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    // Closing the window quits (nothing else is open yet): the person did not want Taskdesk now.
+    installWin.on('closed', () => (installWin = null));
+    installWin.once('ready-to-show', () => installWin?.show());
+    const show = (s) => installWin?.webContents.executeJavaScript(`window.tdState(${JSON.stringify(s)})`).catch(() => {});
+    installWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    installWin.webContents.on('will-navigate', (e, url) => {
+      e.preventDefault();
+      if (url === install.LATER_URL) {
+        // "Not now": go on from here, and do not ask again for this copy and version (on a disk image or translocated:
+        // only this launch, as a newer version comes to the same path). The main window opens before this one
+        // closes, so the app does not quit with its last window.
+        if (later) setPref('installLater', later);
+        resolve(false);
+        setTimeout(() => installWin?.destroy(), 0);
+        return;
+      }
+      if (url !== install.INSTALL_URL) return;
+      show(install.installState({ phase: 'installing' }));
+      // The disk image it came from, found now while it is mounted; the app in /Applications ejects it after the
+      // relaunch (ejectInstallImage).
+      let images = [];
+      try {
+        images = install.parseHdiutilInfo(execFileSync('hdiutil', ['info'], { encoding: 'utf8', timeout: 10_000 }));
+      } catch {}
+      const vol = install.volumeToEject({ bundle: here, images, hasApp: (m) => fs.existsSync(path.join(m, 'Taskdesk.app')) });
+      setPref('ejectAfterInstall', vol);
+      // Let the page show "Installing…" before the copy blocks this process.
+      setTimeout(() => {
+        let declined = false;
+        let error = '';
+        let moved = false;
+        try {
+          moved = app.moveToApplicationsFolder({
+            conflictHandler: (type) => {
+              const q = install.conflictQuestion(type);
+              if (q === true) return true;
+              const yes = dialog.showMessageBoxSync(installWin, { type: 'question', message: q.message, detail: q.detail, buttons: q.buttons, defaultId: 0, cancelId: 1 }) === 0;
+              declined = !yes;
+              return yes;
+            },
+          });
+        } catch (err) {
+          console.log('[install]', err?.message || err);
+          error = 'macOS did not allow the move.';
+        }
+        if (moved) return; // Electron starts the app from /Applications and quits this one
+        setPref('ejectAfterInstall', null);
+        show(declined ? install.installState() : install.installState({ phase: 'failed', error }));
+      }, 150);
+    });
+    installWin.loadURL(install.installPage(install.installState()));
+  });
+}
+
+/** The first start from /Applications after "Install and open": eject the disk image the app was installed from. */
+function ejectInstallImage() {
+  if (!MAC) return;
+  const vol = install.safeVolume(readPrefs().ejectAfterInstall);
+  if (readPrefs().ejectAfterInstall !== undefined) setPref('ejectAfterInstall', null);
+  if (!vol || !app.isInApplicationsFolder()) return;
+  let tries = 0;
+  // The app that ran from the image may still be quitting: try again a few times while the volume is there.
+  const detach = () =>
+    execFile('hdiutil', ['detach', vol], { timeout: 30_000 }, (err) => {
+      if (err && ++tries < 6 && fs.existsSync(vol)) return setTimeout(detach, 1500);
+      console.log('[install]', err ? `could not eject ${vol}: ${err.message}` : `ejected ${vol}`);
+    });
+  setTimeout(detach, 1000);
 }
 
 /** The app's own service (localservice.cjs): launchd on the Mac, a child of the app on Linux (and from a disk image). */
@@ -1680,9 +1895,10 @@ function startLocalService(privateSide = false) {
   console.log(`[service] the app's own service: ${local.mode}`);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (process.env.TASKDESK_UPDATE_TEST === '1') return;
-  if (offerMoveToApplications()) return;
+  if (await offerInstall()) return;
+  ejectInstallImage();
   startLocalService();
   watchNetwork();
   keepServiceLoaded();
@@ -1799,7 +2015,7 @@ app.whenReady().then(() => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop()));
+app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
 // app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {
@@ -1807,6 +2023,9 @@ process.on('exit', () => {
     meshNode?.child.kill('SIGTERM');
   } catch {}
   local?.stop(); // a child service ends with the app (launchd's job keeps running)
+  try {
+    allowProc?.kill('SIGTERM'); // the drag helper's panel goes with the app, also on app.exit() (restart, join)
+  } catch {}
 });
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {
@@ -1822,5 +2041,5 @@ app.whenReady().then(() =>
   ),
 );
 app.on('activate', () => {
-  if (!win) createWindow();
+  if (!win && !installWin) createWindow();
 });

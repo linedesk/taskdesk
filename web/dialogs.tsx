@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { Empty, InfoTip, Notice, Progress } from './ui.tsx';
+import { Badge, Button, Card, Empty, InfoTip, Notice, Progress } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -10,7 +10,7 @@ import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen } from './when.ts';
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder } from './vendors.ts';
 import { isTyping } from './typing.ts';
@@ -53,6 +53,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G R   or   ⌘4', 'Later'],
     ['G F   or   ⌘5', 'Scheduled: tasks that repeat'],
     ['G D', 'Design system: tokens and shared parts'],
+    ['G L', 'Load: is this machine big enough?'],
     ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
@@ -98,6 +99,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
     ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
+    ['⌃⌥T', 'Transcribe a failed voice message again'],
     ['#Cards', ''],
     ['1 – 9', 'Pick an option, next step or command'],
     ['⇧1 – ⇧9, then ⇧↵', 'Tick several, then send them'],
@@ -141,6 +143,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['#Taskdesk', ''],
     ['?', 'Keyboard shortcuts (this list)'],
     ['⌘,', 'Settings'],
+    ['⇧⌘,', 'Settings beside the chat, or full screen'],
     ['⌘F', 'Search all settings (in Settings; / too)'],
     ...(isMultiplayer()
       ? ([
@@ -176,6 +179,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['M  (Usage)', 'One calendar month'],
     ['← / →  (Usage, month)', 'Month before / after'],
     ['T  (Usage, month)', 'Back to this month'],
+    ...(server ? ([['I  (Behavior, on a server)', 'Install local speech to text (admins)']] as [string, string][]) : []),
     ['N  (Passwords)', 'New vault'],
     ['I  (Passwords)', 'Import passwords from another password manager'],
     ['R  (Passwords, a vault open)', 'Rename the vault'],
@@ -510,6 +514,7 @@ export function AccountSwitch({
   useEffect(() => {
     if (choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const cur = rows[active];
       const prov = cur?.type === 'prov' ? cur.p : null;
@@ -588,9 +593,9 @@ export function AccountSwitch({
                   <Logo kind="claude" />
                   <span className="acct-email">{a.email}</span>
                   {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? tr('Signed in') : tr('In use')}</span>}
-                  {a.expired && <span className="badge bad">{server ? tr('Token rejected') : tr('Login expired')}</span>}
-                  {!a.expired && a.limitedUntil && <span className="badge bad">{tr('Limited')} · {resetText(a.limitedUntil)}</span>}
-                  {busy === a.email && <span className="badge">{tr('Switching…')}</span>}
+                  {a.expired && <Badge tone="bad">{server ? tr('Token rejected') : tr('Login expired')}</Badge>}
+                  {!a.expired && a.limitedUntil && <Badge tone="bad">{tr('Limited')} · {resetText(a.limitedUntil)}</Badge>}
+                  {busy === a.email && <Badge>{tr('Switching…')}</Badge>}
                   <span className="acct-sub">{[a.org, a.plan, a.token ? tr('added in the app, for tasks only') : ''].filter(Boolean).join(' · ')}</span>
                   {a.usage && a.source === 'cached' && <span className="acct-checked">{tr('checked {when}', { when: minutesAgo(a.usage.at) })}</span>}
                 </span>
@@ -652,10 +657,10 @@ export function AccountSwitch({
                   <span className="acct-head">
                     <Logo kind={p.kind} />
                     <span className="acct-email">{p.name}</span>
-                    {isUse && <span className="badge now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</span>}
-                    {!p.ready && <span className="badge bad">{tr('Not ready')}</span>}
-                    {p.ready && limit && <span className="badge bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</span>}
-                    {busy === p.id && <span className="badge">{tr('Switching…')}</span>}
+                    {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
+                    {!p.ready && <Badge tone="bad">{tr('Not ready')}</Badge>}
+                    {p.ready && limit && <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge>}
+                    {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                     {p.name !== KIND_INFO.find((k) => k.kind === p.kind)?.label && <span className="acct-sub">{tr(KIND_INFO.find((k) => k.kind === p.kind)?.label ?? '')}</span>}
                   </span>
                   <span className={`acct-note ${p.ready ? '' : 'bad'}`}>
@@ -696,10 +701,9 @@ export function AccountSwitch({
       <Surface onClose={() => !busy && onClose()} className="acct-dialog">
         <h2 className="acct-title">
           {providersOnly ? tr('AI providers') : tr('AI models and providers')}
-          <button type="button" className={`acct-refresh ${loading ? 'busy' : ''}`} onClick={() => !loading && !busy && load()} data-tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
-            {loading ? <span className="spin sm" /> : <span className="acct-refresh-icon"><I.refresh /></span>}
+          <Button variant="ghost" size="sm" className={`acct-refresh ${loading ? 'busy' : ''}`} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
             <span>{loading ? tr('Checking usage…') : tr('Refresh')}</span>
-          </button>
+          </Button>
         </h2>
         <p className="dialog-lede">
           {loginExpired && loginExpired === waiting
@@ -745,8 +749,8 @@ export function AccountSwitch({
                     <span className="acct-head">
                       <Logo kind="claude" />
                       <span className="acct-email">{a.name}</span>
-                      {a.state === 'problem' && <span className="badge bad" data-tip={a.problem ?? undefined}>{tr('Not usable')}</span>}
-                      {a.state === 'limited' && <span className="badge bad">{tr('Limited')}{a.until ? ` · ${resetText(a.until)}` : ''}</span>}
+                      {a.state === 'problem' && <Badge tone="bad" tip={a.problem ?? undefined}>{tr('Not usable')}</Badge>}
+                      {a.state === 'limited' && <Badge tone="bad">{tr('Limited')}{a.until ? ` · ${resetText(a.until)}` : ''}</Badge>}
                       <span className="acct-sub">{a.plan}</span>
                     </span>
                     {a.usage ? <UsageBars usage={a.usage} /> : <span className="acct-note">{tr('Usage shows after its first session')}</span>}
@@ -800,9 +804,9 @@ export function AccountSwitch({
                           }
                         }}
                       />
-                      <button type="submit" className="btn primary" aria-label={tr('Sign in to the new Claude account')}>
+                      <Button type="submit" variant="primary" aria-label={tr('Sign in to the new Claude account')}>
                         {tr('Sign in')}
-                      </button>
+                      </Button>
                     </span>
                   </form>
                 );
@@ -846,12 +850,12 @@ export function AccountSwitch({
               autoComplete="off"
               aria-label={tr('Your key for {name}', { name: keyFor.name })}
             />
-            <button type="button" className="btn sm primary" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
-              {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')} <kbd>↵</kbd>
-            </button>
-            <button type="button" className="btn sm ghost" onClick={() => setKeyFor(null)}>
-              {tr('Cancel')} <kbd>esc</kbd>
-            </button>
+            <Button variant="primary" size="sm" kbd="↵" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
+              {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')}
+            </Button>
+            <Button variant="ghost" size="sm" kbd="esc" onClick={() => setKeyFor(null)}>
+              {tr('Cancel')}
+            </Button>
           </div>
         )}
         {!providersOnly && !privateSide && (
@@ -903,12 +907,14 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [key, setKey] = useState('');
+  const [keyless, setKeyless] = useState(false);
   const [models, setModels] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     setBaseUrl(info.baseUrl ?? '');
     setKey(info.key ?? '');
+    setKeyless(false);
     setName('');
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -921,7 +927,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
         kind,
         name: name.trim() || undefined,
         baseUrl: kind === 'openrouter' || kind === 'codex' || kind === 'antigravity' ? undefined : baseUrl.trim(),
-        key: key.trim() || undefined,
+        ...(kind === 'anthropic' && keyless ? { keyless: true } : { key: key.trim() || undefined }),
         models: models.split(/[\s,]+/).filter(Boolean),
       })
       .then(onAdded)
@@ -933,6 +939,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       const inField = isTyping(e);
       if (e.key === 'Escape') onClose();
       else if (e.key === 'Enter' && !e.shiftKey) submit();
@@ -951,13 +958,13 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
       <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <h2>{tr('Add a provider')}</h2>
         <p className="dialog-lede">{tr('Tasks on it keep everything: questions, done reports, schedules, the orchestrator.')} {isServerMode() ? tr('Keys stay in /etc/taskdesk/env on the server (TASKDESK_SECRET_<NAME>).') : tr('Keys stay in the macOS Keychain.')}</p>
-        <div className="kind-grid">
+        <div className="kind-grid" role="radiogroup" aria-label={tr('Provider')}>
           {KIND_INFO.map((k, i) => (
-            <button type="button" key={k.kind} className={`kind-card ${k.kind === kind ? 'on' : ''}`} onClick={() => setKind(k.kind)}>
+            <Card key={k.kind} size="sm" selected={k.kind === kind} className="kind-card" role="radio" aria-checked={k.kind === kind} onClick={() => setKind(k.kind)}>
               <kbd>{i + 1}</kbd>
               <Logo kind={k.kind} size={18} />
               <span className="kind-name">{tr(k.label)}</span>
-            </button>
+            </Card>
           ))}
         </div>
         <p className="acct-note">{tr(info.hint)}</p>
@@ -966,13 +973,21 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
             {tr('Name')}
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr(info.label)} spellCheck={false} />
           </label>
-          {(info.key || kind === 'anthropic') && (
+          {(info.key || kind === 'anthropic') && !(kind === 'anthropic' && keyless) && (
             <label>
               {isServerMode() ? tr('Key name') : tr('Key name in the Keychain')}{info.keyOptional ? ` ${tr('(optional)')}` : ''}
               <input value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} placeholder={kind === 'anthropic' ? 'MY_GATEWAY_KEY' /* i18n-ignore */ : info.key} spellCheck={false} />
             </label>
           )}
         </div>
+        {/* A custom endpoint on the internet gets a key name by itself (issue #874); "No key" is for a keyless gateway. */}
+        {kind === 'anthropic' && (
+          <div className="acct-opts">
+            <label>
+              <input type="checkbox" checked={keyless} onChange={(e) => setKeyless(e.target.checked)} /> {tr('No key (keyless server)')}
+            </label>
+          </div>
+        )}
         {showUrl && (
           <div className="fields">
             <label>
@@ -991,12 +1006,12 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
         )}
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {tr('Back')} <kbd>esc</kbd>
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={submit}>
-            {kind === 'codex' || kind === 'antigravity' ? tr('Add, then sign in') : info.key && !info.keyOptional ? tr('Add, then enter the key') : tr('Add')} <kbd>↵</kbd>
-          </button>
+          <Button variant="ghost" kbd="esc" onClick={onClose}>
+            {tr('Back')}
+          </Button>
+          <Button variant="primary" kbd="↵" disabled={busy} onClick={submit}>
+            {kind === 'codex' || kind === 'antigravity' ? tr('Add, then sign in') : info.key && !info.keyOptional ? tr('Add, then enter the key') : tr('Add')}
+          </Button>
         </div>
       </div>
     </div>
@@ -1084,6 +1099,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.min(shown.length - 1, i + 1));
@@ -1183,6 +1199,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {

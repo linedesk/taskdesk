@@ -158,6 +158,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   kitAdd: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
   kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
+  install: { what: () => t("Installed what Taskdesk needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
   setKey: { what: () => t("Saved a key"), why: SECRET },
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
   replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
@@ -216,7 +217,7 @@ export const AT_CLICK = [
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
   "saveFile", "rewindPreview", "inboxSession", "inboxSync", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
-  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus",
+  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

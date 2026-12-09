@@ -2,10 +2,11 @@
 // level (fills at once / asks you on your phone / never for agents), its items (logins, cards, notes), an import from
 // any common password manager's export file, and copying a connected vault in (once or kept in sync).
 // Keys on this page: N new vault, I import a file, / search the open vault, Esc closes the open item.
+import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
-import { Select, Notice } from "./ui.tsx";
+import { Select, Notice, Segmented } from "./ui.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping } from "./typing.ts";
@@ -56,6 +57,7 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
   }, [load]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") (e.preventDefault(), setCreating(true));
       else if (e.key === "i" || e.key === "I") (e.preventDefault(), setImporting(true));
@@ -184,22 +186,17 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
 function LevelPick({ value, onChange, phone, min }: { value: PwLevel; onChange: (l: PwLevel) => void; phone: boolean; min?: PwLevel }) {
   const tr = useT();
   return (
-    <div className="seg" role="radiogroup" aria-label={tr("Level")}>
-      {(Object.keys(LEVEL) as PwLevel[]).map((l) => (
-        <button
-          type="button"
-          key={l}
-          role="radio"
-          aria-checked={value === l}
-          className={value === l ? "on" : ""}
-          disabled={(l !== "free" && !phone) || (min !== undefined && RANK[l] < RANK[min])}
-          data-tip={tr(min !== undefined && RANK[l] < RANK[min] ? "Less protection: only in the phone app, which holds the key" : LEVEL[l].tip)}
-          onClick={() => onChange(l)}
-        >
-          {tr(LEVEL[l].label)}
-        </button>
-      ))}
-    </div>
+    <Segmented
+      label={tr("Level")}
+      value={value}
+      onChange={onChange}
+      options={(Object.keys(LEVEL) as PwLevel[]).map((l) => ({
+        value: l,
+        label: tr(LEVEL[l].label),
+        disabled: (l !== "free" && !phone) || (min !== undefined && RANK[l] < RANK[min]),
+        tip: tr(min !== undefined && RANK[l] < RANK[min] ? "Less protection: only in the phone app, which holds the key" : LEVEL[l].tip),
+      }))}
+    />
   );
 }
 
@@ -218,6 +215,7 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
   useEffect(load, [load]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key === "/" && !typing(e)) (e.preventDefault(), search.current?.focus());
       else if ((e.key === "r" || e.key === "R") && !typing(e) && !e.metaKey && !e.ctrlKey && !e.altKey) (e.preventDefault(), setRenaming(true));
     };
@@ -372,7 +370,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [drop, setDrop] = useState(false);
   const free = vault.level === "free";
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(false);
+    const k = (e: KeyboardEvent) => !keyAway() && e.key === "Escape" && onClose(false);
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
@@ -443,13 +441,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   return (
     <div className="pw-form">
       {!item && (
-        <div className="seg" role="radiogroup" aria-label={tr("Kind")}>
-          {(["login", "card", "note"] as const).map((k) => (
-            <button type="button" key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
-              {tr(k === "login" ? "Login" : k === "card" ? "Card" : "Note")}
-            </button>
-          ))}
-        </div>
+        <Segmented label={tr("Kind")} value={kind} onChange={setKind} options={[{ value: "login", label: tr("Login") }, { value: "card", label: tr("Card") }, { value: "note", label: tr("Note") }]} />
       )}
       {field("title", "Title")}
       {kind === "login" && (

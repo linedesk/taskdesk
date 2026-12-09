@@ -71,7 +71,7 @@ import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSample
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
-import { type Provider, KINDS, agyRun, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -92,11 +92,13 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { joinVoice, retriedForAgent, retryVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
+import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
-export const claudeBin = () => process.env.TASKDESK_CLAUDE ?? findClaude();
+/** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
+export const claudeBin = () => resolveClaude() ?? 'claude';
 const MAX_AUTO_TURNS = 8;
 /** How long the orchestrator may think about one stop; after that the person decides (a hung judge never leaves a task in Working). */
 const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60_000;
@@ -107,13 +109,6 @@ const stoppedAt = new Map<string, number>();
 /** Who stopped a task (activity.ts), for its "Stopped" row. */
 const stoppedBy = new Map<string, ActBy>();
 
-function findClaude(): string {
-  const dirs = isServer() ? [path.join(os.homedir(), '.local/bin'), '/usr/local/bin', '/usr/bin'] : [path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
-  for (const p of dirs.map((d) => path.join(d, 'claude'))) {
-    if (fs.existsSync(p)) return p;
-  }
-  return 'claude';
-}
 
 type Mode = 'wait' | 'continue';
 type TurnOutcome = {
@@ -233,6 +228,22 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   return null;
 }
 const crashTries = new Map<string, number>();
+
+/** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
+ *  Claude Code prints it as its last text ("Failed to authenticate. API Error: 401 API key is invalid, expired, or
+ *  revoked.") and then exits with a bare code 1, which would look like a crash. Gives the API's words (one line,
+ *  at most 200 characters) when one of the texts is such an error, else null. Only text that starts like an error
+ *  counts, so an agent that writes about a 401 is not taken for one. */
+const KEY_ERROR_START = /^(API Error|Failed to authenticate|Invalid API key|Invalid bearer token|Authentication|Unauthori[sz]ed|Forbidden|Error)\b/i;
+const KEY_REFUSED =
+  /\b(401|403)\b.*\b(api[ _-]?key|x-api-key|key|token|unauthori[sz]ed|forbidden|authenticat\w*|credentials?)\b|\bAPI key is (invalid|expired|revoked)|invalid (api key|x-api-key|bearer token|authentication)|authentication_error|permission_error|Failed to authenticate/i;
+export function keyRefused(texts: (string | null | undefined)[]): string | null {
+  for (const t of texts) {
+    const line = t?.trim().split('\n')[0]?.trim();
+    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return line.slice(0, 200);
+  }
+  return null;
+}
 
 /**
  * A task on the person's Mac whose session ended because the Mac was not connected (a restart of the server or of
@@ -398,7 +409,17 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there });
   const folder = await placementDeps.folder(person, task.cwd);
   const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
-  return decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  if (d.where !== 'mac') return d;
+  // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
+  // instead of ending in an error the person never caused.
+  const failed = await placementDeps.macFolder(person, task.id, task.cwd, (t) => addEvent(task.id, { kind: 'status', text: t })).then(
+    () => null,
+    (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  );
+  if (!failed) return d;
+  addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
+  return { where: 'server', reason: `${mac.name} could not get the folder` };
 }
 
 /** Puts the task on the person's computer before its turn: the next session starts there with a handover of the chat. */
@@ -1067,10 +1088,42 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
 }
 
-/** The second half of `send`: the event is in the chat; hand `agentText` to the running session or start a turn. */
-async function deliver(task: Task, ev: ChatEvent, text: string, agentText: string, mode: Mode, by: UserBy, askId: string | undefined, from: string | null, opts: { explain?: string }) {
+/** "Transcribe again" on a voice message whose transcription failed (or heard nothing): the bubble shows
+ *  "Transcribing…" again, the saved recording is transcribed once more, and the agent gets the text when it is ready.
+ *  Messages sent meanwhile wait for it (voiceGate), as after a new voice message. Returns an error, or null. */
+export function retryVoiceMessage(taskId: string, evId: string): string | null {
+  const ev = getEvents(taskId).find((e) => e.id === evId);
+  if (!ev || ev.kind !== 'user' || !ev.voice) return 'No such voice message in this task.';
+  const v = ev.voice;
+  if (v.state !== 'failed' && v.state !== 'empty') return v.state === 'pending' ? 'It is being transcribed already.' : 'This voice message is transcribed already.';
+  if (!retryVoice(v.id)) return 'The recording is gone or is being transcribed already.';
+  // The text of a failed or empty voice message is only the typed part; the agent read something of it when the
+  // transcription failed (the note with the audio's path) or when text was typed with it.
+  const typed = ev.text;
+  const told = v.state === 'failed' || !!typed.trim();
+  patchEvent(taskId, ev.id, { voice: voiceMeta(v) });
+  const gate = voiceGate(taskId, v.id);
+  void (async () => {
+    await gate.before;
+    const r = await gate.result!;
+    const text = joinVoice(typed, r.text);
+    patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
+    const task = getTask(taskId);
+    const forAgent = task?.incognito ? (r.state === 'done' ? r.text.trim() : '') : retriedForAgent(typed, r, v.id, told);
+    if (!task || !forAgent || task.status === 'archived') return;
+    // As Taskdesk's own message, linked to no chat row: the person's message keeps its place (rewind, fork) and
+    // answers no card a second time.
+    await deliver(task, ev, text, forAgent, ev.mode, 'system', undefined, null, { unlinked: true });
+  })().catch((e) => console.error(`[${taskId}] transcribe again: ${String(e)}`));
+  return null;
+}
+
+/** The second half of `send`: the event is in the chat; hand `agentText` to the running session or start a turn.
+ *  `opts.unlinked`: the text belongs to no chat row of its own (a voice message transcribed again). */
+async function deliver(task: Task, ev: ChatEvent, text: string, agentText: string, mode: Mode, by: UserBy, askId: string | undefined, from: string | null, opts: { explain?: string; unlinked?: boolean }) {
   const taskId = task.id;
   const incog = !!task.incognito;
+  const ids = opts.unlinked ? [] : [ev.id];
   return asPerson(task.owner ?? null, async () => {
     // A slash command of the session (web/slash.ts) goes as typed: Claude Code runs it only when the message is the
     // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
@@ -1088,7 +1141,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     const run = run0?.parked ? undefined : run0;
     if (run) {
       if (opts.explain !== undefined) {
-        run.inbox.push(forAgent, [ev.id]);
+        run.inbox.push(forAgent, ids);
         return;
       }
       run.mode = mode;
@@ -1108,13 +1161,13 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, [ev.id]);
-        return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, [ev.id]));
+        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, ids);
+        return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, ids));
       }
-      run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), [ev.id]);
+      run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), ids);
       return;
     }
-    await runTurn(task, forAgent, mode, by, askId, false, who, [ev.id], opts.explain !== undefined);
+    await runTurn(task, forAgent, mode, by, askId, false, who, ids, opts.explain !== undefined);
   });
 }
 
@@ -1239,13 +1292,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     task0 = getTask(task0.id) ?? task0;
     if (d?.where === 'wait') return holdStart(task0, { text, mode, by, askId, who, evIds }, d.reason);
-    if (d?.where === 'mac') {
-      // An automatic move never ends in an error: when the folder cannot get onto the computer (e.g. its git login is
-      // refused), the task stays here and goes on.
-      const ready = await prepareMacFolder(task0.owner ?? null, task0.id, task0.cwd, (t) => addEvent(task0.id, { kind: 'status', text: t })).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
-      if (ready === null) task0 = moveToMac(task0.id, d.reason) ?? task0;
-      else addEvent(task0.id, { kind: 'status', text: `Your computer could not take this task (${ready}), so it goes on on ${hubName()}.` });
-    }
+    if (d?.where === 'mac') task0 = moveToMac(task0.id, d.reason) ?? task0;
   }
   let task = task0;
   const run: Run = {
@@ -2224,7 +2271,7 @@ function loopEnv(task: Task): Record<string, string> {
 function loopTarget(task: Task, provider: Provider, model = task.model || provider.models[0] || '') {
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
-  if (provider.key && !ep.apiKey && !KINDS[provider.kind].keyOptional) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
+  if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
   if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
@@ -3138,6 +3185,15 @@ async function settleTurn(taskId: string, run: Run) {
   if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
     outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
     outcome.error = null;
+  }
+  // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Taskdesk bug.
+  // Say so at once and where to fix it, like Taskdesk's own agent loop does for a 401/403 (runLoopTurn).
+  if (outcome.error && !outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude') {
+    const refused = keyRefused([outcome.lastText, outcome.error]);
+    if (refused) {
+      crashTries.delete(taskId);
+      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+    }
   }
   if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
     const tries = (transientTries.get(taskId) ?? 0) + 1;

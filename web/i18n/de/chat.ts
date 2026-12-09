@@ -262,6 +262,10 @@ export const DE_CHAT: Record<string, string> = {
   // Open cards (Dock.tsx)
   '{label} + note': '{label} + Notiz',
   'Taskdesk suggests': 'Taskdesk schlägt vor',
+  'Taskdesk suggests · {text}': 'Taskdesk schlägt vor · {text}',
+  'Done · {text}': 'Fertig · {text}',
+  'Show card': 'Karte zeigen',
+  'Show the whole card · 1': 'Ganze Karte zeigen · 1',
   'Needs your passkey': 'Braucht deinen Passkey',
   'Runs in the terminal; the agent gets the result': 'Läuft im Terminal; der Agent bekommt das Ergebnis',
   'Again': 'Nochmal',
@@ -376,6 +380,11 @@ export const DE_CHAT: Record<string, string> = {
   'Nothing heard': 'Nichts gehört',
   'Could not transcribe · the agent has the audio': 'Transkription fehlgeschlagen · der Agent hat die Aufnahme',
   'Transcribed': 'Transkribiert',
+  'Transcribe again': 'Erneut transkribieren',
+  'Transcribe the recording again; the agent gets the text · ⌃⌥T': 'Die Aufnahme erneut transkribieren; der Agent bekommt den Text · ⌃⌥T',
+  'No voice message to transcribe again': 'Keine Sprachnachricht zum erneuten Transkribieren',
+  'Transcribe the voice message again': 'Sprachnachricht erneut transkribieren',
+  'Its transcription failed: the recording is transcribed once more and the agent gets the text': 'Die Transkription ist fehlgeschlagen: Die Aufnahme wird noch einmal transkribiert und der Agent bekommt den Text',
   'Play the voice message': 'Sprachnachricht abspielen',
 
   // Links (LinkPicker.tsx)

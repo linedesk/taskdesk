@@ -5,10 +5,11 @@
 // server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
 // the calls paid per use (OpenRouter, an API key, a custom endpoint) plus the Claude accounts' monthly fees, spread over
 // the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
+import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Card } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -214,6 +215,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "d") {
@@ -234,16 +236,13 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   return (
     <>
       <SetTitle title={tr("Usage")}>
-        <span className="seg">
-          {DAYS.map((d) => (
-            <button key={d} className={!month && d === days ? "on" : ""} onClick={() => (setMonth(null), setDays(d))} data-tip={tr("The last {n} days · D", { n: d })}>
-              {tr("{n} days", { n: d })}
-            </button>
-          ))}
-          <button className={month ? "on" : ""} onClick={() => setMonth(month ?? thisMonth)} data-tip={tr("One calendar month · M")}>
-            {tr("Month")}
-          </button>
-        </span>
+        <Segmented
+          as="span"
+          label={tr("Period")}
+          value={month ? "month" : String(days)}
+          onChange={(v) => (v === "month" ? setMonth(month ?? thisMonth) : (setMonth(null), setDays(Number(v) as typeof days)))}
+          options={[...DAYS.map((d) => ({ value: String(d), label: tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) })), { value: "month", label: tr("Month"), tip: tr("One calendar month · M") }]}
+        />
       </SetTitle>
       {month && (
         <div className="umonth">
@@ -266,31 +265,31 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       {s && (
         <>
           <div className="usum">
-            <div data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
+            <Card size="sm" data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
               <b>{money(s.total.cost)}</b>
               <span className="muted">{s.scope === "all" ? tr("list price · everyone") : tr("list price · your tasks")}</span>
-            </div>
-            <div data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
+            </Card>
+            <Card size="sm" data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
               <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
-            </div>
+            </Card>
             {month && (
-              <div>
+              <Card size="sm">
                 <b>{money(s.total.cost / Math.max(1, fillMonth(s, month).length))}</b>
                 <span className="muted">{tr("a day on average")}</span>
-              </div>
+              </Card>
             )}
-            <div>
+            <Card size="sm">
               <b>{s.total.calls.toLocaleString(loc())}</b>
               <span className="muted">{tr("model calls")}</span>
-            </div>
+            </Card>
             {s.change && s.change.afterHours >= 6 && (
-              <div data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
+              <Card size="sm" data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
                 <b>
                   {money(s.change.beforePerDay)} → {money(s.change.afterPerDay)}
                 </b>
                 <span className="muted">{tr("a day: before → since 3 Dec")}</span>
-              </div>
+              </Card>
             )}
           </div>
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
@@ -348,7 +347,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
                   {s.scope === "all" && t.person && <span className="udot" style={{ background: personColor(t.person) }} data-tip={s.people.find((p) => p.id === t.person)?.label} />}
                   <span className="mrow-name">{t.title}</span>
                   <span className="mrow-fill" />
-                  <span className="badge">{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</span>
+                  <Badge>{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</Badge>
                   <b className="utop-cost">{money(t.cost)}</b>
                 </div>
                 <div className="utop-why muted">

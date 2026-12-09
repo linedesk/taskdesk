@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Menu, Segmented, Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -176,10 +176,10 @@ function Avatar({ who, people, task }: { who: string | null; people: IssueList["
 export function AgentState({ task }: { task?: Task }) {
   const tr = useT();
   if (!task) return null;
-  if (task.status === "archived") return <span className="is-pill done">{tr("Archived")}</span>;
-  if (needsYou(task)) return <span className="is-pill needs"><i />{task.pending === "done" ? tr("Done · check it") : tr("Needs you")}</span>;
-  if (task.busy || task.status === "working") return <span className="is-pill working"><i />{tr("Working")}</span>;
-  return <span className="is-pill idle">{tr("Idle")}</span>;
+  if (task.status === "archived") return <Badge size="sm">{tr("Archived")}</Badge>;
+  if (needsYou(task)) return <Badge tone="warn" size="sm"><Dot tone="warn" size="sm" />{task.pending === "done" ? tr("Done · check it") : tr("Needs you")}</Badge>;
+  if (task.busy || task.status === "working") return <Badge tone="ok" size="sm"><Dot tone="ok" size="sm" pulse />{tr("Working")}</Badge>;
+  return <Badge size="sm">{tr("Idle")}</Badge>;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -655,18 +655,12 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               <span className="sp" />
               <span className="hint">{laneHint[l.id]}</span>
               <span className="is-lane-acts">
-                <button
-                  type="button"
-                  className={`is-lane-add ${addingAt === `lane:${l.id}` ? "on" : ""}`}
-                  onClick={() => openInlineAdd(`lane:${l.id}`)}
-                  aria-label={tr("Add to {name}", { name: addName })}
-                  data-tip={tr("Add to {name}", { name: addName })}
-                >
+                <IconButton size="sm" className="is-lane-add" on={addingAt === `lane:${l.id}`} onClick={() => openInlineAdd(`lane:${l.id}`)} label={tr("Add to {name}", { name: addName })} tip={tr("Add to {name}", { name: addName })}>
                   <I.plus />
-                </button>
-                <button type="button" className="is-lane-fold" onClick={() => toggleFold(l.id)} aria-label={tr("Fold the column {name}", { name })} data-tip={tr("Fold this column")}>
+                </IconButton>
+                <IconButton size="sm" className="is-lane-fold" onClick={() => toggleFold(l.id)} label={tr("Fold the column {name}", { name })} tip={tr("Fold this column")}>
                   <I.chevron />
-                </button>
+                </IconButton>
               </span>
             </header>
             )}
@@ -685,14 +679,14 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               {items.map(card)}
               {l.id === "agents" && <div className={`is-drophint ${drag && byId(drag) && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>{tr("Drop here: an agent starts on it")}</div>}
               {l.id === "done" && lanes.done.length > doneShown.length && (
-                <button type="button" className="is-more" onClick={() => setShowOldDone(true)}>
+                <Button variant="ghost" size="sm" className="is-more" onClick={() => setShowOldDone(true)}>
                   {tr("Show {n} older", { n: lanes.done.length - doneShown.length })}
-                </button>
+                </Button>
               )}
               {l.id === "done" && showOldDone && lanes.done.some((i) => !recentDone(i)) && (
-                <button type="button" className="is-more" onClick={() => setShowOldDone(false)}>
+                <Button variant="ghost" size="sm" className="is-more" onClick={() => setShowOldDone(false)}>
                   {tr("Only the last 14 days")}
-                </button>
+                </Button>
               )}
               {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <Empty size="sm" center boxed>{l.id === "backlog" ? tr("Nothing waiting. Add one above.") : l.id === "people" ? tr("Nothing for you to do.") : tr("Nothing done lately.")}</Empty>}
             </div>}
@@ -781,15 +775,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
                 <span className="is-sec-title">{s.title}</span>
                 <span className="n">{s.items.length}</span>
               </button>
-              <button
-                type="button"
-                className={`is-sec-add ${openAdd ? "on" : ""}`}
-                onClick={() => openInlineAdd(key, s.id)}
-                aria-label={tr("Add to {name}", { name: s.title })}
-                data-tip={tr("Add to {name}", { name: s.title })}
-              >
+              <IconButton size="sm" className="is-sec-add" on={openAdd} onClick={() => openInlineAdd(key, s.id)} label={tr("Add to {name}", { name: s.title })} tip={tr("Add to {name}", { name: s.title })}>
                 <I.plus />
-              </button>
+              </IconButton>
             </div>
             {!folded[s.id] && (
               <>
@@ -818,45 +806,32 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""}`} aria-label={tr("To-dos")}>
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
-        <div className="seg is-seg is-who" role="tablist" aria-label={tr("Whose to-dos")}>
-          {WHO.map((w) => (
-            <button key={w.id} type="button" role="tab" aria-selected={who === w.id} className={who === w.id ? "on" : ""} onClick={() => setWho(w.id)} data-tip={`${tr(w.tip)} · F`}>
-              {tr(w.name)}
-            </button>
-          ))}
-        </div>
+        <Segmented tabs className="is-seg is-who" label={tr("Whose to-dos")} value={who} onChange={setWho} options={WHO.map((w) => ({ value: w.id, label: tr(w.name), tip: `${tr(w.tip)} · F` }))} />
         <span className="is-count">{tr("{n} open", { n: counts.open })}</span>
-        {!side && <div className="seg is-seg" role="tablist" aria-label={tr("View")}>
-          <button type="button" role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")} data-tip={tr("Board · V")}>
-            {tr("Board")}
-          </button>
-          <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")} data-tip={tr("List · V")}>
-            {tr("List")}
-          </button>
-        </div>}
+        {!side && <Segmented tabs className="is-seg" label={tr("View")} value={view} onChange={setView} options={[{ value: "board", label: tr("Board"), tip: tr("Board · V") }, { value: "list", label: tr("List"), tip: tr("List · V") }]} />}
         {view === "list" && (
           <Select className="is-select" value={listBy} onChange={(v) => setListBy(v as "status" | "who")} ariaLabel={tr("Group the list by")} options={[{ value: "status", label: tr("By status") }, { value: "who", label: tr("By who") }]} />
         )}
         <span className="sp" />
         {onBeside && (
-          <button type="button" className="btn sm is-beside" onClick={onBeside} aria-label={tr("Beside the task")} data-tip={tr("Show the to-dos beside the task instead · ⇧J")}>
+          <Button size="sm" className="is-beside" onClick={onBeside} aria-label={tr("Beside the task")} tip={tr("Show the to-dos beside the task instead · ⇧J")}>
             <I.panel /> <span className="is-beside-lbl">{tr("Beside the task")}</span>
-          </button>
+          </Button>
         )}
-        <button type="button" className="is-new" onClick={() => addRef.current?.focus()} data-tip={tr("New to-do · C")}>
-          <I.plus /> {tr("New to-do")}
-        </button>
+        <Button variant="primary" className="is-new" icon={<I.plus />} onClick={() => addRef.current?.focus()} tip={tr("New to-do · C")}>
+          {tr("New to-do")}
+        </Button>
         <label className="is-search">
           <I.search />
           <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
           {!q && <kbd>/</kbd>}
         </label>
         <div className="is-menu-wrap">
-          <button type="button" className="icon-btn" aria-label={tr("More")} data-tip={tr("More")} onClick={() => setMenu((m) => !m)}>
+          <IconButton label={tr("More")} tip={tr("More")} onClick={() => setMenu((m) => !m)}>
             <I.more />
-          </button>
+          </IconButton>
           {menu && (
-            <div className="is-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+            <Menu className="is-menu" onMouseLeave={() => setMenu(false)}>
               <button
                 type="button"
                 role="menuitem"
@@ -891,7 +866,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               >
                 {importing ? tr("Importing from Linear…") : tr("Import from Linear")}
               </button>
-            </div>
+            </Menu>
           )}
         </div>
       </header>
@@ -962,10 +937,10 @@ function Lbl({ name, labels }: { name: string; labels?: { name: string; color: s
 
 function GroupChip({ on, onClick, label, color, tip }: { on: boolean; onClick: () => void; label: string; color?: string; tip?: string }) {
   return (
-    <button type="button" role="tab" aria-selected={on} className={`is-chip ${on ? "on" : ""}`} onClick={onClick} data-tip={tip}>
+    <Chip on={on} tab onClick={onClick} data-tip={tip}>
       {color && <span className="is-gdot" style={{ background: color }} />}
       {label}
-    </button>
+    </Chip>
   );
 }
 
@@ -975,9 +950,9 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
   const [name, setName] = useState("");
   if (!on)
     return (
-      <button type="button" className="is-chip add" onClick={() => setOn(true)} data-tip={multi ? tr("New group, shared with the team") : tr("New group")} aria-label={tr("New group")}>
+      <Chip square onClick={() => setOn(true)} data-tip={multi ? tr("New group, shared with the team") : tr("New group")} aria-label={tr("New group")}>
         <I.plus />
-      </button>
+      </Chip>
     );
   const save = () => {
     const n = name.trim();
@@ -1036,15 +1011,15 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
       />
       {v.trim() ? (
         <span className="is-add-acts">
-          <button type="button" onClick={() => go("backlog")} data-tip={tr("To Todo · ↵")}>
-            {tr("Todo")} <kbd>↵</kbd>
-          </button>
-          <button type="button" onClick={() => go("me")} data-tip={tr("I do it · ⇧↵")}>
-            {tr("I do it")} <kbd>⇧↵</kbd>
-          </button>
-          <button type="button" className="primary" onClick={() => go("agent")} data-tip={tr("An agent starts now · ⌘↵")}>
-            <I.play /> {tr("Agent now")} <kbd>⌘↵</kbd>
-          </button>
+          <Button size="sm" kbd="↵" onClick={() => go("backlog")} tip={tr("To Todo · ↵")}>
+            {tr("Todo")}
+          </Button>
+          <Button size="sm" kbd="⇧↵" onClick={() => go("me")} tip={tr("I do it · ⇧↵")}>
+            {tr("I do it")}
+          </Button>
+          <Button variant="primary" size="sm" icon={<I.play />} kbd="⌘↵" onClick={() => go("agent")} tip={tr("An agent starts now · ⌘↵")}>
+            {tr("Agent now")}
+          </Button>
         </span>
       ) : (
         <kbd className="is-add-key">C</kbd>
@@ -1114,26 +1089,12 @@ function InlineAdd({
           }}
         />
         <span className="is-inline-add-acts">
-          <button
-            type="button"
-            className={agent ? "primary" : "save"}
-            disabled={!v.trim()}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={submit}
-          >
-            {agent && <I.play />}
+          <Button variant="primary" size="sm" icon={agent ? <I.play /> : undefined} disabled={!v.trim()} onMouseDown={(e) => e.preventDefault()} onClick={submit}>
             {submitLabel}
-          </button>
-          <button
-            type="button"
-            className="cancel"
-            aria-label={tr("Cancel")}
-            data-tip={tr("Cancel · esc")}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onClose}
-          >
+          </Button>
+          <IconButton size="sm" label={tr("Cancel")} tip={tr("Cancel · esc")} onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
             <I.close />
-          </button>
+          </IconButton>
         </span>
       </div>
     </div>
@@ -1198,12 +1159,12 @@ function Detail({
             <I.external />
           </a>
         )}
-        <button type="button" className="icon-btn" onClick={onDelete} data-tip={tr("Delete · ⌫")} aria-label={tr("Delete")}>
+        <IconButton onClick={onDelete} tip={tr("Delete · ⌫")} label={tr("Delete")}>
           <I.trash />
-        </button>
-        <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close · esc")} aria-label={tr("Close")}>
+        </IconButton>
+        <IconButton onClick={onClose} tip={tr("Close · esc")} label={tr("Close")}>
           <I.close />
-        </button>
+        </IconButton>
       </header>
       <div className="is-d-scroll">
         <textarea
@@ -1318,9 +1279,9 @@ function Detail({
               {REMIND_STEPS.map((s) => {
                 const on = (i.remind ?? []).includes(s.min);
                 return (
-                  <button key={s.min} type="button" className={`is-rchip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => void onEdit({ remind: on ? (i.remind ?? []).filter((x) => x !== s.min) : [...(i.remind ?? []), s.min] })}>
+                  <Chip key={s.min} size="sm" on={on} onClick={() => void onEdit({ remind: on ? (i.remind ?? []).filter((x) => x !== s.min) : [...(i.remind ?? []), s.min] })}>
                     {remindLabel(s.min, tr)}
-                  </button>
+                  </Chip>
                 );
               })}
             </Prop>
@@ -1335,17 +1296,17 @@ function Detail({
                 <AgentState task={task} />
               </div>
               <p>{task.now?.text && (task.busy || task.status === "working") ? serverText(task.now.text) : serverText(task.title)}</p>
-              <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
+              <Button size="sm" onClick={() => onOpenTask(task)}>
                 {tr("Open the session")}
-              </button>
+              </Button>
             </>
           ) : i.status === "done" || i.status === "canceled" ? (
             <>
               <div className="is-session-head">{tr(STATUS_NAMES[i.status])}</div>
               {task && (
-                <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
+                <Button size="sm" onClick={() => onOpenTask(task)}>
                   {tr("Open its session")}
-                </button>
+                </Button>
               )}
             </>
           ) : (
@@ -1355,9 +1316,9 @@ function Detail({
               </div>
               <p>{tr("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.")}</p>
               <textarea className="is-agent-note" value={note} placeholder={tr("Anything to add for the agent? (optional)")} onChange={(e) => setNote(e.target.value)} rows={2} />
-              <button type="button" className="btn sm primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
+              <Button variant="primary" size="sm" onClick={() => onAgent(note.trim() || undefined)} tip="A">
                 <I.play /> {tr("Start with an agent")}
-              </button>
+              </Button>
             </>
           )}
           {from && from.id !== task?.id && (
@@ -1416,9 +1377,9 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
         <b>{tr("Groups")}</b>
         <span className="hint">{multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}</span>
         <span className="sp" />
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("Close")} data-tip={tr("Close · esc")}>
+        <IconButton onClick={onClose} label={tr("Close")} tip={tr("Close · esc")}>
           <I.close />
-        </button>
+        </IconButton>
       </header>
       {data.groups.map((g) => (
         <div key={g.id} className="is-grow">
@@ -1434,9 +1395,9 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
             </label>
           )}
           <span className="n">{tr("{n} open", { n: data.issues.filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length })}</span>
-          <button type="button" className="icon-btn" aria-label={tr("Remove {name}", { name: g.name })} data-tip={tr("Remove the group (its to-dos stay)")} onClick={() => void removeGroup(g)}>
+          <IconButton label={tr("Remove {name}", { name: g.name })} tip={tr("Remove the group (its to-dos stay)")} onClick={() => void removeGroup(g)}>
             <I.trash />
-          </button>
+          </IconButton>
         </div>
       ))}
       {!data.groups.length && <Empty size="sm" center boxed>{tr("No groups yet: + next to the group chips adds one.")}</Empty>}

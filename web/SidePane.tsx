@@ -7,7 +7,7 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { CloseX } from "./ui.tsx";
+import { CloseX, IconButton, Menu, Segmented } from "./ui.tsx";
 
 type Props = {
   taskId: string;
@@ -55,11 +55,11 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
           </span>
         ))}
         <div className="sp-add" ref={menuRef}>
-          <button type="button" className="icon-btn" onClick={() => setMenu((m) => !m)} data-tip={tr("Open a view")} aria-label={tr("Open a view")} aria-expanded={menu}>
+          <IconButton onClick={() => setMenu((m) => !m)} tip={tr("Open a view")} label={tr("Open a view")} aria-expanded={menu}>
             <I.plus />
-          </button>
+          </IconButton>
           {menu && (
-            <div className="sp-menu" role="menu">
+            <Menu className="sp-menu">
               <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
                 <I.branch /> {tr("Changes")} <kbd>D</kbd>
               </button>
@@ -81,13 +81,13 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
                   <I.terminal /> Terminal <kbd>T</kbd>
                 </button>
               )}
-            </div>
+            </Menu>
           )}
         </div>
         <span className="sp-fill" />
-        <button type="button" className="icon-btn" onClick={() => setPane(null)} data-tip={tr("Close the side pane")} aria-label={tr("Close the side pane")}>
+        <IconButton onClick={() => setPane(null)} tip={tr("Close the side pane")} label={tr("Close the side pane")}>
           <I.close />
-        </button>
+        </IconButton>
       </div>
       <div className="sp-body">
         {tab.kind === "changes" && <ChangesView taskId={taskId} onOpen={(path) => open({ kind: "file", path })} />}
@@ -172,9 +172,9 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
         <span className="diff-add">+{adds}</span>
         <span className="diff-del">−{dels}</span>
         <span className="sp-fill" />
-        <button type="button" className="icon-btn" onClick={reload} data-tip={tr("Reload")} aria-label={tr("Reload")}>
+        <IconButton onClick={reload} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
-        </button>
+        </IconButton>
       </div>
       {data.files.map((f) => {
         const d = diffs.get(f.path);
@@ -241,9 +241,9 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
       <div className="sp-bar">
         <Crumbs folder={folder} path={dir} onDir={go} />
         <span className="sp-fill" />
-        <button type="button" className="icon-btn" onClick={reload} data-tip={tr("Reload")} aria-label={tr("Reload")}>
+        <IconButton onClick={reload} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
-        </button>
+        </IconButton>
       </div>
       {error && <p className="sp-note">{error}</p>}
       {!error && !list && <p className="sp-note muted">{tr("Loading…")}</p>}
@@ -332,36 +332,32 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
         <span className="sp-fill" />
         {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
         {file?.text != null && (
-          <div className="sp-modes" role="group" aria-label={tr("View")}>
-            {md && (
-              <button type="button" className={mode === "view" ? "on" : ""} onClick={() => setMode("view")}>
-                {tr("Rendered")}
-              </button>
-            )}
-            <button type="button" className={mode === "source" ? "on" : ""} onClick={() => setMode("source")}>
-              {tr("Source")}
-            </button>
-            <button type="button" className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>
-              <I.pencil /> {tr("Edit")}
-            </button>
-          </div>
+          <Segmented
+            className="sp-modes"
+            label={tr("View")}
+            value={mode}
+            onChange={setMode}
+            options={[
+              ...(md ? [{ value: "view" as const, label: tr("Rendered") }] : []),
+              { value: "source" as const, label: tr("Source") },
+              { value: "edit" as const, label: <><I.pencil /> {tr("Edit")}</> },
+            ]}
+          />
         )}
-        <button type="button" className="icon-btn" onClick={copy} disabled={text == null} data-tip={copied ? tr("Copied") : tr("Copy the file")} aria-label={tr("Copy the file")}>
+        <IconButton onClick={copy} disabled={text == null} tip={copied ? tr("Copied") : tr("Copy the file")} label={tr("Copy the file")}>
           {copied ? <I.check /> : <I.copy />}
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
+        </IconButton>
+        <IconButton
+          
           onClick={() => {
             // After a refused save: drop the unsaved text and read the file again.
             if (save === "error") pending.current = null;
             if (pending.current === null) reload();
           }}
-          data-tip={save === "error" ? tr("Reload from disk (drops your unsaved edit)") : tr("Reload from disk")}
-          aria-label={tr("Reload from disk")}
+          tip={save === "error" ? tr("Reload from disk (drops your unsaved edit)") : tr("Reload from disk")} label={tr("Reload from disk")}
         >
           <I.reload />
-        </button>
+        </IconButton>
       </div>
       {save === "error" && <p className="sp-note">{saveError || tr("The file could not be saved.")}</p>}
       {error && <p className="sp-note">{error}</p>}
