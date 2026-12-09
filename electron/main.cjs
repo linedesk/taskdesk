@@ -390,6 +390,36 @@ ipcMain.handle('server:setup', (e) => {
   openSetup(null);
   return true;
 });
+// The tour's own "Set one up now" (web/TourWhere.tsx): the same token, watcher and join as the setup page, shown in
+// the tour. Start goes on with the setup being watched (or the saved one), else makes a token; the model comes back
+// and every change after it as 'setup:state'.
+ipcMain.handle('setup:start', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (setupModel?.mode === 'watch' && setupModel.token) {
+    setupInTour = true;
+    return tourSetupModel();
+  }
+  const saved = readSetup();
+  const token = saved?.token || (await setupClaim.makeToken());
+  openSetup(token, { trusted: saved ? saved.trusted !== false : true, fresh: !saved, tour: true });
+  return tourSetupModel();
+});
+ipcMain.handle('setup:state', (e) => (fromTaskdesk(e) ? tourSetupModel() : null));
+// The waiting screen's Join (a setup from a link waits for the person's click; the dialog still names the server).
+ipcMain.handle('setup:join', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const code = setupModel?.view?.join?.code;
+  if (code) void setupJoin(code);
+  return Boolean(code);
+});
+// Start over: forget the setup on this computer (the server, if one was made, goes on; delete it at the provider).
+ipcMain.handle('setup:forget', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  forgetSetup();
+  setupModel = null;
+  setupInTour = false;
+  return true;
+});
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
@@ -1389,6 +1419,8 @@ let setupOpen = false;
 let setupModel = null;
 let watcher = null;
 let setupShown = false;
+/** The welcome tour shows the setup (web/TourWhere.tsx), not the setup page. */
+let setupInTour = false;
 
 function readSetup() {
   try {
@@ -1410,8 +1442,27 @@ function forgetSetup() {
   fs.rmSync(SETUP_FILE, { force: true });
 }
 
+/**
+ * What the welcome tour shows of the setup (web/TourWhere.tsx): the user data, the providers with their steps and the
+ * prompt for an agent, the watcher's view. No token apart from the one inside the user data, which the person pastes.
+ */
+function tourSetupModel() {
+  if (!setupModel || setupModel.mode !== 'watch') return { active: false, saved: !!readSetup() };
+  const { token, cloud, bash, watchUrl, view, joining, trusted } = setupModel;
+  const providers = setupClaim.CREATE.map((p) => {
+    const data = setupClaim.pasteFor(token, p.id);
+    return { ...p, steps: setupClaim.createSteps(p.id), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
+  });
+  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers };
+}
+
 function renderSetup() {
   if (!win || !setupModel) return;
+  // The tour shows it in the app's own page: no page of its own, the model goes over IPC.
+  if (setupInTour) {
+    win.webContents.send('setup:state', tourSetupModel());
+    return;
+  }
   if (setupShown && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdSetup && window.tdSetup(${JSON.stringify(setupModel)})`).catch(() => {});
     return;
@@ -1423,12 +1474,16 @@ function renderSetup() {
 }
 
 /** The setup page: watching `token` (or the saved one), else the start with "Make a setup token" and the paste field. */
-function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
+function openSetup(token, { trusted = true, fresh = false, error = '', tour = false } = {}) {
   if (!win) return;
-  clearTimeout(retryTimer);
-  retryTimer = null;
-  setupOpen = true;
-  setupShown = false;
+  // `tour`: the welcome tour shows the setup itself (its window stays on the app's page); else the setup page.
+  setupInTour = tour;
+  if (!tour) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    setupOpen = true;
+    setupShown = false;
+  }
   const saved = readSetup();
   if (!token && saved) ({ token, trusted } = saved);
   if (!token) {
@@ -1449,6 +1504,12 @@ function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
     // A token made or pasted here asks to join at once (the dialog names the server); a linked one waits for a click.
     onJoin: (code) => {
       console.log('[setup] the join code is there');
+      // The install takes a while: someone who went to another window hears that the server is ready.
+      if (win && !win.isFocused() && Notification.isSupported()) {
+        const n = new Notification({ title: 'Your Taskdesk server is ready', body: trusted ? 'Taskdesk asks once, then joins it.' : 'Open Taskdesk to join it.' });
+        n.on('click', () => win?.show());
+        n.show();
+      }
       if (trusted) void setupJoin(code);
     },
     // Joined, expired, deleted after a report, or a report that named another server: stop and forget the token here.
