@@ -33,6 +33,7 @@ import {
   type InboxView,
 } from "./inbox-rules.ts";
 import { isTyping } from "./typing.ts";
+import { quote, recordCant, undoable } from "./undo.ts";
 
 
 /** "sonnet" → "Sonnet"; full model ids stay as they are. */
@@ -126,6 +127,14 @@ async function sessionOf(t: Pick<InboxThread, "id" | "task">): Promise<string> {
   return t.task ?? (await api.inboxSession(t.id)).task;
 }
 
+type Flash = (m: string, opts?: { undo?: boolean }) => void;
+/** Done and snooze are steps of the app's one undo history (undo.ts): Z puts the conversation back as it was, in the
+ *  Inbox and in the mailbox (the same edit mirrors it). Without a step, Z took back the action before it. */
+function putAway(t: InboxThread, what: string, fields: Parameters<typeof api.inboxEditThread>[1], back?: () => void) {
+  const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil ?? null };
+  return undoable(`${what} ${quote(t.subject || who(t))}`, () => api.inboxEditThread(t.id, fields), () => (back?.(), api.inboxEditThread(t.id, before)));
+}
+
 export const threadRef = (t: Pick<InboxThread, "id" | "subject" | "people">) => `[Inbox thread ${t.id}: ${t.subject || t.people.join(", ") || "conversation"}] `;
 
 // ---------------- The list ----------------
@@ -158,7 +167,7 @@ export function InboxList(props: {
   data: InboxState | null;
   now: number;
   onOpen: (id: string) => void;
-  flash: (m: string) => void;
+  flash: Flash;
 }) {
   const { data, now, flash } = props;
   // The view and the channel filter survive opening a conversation and coming back (this device, `kept`).
@@ -192,7 +201,15 @@ export function InboxList(props: {
   const cur = live.find((t) => t.id === cursor) ?? live[0];
 
   const away = useCallback(
-    (t: InboxThread, call: () => Promise<unknown>, ok: string) => {
+    (t: InboxThread, ok: string, fields: Parameters<typeof api.inboxEditThread>[1]) => {
+      // Z brings the row back at once, also before the server's list caught up.
+      const back = () =>
+        setGone((g) => {
+          const n = new Set(g);
+          n.delete(t.id);
+          return n;
+        });
+      const call = () => putAway(t, ok, fields, back);
       setCursor(neighbour(live, t.id));
       setLeaving((l) => new Set(l).add(t.id));
       const ms = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 200;
@@ -205,7 +222,7 @@ export function InboxList(props: {
         });
       }, ms);
       call().then(
-        () => flash(ok),
+        () => flash(ok, { undo: true }),
         (e: Error) => {
           setGone((g) => {
             const n = new Set(g);
@@ -220,13 +237,13 @@ export function InboxList(props: {
   );
   const done = useCallback(
     (t: InboxThread) =>
-      away(t, () => api.inboxEditThread(t.id, { state: t.state === "done" ? "needs" : "done", unread: false }), t.state === "done" ? "Back in the Inbox" : "Done"),
+      away(t, t.state === "done" ? "Back in the Inbox" : "Done", { state: t.state === "done" ? "needs" : "done", unread: false }),
     [away],
   );
   const snooze = useCallback(
     (t: InboxThread, until: number, label: string) => {
       setSnoozing(null);
-      away(t, () => api.inboxEditThread(t.id, { snoozeUntil: until }), `Snoozed: ${label.toLowerCase()}`);
+      away(t, `Snoozed: ${label.toLowerCase()}`, { snoozeUntil: until });
     },
     [away],
   );
@@ -727,7 +744,7 @@ export function InboxThreadPane(props: {
   now: number;
   onBack: () => void;
   onOpen: (id: string) => void;
-  flash: (m: string) => void;
+  flash: Flash;
   /** Opened from the task list (not the Inbox): J/K, E and Esc stay the list's keys, for the session. */
   inList?: boolean;
 }) {
@@ -818,6 +835,8 @@ export function InboxThreadPane(props: {
         setPosting(false);
         // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
         if (r?.draft?.state === "failed") return flash(`Not sent: ${r.draft.error ?? "failed"}`);
+        // A sent message cannot come back; Z says so instead of taking back the step before it.
+        recordCant(`Sent ${quote(t.subject || who(t))}`, "It went out already.");
         flash(r?.draft?.state === "sending" ? `Sending via ${via}…` : `Sent via ${via}`);
         goNext();
       },
@@ -830,7 +849,7 @@ export function InboxThreadPane(props: {
   }, [t, dirty, draft, flash]);
   const done = useCallback(() => {
     if (!t) return;
-    api.inboxEditThread(t.id, { state: "done", unread: false }).then(() => flash("Done"), (e: Error) => flash(e.message));
+    putAway(t, "Done", { state: "done", unread: false }).then(() => flash("Done", { undo: true }), (e: Error) => flash(e.message));
     goNext();
   }, [t, flash, goNext]);
   // A: put the cursor into this conversation's own session (on the right), made when it has none yet.
@@ -878,7 +897,8 @@ export function InboxThreadPane(props: {
         if (t && n >= 1 && n <= c.length) {
           take();
           setSnoozing(false);
-          api.inboxEditThread(t.id, { snoozeUntil: c[n - 1].until }).then(() => flash(`Snoozed: ${c[n - 1].label.toLowerCase()}`), (er: Error) => flash(er.message));
+          const said = `Snoozed: ${c[n - 1].label.toLowerCase()}`;
+          putAway(t, said, { snoozeUntil: c[n - 1].until }).then(() => flash(said, { undo: true }), (er: Error) => flash(er.message));
           return goNext();
         }
         if (e.key === "Escape") return take(), setSnoozing(false);
@@ -979,7 +999,8 @@ export function InboxThreadPane(props: {
         <SnoozeMenu
           onPick={(until, label) => {
             setSnoozing(false);
-            api.inboxEditThread(t.id, { snoozeUntil: until }).then(() => flash(`Snoozed: ${label.toLowerCase()}`), (e: Error) => flash(e.message));
+            const said = `Snoozed: ${label.toLowerCase()}`;
+            putAway(t, said, { snoozeUntil: until }).then(() => flash(said, { undo: true }), (e: Error) => flash(e.message));
             goNext();
           }}
           onClose={() => setSnoozing(false)}
