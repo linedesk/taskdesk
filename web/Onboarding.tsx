@@ -4,7 +4,7 @@
 // the model sign-in, computer use (Mac, yes recommended), then the app opens on the setup task: an agent sets up the
 // rest with the person (name, GitHub, connectors, phone, shortcut practice), its checklist on the right (SetupRail).
 // From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
-import { Button, Progress } from "./ui/parts.tsx";
+import { Button, Empty, Progress } from "./ui/parts.tsx";
 import { keyText } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
@@ -1074,7 +1074,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
             <span>{tr('Archive')}</span>
           </div>
           <div className="demo-list">
-            {list.length === 0 && <div className="demo-empty">{tr('Nothing needs you.')}</div>}
+            {list.length === 0 && <Empty size="sm">{tr('Nothing needs you.')}</Empty>}
             {list.map((t, i) => (
               <div key={t.id} className={`demo-row ${t === selected ? 'sel' : ''}`}>
                 {t.tab === 'working' ? <span className="spin" /> : <span className={`mark ${t.kind === 'done' ? 'ring' : 'needs'}`} />}
@@ -1139,7 +1139,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
               )}
             </>
           ) : (
-            <div className="demo-empty big">{tr('Nothing needs you. Your agents have it.')}</div>
+            <Empty page>{tr('Nothing needs you. Your agents have it.')}</Empty>
           )}
           {overlay === 'palette' && (
             <div className="demo-overlay">
