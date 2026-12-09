@@ -172,7 +172,8 @@ PY
   sleep 1
 done
 
-python3 - "$W" $(i=0; for m in "${MODES[@]}"; do i=$((i+1)); echo "$i-$m"; done) <<'PY'
+RUNS=(); i=0; for m in "${MODES[@]}"; do i=$((i+1)); RUNS+=("$i-$m"); done
+python3 - "$W" "${RUNS[@]}" <<'PY'
 import json,sys
 w=sys.argv[1]
 import os
