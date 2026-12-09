@@ -310,4 +310,8 @@ export const DE_SERVER: Record<string, string> = {
   'Not changed: {title} (its value was gone after a restart)': 'Nicht geändert: {title} (der Wert war nach einem Neustart weg)',
   '{title}: not changed ({error})': '{title}: nicht geändert ({error})',
   'Changed: {title} → {value} (approved)': 'Geändert: {title} → {value} (bestätigt)',
+
+  // The task of an outside agent's key (server/agentkeys.ts)
+  'Outside agent: {name}': 'Agent von außen: {name}',
+  'Outside agent: {name} (revoked)': 'Agent von außen: {name} (widerrufen)',
 };

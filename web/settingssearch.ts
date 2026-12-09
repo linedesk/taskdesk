@@ -48,6 +48,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   email: "email mail mailbox imap smtp gmail icloud app password assistant",
   browser: "browser chrome live view server browser",
   memory: "memory remember notes forget facts what agents know",
+  agents: "agent access keys api token outside agent claude code codex cli mcp automation provision script",
 };
 
 // The labels stay English here (the keys of web/i18n.ts); settingsRows shows them in the person's language.
@@ -149,6 +150,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "logins", label: "Other keys", group: "Connectors", words: "secrets env keys key store scripts deploys", only: ["mp"] }, // i18n-ignore
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] }, // i18n-ignore
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] }, // i18n-ignore
+  { section: "agents", label: "Agent keys", words: "api key token outside agent claude code codex cli mcp revoke new key" }, // i18n-ignore
+  { section: "agents", label: "New key", words: "make create agent key token" }, // i18n-ignore
+  { section: "agents", label: "Agent access", words: "outside agents keys api" }, // i18n-ignore
+  { section: "agents", label: "Key", words: "copy the new key once" }, // i18n-ignore
+  { section: "agents", label: "Use it", words: "taskdesk api settings mcp claude mcp add codex config" }, // i18n-ignore
+  { section: "agents", label: "Command line", words: "cli taskdesk api settings get set terminal" }, // i18n-ignore
+  { section: "agents", label: "MCP server", words: "mcp claude code codex claude mcp add tools" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Your vaults", group: "Passwords", words: "vault new vault level free approval never", find: "Passwords", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Import passwords", group: "Passwords", words: "import export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] }, // i18n-ignore
