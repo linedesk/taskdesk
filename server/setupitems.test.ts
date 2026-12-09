@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneState, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneItemFor, phoneState, resolve, resolveOne, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -13,6 +13,20 @@ test('the phone item: not applicable only with neither the phone listener nor th
   assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: true }), { ok: true, detail: 'Phone paired' });
   assert.deepEqual(phoneState({ listener: true, mesh: false, phones: ['', ''], seen: false }), { ok: true, detail: '2 phones' });
   assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
+});
+
+test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone join code), not the QR code', () => {
+  const server = itemsFor('server');
+  const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
+  const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));
+  assert.equal(mesh.manual.open, 'places');
+  assert.equal(mesh.manual.label, 'Show phone join code');
+  assert.ok(mesh.manual.steps.some((s) => s.includes('Taskdesk network')));
+  assert.ok(!mesh.manual.steps.some((s) => s.includes('QR code')), 'no QR code step: it needs a Tailscale address');
+  // With the Tailscale listener (also next to the network) or without the network: unchanged.
+  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: true })).manual.open, 'phone');
+  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: false })).manual.open, 'phone');
+  assert.equal(phoneItemFor(server, { listener: false, mesh: false }), server);
 });
 
 test('the passwords item names the password manager really connected', () => {

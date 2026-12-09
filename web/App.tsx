@@ -1135,7 +1135,11 @@ export function App() {
   }, []);
   const [srvAsked, setSrvAsked] = useState<number>(() => {
     const at = Number(sessionStorage.getItem(SRV_ASKED_KEY) || 0);
-    return at && Date.now() - at < 30 * 60_000 ? at : 0;
+    if (at && Date.now() - at < 30 * 60_000) return at;
+    // An ask older than the panel follows (or none): its saved state goes too, so a later ask never compares against it.
+    sessionStorage.removeItem(SRV_ASKED_KEY);
+    sessionStorage.removeItem(SRV_BEFORE_KEY);
+    return 0;
   });
   useEffect(() => {
     if (!srvAsked) return;
@@ -1185,12 +1189,16 @@ export function App() {
   const startServerUpdate = useCallback(() => {
     const at = Date.now();
     sessionStorage.setItem(SRV_ASKED_KEY, String(at));
+    // An earlier ask's server state must not stand in for this one's (a reload before the answer would read it).
+    sessionStorage.removeItem(SRV_BEFORE_KEY);
     showFeed({ where: "server", phase: "starting", at }, true);
     api
       .setServerUpdate({ now: true })
       .then((s) => {
         setSrvUpdate(s);
-        sessionStorage.setItem(SRV_BEFORE_KEY, JSON.stringify(serverBefore(s) ?? {}));
+        // No times or commit in the answer (an older server): nothing is kept, and the panel uses the ask's time as before.
+        const before = serverBefore(s);
+        if (before) sessionStorage.setItem(SRV_BEFORE_KEY, JSON.stringify(before));
         setSrvAsked(at);
       })
       .catch((e) => {

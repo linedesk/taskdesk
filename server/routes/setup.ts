@@ -41,12 +41,12 @@ import { featuresOf } from '../../web/features.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
 import { send } from '../runner.ts';
-import { setupBase } from './system.ts';
+import { capsFor, setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubLoginSettled } from '../github.ts';
 import { openTerminal } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneState, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
 function whatsappState(person: string | null): Detected {
@@ -124,7 +124,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
 }
 
 async function checklist(ctx: Ctx) {
-  const items = itemsFor(platform);
+  const caps = capsFor(ctx);
+  const items = phoneItemFor(itemsFor(platform), { listener: caps.mobile, mesh: caps.mesh });
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   return {
     platform,

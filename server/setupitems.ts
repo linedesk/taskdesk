@@ -411,6 +411,16 @@ export function phoneState(p: { listener: boolean; mesh: boolean; phones: string
   return p.seen ? { ok: true, detail: 'Phone paired' } : { ok: false };
 }
 
+/** The phone item on a server that phones reach only through the Taskdesk network (no Tailscale address, so no phone
+ *  listener and no QR code, which needs one): its manual path opens Settings › Places, where the Taskdesk network's
+ *  phone join code joins and pairs in one scan. Otherwise the items stay as they are. */
+export function phoneItemFor(items: SetupItem[], p: { listener: boolean; mesh: boolean }): SetupItem[] {
+  if (p.listener || !p.mesh) return items;
+  return items.map((i) =>
+    i.id !== 'iphone' ? i : { ...i, manual: { open: 'places', label: 'Show phone join code', steps: i.manual.steps.filter((s) => !s.startsWith('Settings › Phone app')) } },
+  );
+}
+
 /** The passwords item's done text: the password managers the person's website-login vaults really come from
  *  (Taskdesk's own vaults, pwstore.ts, or 1Password, Bitwarden, KeePassXC), never "1Password" for all of them. */
 export function loginsState(vaults: { manager?: ManagerId }[]): Detected {

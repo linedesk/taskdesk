@@ -90,6 +90,10 @@ test("serverFeed: done by the server's own clock and commit, also when this devi
   assert.equal(serverFeed({ running: "aaaaaaaaaaaa", state: "current", checkedAt: before!.checkedAt, updatedAt: before!.updatedAt }, asked - 120_000, false, before).phase, "starting");
   assert.equal(serverFeed({ running: "aaaaaaaaaaaa", state: "failed", checkedAt: server + 5_000 }, asked, false, before).phase, "failed");
   assert.equal(serverFeed({ running: "bbbbbbbbbbbb", state: "updating" }, asked, false, before).phase, "installing");
+  // An answer without times or commit (an older server) keeps nothing: the ask's own time applies, an old state is not new.
+  assert.equal(serverBefore({ state: "current", pending: true }), undefined);
+  assert.equal(serverBefore(null), undefined);
+  assert.equal(serverFeed({ state: "current", checkedAt: asked - 90_000 }, asked, false, serverBefore({ pending: true })).phase, "starting");
 });
 
 test("autoHideMs: the panel hides 2 s after Updated / Up to date, never while it runs, never on a failure", () => {

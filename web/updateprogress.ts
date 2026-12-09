@@ -158,7 +158,9 @@ export function parseMacProgress(text: string | null, since = 0): UpdateFeed | n
 type ServerFacts = { state?: string; message?: string; pending?: boolean; running?: string; checkedAt?: number; updatedAt?: number; working?: number; waitUntil?: number };
 /** The server's own state when the admin asked (the answer of POST /api/server-update): its times are the server's clock. */
 export type ServerBefore = Pick<ServerFacts, 'running' | 'checkedAt' | 'updatedAt'>;
-export const serverBefore = (s: ServerFacts | null | undefined): ServerBefore | undefined => (s ? { running: s.running, checkedAt: s.checkedAt, updatedAt: s.updatedAt } : undefined);
+/** Undefined when the answer has none of them (an older server): then the ask's own time applies (`serverFeed`). */
+export const serverBefore = (s: ServerFacts | null | undefined): ServerBefore | undefined =>
+  s && (s.running || s.checkedAt || s.updatedAt) ? { running: s.running, checkedAt: s.checkedAt, updatedAt: s.updatedAt } : undefined;
 
 /**
  * A server's update state (GET /api/server-update) since the admin asked at `askedAt`, as a feed. With `before` (the
