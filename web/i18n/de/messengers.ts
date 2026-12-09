@@ -266,6 +266,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "Key name": "Schlüsselname",
   "Key name in the Keychain": "Schlüsselname im Schlüsselbund",
   "(optional)": "(optional)",
+  "(optional only for a server on this computer or your network)": "(optional nur für einen Server auf diesem Computer oder in deinem Netzwerk)",
   "Address": "Adresse",
   "Favourite models (optional, space-separated; installed models show by themselves)": "Lieblingsmodelle (optional, durch Leerzeichen getrennt; installierte Modelle erscheinen von selbst)",
   "Favourite models (optional, space-separated; you can also type any id in the model picker)": "Lieblingsmodelle (optional, durch Leerzeichen getrennt; du kannst im Modellwähler auch jede ID eintippen)",

@@ -130,7 +130,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [picker, setPicker] = useState(false);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
-  const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; models: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; key: string; models: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<RouteMode>('balanced');
   const admin = amAdmin();
@@ -246,6 +246,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       .updateProvider(edit.id, {
         name: edit.name.trim() || undefined,
         ...(p && urlEditable(p) ? { baseUrl: edit.baseUrl.trim() } : {}),
+        ...(p?.kind === 'anthropic' ? { key: edit.key.trim() } : {}),
         models: edit.models.split(/[\s,]+/).filter(Boolean),
       })
       .then(() => (setEdit(null), providersChanged()))
@@ -320,7 +321,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const items: Item[] = [
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
       ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
-      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) }] : []),
+      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
     ];
@@ -381,6 +382,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
               <label>
                 {tr('Address')}
                 <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
+              </label>
+            )}
+            {/* A custom endpoint's key name (issue #874): an address on the internet always gets one; Enter key then stores the key. */}
+            {p.kind === 'anthropic' && (
+              <label>
+                {tr('Key name')}
+                <input value={edit.key} onChange={(e) => setEdit({ ...edit, key: e.target.value.toUpperCase() })} placeholder="MY_GATEWAY_KEY" /* i18n-ignore */ spellCheck={false} />
               </label>
             )}
             <label>

@@ -968,7 +968,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
           </label>
           {(info.key || kind === 'anthropic') && (
             <label>
-              {isServerMode() ? tr('Key name') : tr('Key name in the Keychain')}{info.keyOptional ? ` ${tr('(optional)')}` : ''}
+              {isServerMode() ? tr('Key name') : tr('Key name in the Keychain')}{kind === 'anthropic' ? ` ${tr('(optional only for a server on this computer or your network)')}` : info.keyOptional ? ` ${tr('(optional)')}` : ''}
               <input value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} placeholder={kind === 'anthropic' ? 'MY_GATEWAY_KEY' /* i18n-ignore */ : info.key} spellCheck={false} />
             </label>
           )}

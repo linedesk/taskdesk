@@ -115,7 +115,7 @@ const DEMO = process.env.TASKDESK_DEMO === '1';
 function load(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
-    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS) : [];
+    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS).map(withCustomKey) : [];
   } catch {
     return [];
   }
@@ -181,17 +181,42 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
 const HTTPS = /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
 
+/** A host on this computer or the local network (private ranges, .local, .lan, .internal): a server there may take no key. */
+const NEAR_HOST = /^(localhost|\[::1\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[a-z0-9.-]+\.(local|lan|internal|home\.arpa))$/i;
+/** Is this address on this computer or the local network? Only there a custom endpoint may go without a key. */
+export function nearAddress(url: string): boolean {
+  try {
+    return NEAR_HOST.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+/** The key name a custom endpoint gets when none is given: from its id (custom → CUSTOM_API_KEY, custom-2 → CUSTOM_2_API_KEY). */
+export const defaultKeyName = (id: string) => `${id.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'CUSTOM'}_API_KEY`;
+/** A custom endpoint on the internet always has a key name: without one every request went out with a dummy key and
+ *  failed with 401, and the person had nowhere to enter a key (issue #874). Keyless servers nearby stay as they are. */
+export function withCustomKey(p: Provider): Provider {
+  if (p.kind !== 'anthropic' || p.key || !p.baseUrl || nearAddress(p.baseUrl)) return p;
+  const key = defaultKeyName(p.id);
+  return KEY_NAME.test(key) ? { ...p, key } : p;
+}
+/** Does a session on this provider need its key (a missing key is an error, not a dummy)? */
+export const needsKey = (p: Provider) => p.kind !== 'claude' && (!KINDS[p.kind].keyOptional || (p.kind === 'anthropic' && !!p.key));
+
 /** The address and key name of a provider, checked: a key only goes where its kind allows, and a key name is never shell code. */
-function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined): { baseUrl: string; key: string } {
+function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined, id: string): { baseUrl: string; key: string } {
   const info = KINDS[kind];
-  const url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
-  const name = (key ?? '').trim();
+  let url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
+  // Claude Code adds /v1/messages itself: an address copied with /v1 at its end would ask /v1/v1/messages.
+  if (kind === 'anthropic') url = url.replace(/\/v1$/i, '');
+  let name = (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
   if (kind === 'openrouter' && url !== info.baseUrl) throw new Error(`OpenRouter always uses ${info.baseUrl}.`);
   if ((kind === 'ollama' || kind === 'lmstudio') && !LOCAL.test(url)) throw new Error('Local models need an address on this computer (http://127.0.0.1:port).');
   if (kind === 'codex' && url && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give an https:// address, or leave it empty for OpenAI.');
   if (kind === 'anthropic' && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give the address: https://… (or http://127.0.0.1:port for a proxy on this computer).');
   if (!info.keyOptional && !name) throw new Error('Give the key name.');
+  if (kind === 'anthropic' && !name && !nearAddress(url)) name = defaultKeyName(id);
   return { baseUrl: url, key: name };
 }
 
@@ -199,11 +224,11 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
   const info = KINDS[kind];
-  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key);
   const list = load();
   const base = kind === 'anthropic' ? 'custom' : kind;
   let id = base;
   for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key, id);
   const p: Provider = {
     id,
     kind,
@@ -227,7 +252,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     else delete next.loop;
   }
   if (patch.baseUrl !== undefined || patch.key !== undefined) {
-    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key);
+    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key, id);
     next.baseUrl = c.baseUrl || undefined;
     next.key = c.key || undefined;
   }
@@ -607,7 +632,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
   if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
-  if (!info.keyOptional && !readKeyFor(p.key, person))
+  if (needsKey(p) && !readKeyFor(p.key, person))
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
     ANTHROPIC_BASE_URL: url,

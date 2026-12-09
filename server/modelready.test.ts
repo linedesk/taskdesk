@@ -31,6 +31,8 @@ function run(env: Record<string, string>, providers: unknown[], code: string): R
 const OR = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api', key: 'OPENROUTER_API_KEY', models: ['z-ai/glm-5.4'] };
 const OLLAMA = { id: 'ollama', kind: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434', models: ['qwen3-coder:30b'] };
 const CUSTOM = { id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://llm.example.com', models: ['big-model'] };
+// A custom endpoint on the internet gets the key name CUSTOM_API_KEY by itself (issue #874): its key in the tests.
+const CUSTOM_KEY = { TASKDESK_SECRET_CUSTOM_API_KEY: 'custom-secret' };
 const LOCALPROXY = { id: 'custom-2', kind: 'anthropic', name: 'Local proxy', baseUrl: 'http://127.0.0.1:4000', models: ['m'] };
 const CODEX = { id: 'codex', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] };
 
@@ -56,7 +58,7 @@ console.log(JSON.stringify({
 `;
 
 test('no Claude account, a custom endpoint: it is ready and the default; Claude is not', () => {
-  const r = run({ BIN: process.execPath }, [CUSTOM], probe);
+  const r = run({ ...CUSTOM_KEY, BIN: process.execPath }, [CUSTOM], probe);
   assert.equal(r.claude, false);
   assert.equal(r.claudeStatus, false);
   assert.deepEqual(r.def, { provider: 'custom' });
@@ -67,7 +69,7 @@ test('no Claude account, a custom endpoint: it is ready and the default; Claude 
 });
 
 test('a Claude Code provider on another place: endpoint in the settings, the key only as a secret, a guard helper', () => {
-  const r = run({ TASKDESK_SECRET_OPENROUTER_API_KEY: 'or-secret', BIN: process.execPath, READY: '0' }, [OR, OLLAMA, CUSTOM, LOCALPROXY, CODEX], probe);
+  const r = run({ ...CUSTOM_KEY, TASKDESK_SECRET_OPENROUTER_API_KEY: 'or-secret', BIN: process.execPath, READY: '0' }, [OR, OLLAMA, CUSTOM, LOCALPROXY, CODEX], probe);
   assert.deepEqual(r.portable, { helper: 'printf %s "$ANTHROPIC_API_KEY"', url: 'https://openrouter.ai/api', model: 'z-ai/glm-5.4', keyInSettings: false, secrets: { ANTHROPIC_API_KEY: 'or-secret' } });
   // Keyless (a local server): a dummy key, so Claude Code never falls back to the machine's own Claude login.
   assert.equal(r.ollama.settings.apiKeyHelper, 'echo ollama');
@@ -86,7 +88,7 @@ test('a Claude Code provider on another place: endpoint in the settings, the key
 });
 
 test('with a Claude account nothing changes: Claude is ready and the default', () => {
-  const r = run({ TASKDESK_ACCOUNT_MAIN_TOKEN: `sk-ant-oat01-${'x'.repeat(40)}`, BIN: process.execPath }, [CUSTOM], probe);
+  const r = run({ ...CUSTOM_KEY, TASKDESK_ACCOUNT_MAIN_TOKEN: `sk-ant-oat01-${'x'.repeat(40)}`, BIN: process.execPath }, [CUSTOM], probe);
   assert.equal(r.claude, true);
   assert.equal(r.claudeStatus, true);
   assert.deepEqual(r.def, { provider: 'claude' });
@@ -107,10 +109,52 @@ test('nothing set up: not ready, and new tasks stay on Claude (the task then say
 
 test('without the Claude Code binary a custom endpoint counts only when it runs on the own agent loop by its setting', () => {
   // It may speak only Anthropic's API: never on the loop by itself, so without Claude Code it cannot run.
-  const r = run({ BIN: '/nonexistent/claude' }, [CUSTOM], probe);
+  const r = run({ ...CUSTOM_KEY, BIN: '/nonexistent/claude' }, [CUSTOM], probe);
   assert.deepEqual(r.ready, { ready: false, which: [] });
-  const on = run({ BIN: '/nonexistent/claude' }, [{ ...CUSTOM, loop: true }], probe);
+  const on = run({ ...CUSTOM_KEY, BIN: '/nonexistent/claude' }, [{ ...CUSTOM, loop: true }], probe);
   assert.deepEqual(on.ready, { ready: true, which: ['Gateway'] });
+});
+
+test('a custom endpoint on the internet without a key name: it gets one, is not ready without the key and never sends a dummy key (#874)', () => {
+  const r = run({ BIN: process.execPath }, [CUSTOM, LOCALPROXY], `
+    const p = await import('./providers.ts');
+    const m = await import('./modelready.ts');
+    const custom = p.getProvider('custom');
+    const st = await p.providerStatus(custom, null);
+    let env = null;
+    try { p.claudeEnv(custom, 'big-model', null); } catch (e) { env = e.message; }
+    console.log(JSON.stringify({
+      key: custom.key, ready: st.ready, status: st.status, looks: m.looksReady(custom, null), env,
+      local: { key: p.getProvider('custom-2').key ?? null, looks: m.looksReady(p.getProvider('custom-2'), null), helper: p.claudeSettings(p.getProvider('custom-2')).apiKeyHelper },
+    }));
+  `);
+  assert.equal(r.key, 'CUSTOM_API_KEY');
+  assert.equal(r.ready, false);
+  assert.equal(r.status, 'Key missing: CUSTOM_API_KEY');
+  assert.equal(r.looks, false);
+  assert.match(r.env, /CUSTOM_API_KEY .* is not set/);
+  // A keyless proxy on this computer stays as it was: no key name, ready, the dummy key.
+  assert.deepEqual(r.local, { key: null, looks: true, helper: 'echo anthropic' });
+});
+
+test('adding and editing a custom endpoint: a key name by default on the internet, none nearby, /v1 taken off, the key name editable', () => {
+  const r = run({ BIN: process.execPath }, [], `
+    const p = await import('./providers.ts');
+    const a = p.addProvider({ kind: 'anthropic', baseUrl: 'https://api.example.com/v1/', models: ['m'] });
+    const b = p.addProvider({ kind: 'anthropic', baseUrl: 'http://127.0.0.1:4000', models: ['m'] });
+    const c = p.addProvider({ kind: 'anthropic', baseUrl: 'https://llm.example.com', key: 'MY_GATEWAY_KEY', models: ['m'] });
+    const renamed = p.updateProvider(a.id, { key: 'OTHER_KEY' });
+    const cleared = p.updateProvider(a.id, { key: '' });
+    const moved = p.updateProvider(b.id, { baseUrl: 'https://gw.example.com/v1' });
+    console.log(JSON.stringify({ a: [a.id, a.baseUrl, a.key], b: [b.id, b.baseUrl, b.key ?? null], c: c.key, renamed: renamed.key, cleared: cleared.key, moved: [moved.baseUrl, moved.key] }));
+  `);
+  assert.deepEqual(r.a, ['custom', 'https://api.example.com', 'CUSTOM_API_KEY']);
+  assert.deepEqual(r.b, ['custom-2', 'http://127.0.0.1:4000', null]);
+  assert.equal(r.c, 'MY_GATEWAY_KEY');
+  assert.equal(r.renamed, 'OTHER_KEY');
+  // An empty key name on the internet falls back to the default one, never to no key.
+  assert.equal(r.cleared, 'CUSTOM_API_KEY');
+  assert.deepEqual(r.moved, ['https://gw.example.com', 'CUSTOM_2_API_KEY']);
 });
 
 test('Linux desktop reads a provider key through the kit file store', { skip: process.platform !== 'linux' }, () => {

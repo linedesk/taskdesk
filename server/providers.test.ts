@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inferProvider, parseCodexRateLimits, parseOpenRouterUsage, type Provider } from './providers.ts';
+import { defaultKeyName, inferProvider, nearAddress, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -88,4 +88,16 @@ test('codexPlanOf: the ChatGPT plan Codex reports with its rate limits; nothing 
   assert.equal(codexPlanOf({ rateLimits: { planType: 'unknown' } }), null);
   assert.equal(codexPlanOf({ rateLimits: {} }), null);
   assert.equal(codexPlanOf(null), null);
+});
+
+test('custom endpoints: only an address nearby may go without a key (#874)', () => {
+  for (const u of ['http://127.0.0.1:4000', 'http://localhost:4000', 'http://[::1]:4000', 'https://10.0.0.5', 'https://192.168.1.20:8443', 'https://172.20.0.2', 'https://gpu.local', 'https://proxy.lan', 'https://llm.internal']) assert.equal(nearAddress(u), true, u);
+  for (const u of ['https://api.example.com', 'https://203.0.113.5', 'https://198.51.100.7', 'not a url', '']) assert.equal(nearAddress(u), false, u);
+  assert.equal(defaultKeyName('custom'), 'CUSTOM_API_KEY');
+  assert.equal(defaultKeyName('custom-2'), 'CUSTOM_2_API_KEY');
+  const remote: Provider = { id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://llm.example.com', models: [] };
+  assert.equal(withCustomKey(remote).key, 'CUSTOM_API_KEY');
+  assert.equal(withCustomKey({ ...remote, key: 'MINE' }).key, 'MINE');
+  assert.equal(withCustomKey({ ...remote, baseUrl: 'http://127.0.0.1:4000' }).key, undefined);
+  assert.equal(withCustomKey({ ...local, baseUrl: 'https://llm.example.com' }).key, undefined);
 });
