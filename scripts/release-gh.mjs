@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import {
   betaVersion, buildTags, ciState, compareVersions, hoursSince, isGreen, newestBeta, newestStable, nextBetaNumber,
-  notesFromCommits, parseVersion, pickBuild, releaseTags, unreleasedEntries,
+  desktopProblem, notesFromCommits, parseVersion, pickBuild, releaseTags, unreleasedEntries,
 } from './release-lib.mjs'
 
 export const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
@@ -85,6 +85,18 @@ export function releaseDate(tag, sha) {
   return r?.published_at || r?.created_at || commitOf(sha)?.date || null
 }
 
+/** The file names of a GitHub release ([] when there is none). */
+export function releaseAssets(tag) {
+  return gh(`repos/${REPO}/releases/tags/${encodeURIComponent(tag)}`)?.assets?.map((a) => a.name) ?? []
+}
+const hasMacFiles = (tag) => releaseAssets(tag).some((a) => /\.dmg$/.test(a))
+
+/** Throws when the desktop build of a plan is not the app of its commit (desktopProblem). */
+function checkDesktop(builds, sha, older) {
+  const problem = desktopProblem({ build: builds.desktop, sha, assets: builds.desktop ? releaseAssets(builds.desktop.tag) : [], older })
+  if (problem) throw new Error(problem)
+}
+
 /** The builds on a commit: the newest iPhone, Android and desktop build whose tag is on or before it. */
 export async function buildsOn(sha, tags) {
   const { ios, android, desktop } = buildTags(tags)
@@ -102,10 +114,14 @@ export async function buildsOn(sha, tags) {
  * The beta candidate: the newest commit of the branch whose checks are green and that holds the newest edge builds
  * (the newest iPhone and Android build tags). Throws when the newest green commit is older than an edge build.
  */
-export function findCandidate(tags, { limit = 60 } = {}) {
-  const { ios, android } = buildTags(tags)
+export function findCandidate(tags, { limit = 60, desktopOnly = false } = {}) {
+  const { ios, android, desktop } = buildTags(tags)
   const edge = [ios[0], android[0]].filter(Boolean)
+  // A promotion takes the app of its own commit (desktopProblem): with desktopOnly only commits a complete desktop build
+  // was made of count.
+  const builds = desktopOnly ? new Map(desktop.map((d) => [d.sha, d.name])) : null
   for (const c of branchCommits(limit)) {
+    if (builds && (!builds.has(c.sha) || !hasMacFiles(builds.get(c.sha)))) continue
     const ci = ciOf(c.sha)
     if (ci === 'red') continue
     if (!isGreen(ci)) continue
@@ -119,7 +135,7 @@ export function findCandidate(tags, { limit = 60 } = {}) {
 const pkgVersionAt = (sha) => JSON.parse(fileAt('package.json', sha) ?? '{}').version
 
 /** The plan of a beta promotion (promote.yml): commit, tag, notes and the builds that go to the beta. */
-export async function planBeta({ commit } = {}) {
+export async function planBeta({ commit, olderDesktop = false } = {}) {
   const tags = allTags()
   const names = tags.map((t) => t.name)
   const warnings = []
@@ -132,8 +148,8 @@ export async function planBeta({ commit } = {}) {
     if (target.ci === 'red') throw new Error(`The checks of ${target.sha.slice(0, 8)} failed.`)
     if (!isGreen(target.ci)) warnings.push(`The checks of ${target.sha.slice(0, 8)} are ${target.ci}.`)
   } else {
-    target = findCandidate(tags)
-    if (!target) throw new Error(`No commit with green checks among the newest on ${BRANCH}.`)
+    target = findCandidate(tags, { desktopOnly: true })
+    if (!target) throw new Error(`No commit with green checks and a complete desktop build among the newest on ${BRANCH}.`)
   }
   const last = newestBeta(names)
   const lastSha = last ? tags.find((t) => t.name === last.tag).sha : null
@@ -146,7 +162,8 @@ export async function planBeta({ commit } = {}) {
   if (!builds.ios) warnings.push('No iPhone build (ios-b* tag) on or before this commit: the iPhone step skips.')
   if (!builds.android) warnings.push('No Android build (android-v* tag) on or before this commit: the Android step skips.')
   if (!builds.desktop) warnings.push('No desktop build (desktop-v* tag) on or before this commit: the desktop step skips.')
-  else if (builds.desktop.sha !== target.sha) warnings.push(`The desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit: a later change did not change the app, or its build is still running (then name a later commit next time).`)
+  checkDesktop(builds, target.sha, olderDesktop)
+  if (builds.desktop && builds.desktop.sha !== target.sha) warnings.push(`older_desktop: the desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit.`)
   return {
     to: 'beta', sha: target.sha, subject: target.subject, date: target.date, ci: target.ci, version, tag, prerelease: true,
     since: last?.tag ?? newestStable(names)?.tag ?? null, commits, notes: notesFromCommits(commits.map((c) => c.subject)), ...builds, warnings,
@@ -159,7 +176,7 @@ function newestStableSha(tags, names) {
 }
 
 /** The plan of a stable promotion: the newest beta (or the beta on `commit`) becomes vX.Y.Z. */
-export async function planStable({ commit } = {}) {
+export async function planStable({ commit, olderDesktop = false } = {}) {
   const tags = allTags()
   const names = tags.map((t) => t.name)
   let beta
@@ -185,6 +202,8 @@ export async function planStable({ commit } = {}) {
   const age = hoursSince(releaseDate(beta.tag, sha))
   if (age !== null && age < 72) warnings.push(`The beta ${beta.tag} is only ${age} h old (the rule is at least 3 days, unless it is a hotfix).`)
   const builds = await buildsOn(sha, tags)
+  checkDesktop(builds, sha, olderDesktop)
+  if (builds.desktop && builds.desktop.sha !== sha) warnings.push(`older_desktop: the desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit.`)
   return {
     to: 'stable', sha, subject: c?.subject, date: c?.date, version: beta.version, tag, prerelease: false, beta: beta.tag,
     since: stable?.tag ?? null, commits, changelog: entries,
