@@ -52,11 +52,21 @@
 /* The picked vendor's title, as big as a section title. */
 .mpane .pcards-vendor { padding: 2px 2px 4px; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .mpane .pcards-vendor .muted { font-weight: 500; }
-/* A long usage label ("Claude and GPT 5 h 100% used") wraps inside its column instead of running out of the card. */
-.mpane .ubar-top > span:first-child { min-width: 0; white-space: normal; }
-/* The cards of the picked vendor (ProviderCard): no number column here; the out-of-room line sits under the bars. */
+/* The picked vendor's accounts and providers: one box with flat, low rows (no card per account): the head, the plan,
+   then the bars, each with one label line; the reset time is the bar's tooltip. A long label ends in …. */
+.mcards { display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.mcards > .pcard { border: 0; border-radius: 0; background: none; }
+.mcards > .pcard + .pcard { border-top: 1px solid var(--line-soft); }
+.mcards > .pcard.on { background: var(--surface-hover); }
+.mcards .pcard-pick { gap: 3px 10px; padding: 10px 14px; }
+.mcards .pcard-menu { top: 6px; }
+.mcards .acct-bars { gap: 6px 16px; margin-top: 3px; }
+.mcards .ubar { gap: 2px; }
+.mcards .ubar-top { flex-wrap: nowrap; }
+.mcards .ubar-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mcards .ubar-top > span + span { display: none; }
+/* The cards of the picked vendor (ProviderCard): no number column here. */
 .mpane .pcard-more { padding-left: 14px; }
-.mrow-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 
 /* Narrow (the preview pane, settings beside the chat, a phone): the list stays a sidebar, logos only. The place in the
    order is a small badge on the logo, a red dot marks a limit; dragging and ⌥↑ ⌥↓ work the same. The caption goes
