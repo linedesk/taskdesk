@@ -216,7 +216,8 @@ fi
 
 # The certificate: Headscale asks Let's Encrypt for it in its first seconds (TLS-ALPN-01 on 443). No certificate after
 # a minute and a half almost always means 443/tcp does not reach this server from outside: a firewall of the cloud
-# provider in front of it (a security group, a cloud firewall), which nothing on the server can open.
+# provider in front of it (a security group, a cloud firewall), which nothing on the server can open. Headscale's log
+# tells the other case, Let's Encrypt's rate limit after reinstalls on the same IP (le_problem in lib.sh).
 setup_report info "meshHost=$MESH_HOST" ${PUBLIC_IP:+"ip=$PUBLIC_IP"} "current=Let's Encrypt certificate for $MESH_HOST (443/tcp must reach this server)"
 cert_ok() { curl -fsS --max-time 5 --resolve "$MESH_HOST:443:${PUBLIC_IP:-127.0.0.1}" "https://$MESH_HOST/health" >/dev/null 2>&1; }
 CERT_OK=1
@@ -227,9 +228,10 @@ if systemd_up && ! dry && have curl; then
     ok "Let's Encrypt certificate for $MESH_HOST"
   else
     CERT_OK=0
-    LE_LINE="Let's Encrypt could not get a certificate for $MESH_HOST. Usually 443/tcp is closed in front of this server: open 443/tcp, 3478/udp and 41642/udp in the cloud provider's firewall (security group, cloud firewall). Headscale tries again by itself."
+    acme="$(journalctl -u taskdesk-headscale -n 200 --no-pager 2>/dev/null | grep -iE 'acme|certificate|tls' | tail -3 || true)"
+    LE_LINE="$(le_problem "$MESH_HOST" "$PUBLIC_IP" "$acme")"
     warn "$LE_LINE"
-    last="$(journalctl -u taskdesk-headscale -n 200 --no-pager 2>/dev/null | grep -iE 'acme|certificate|tls' | tail -1 | cut -c1-240 || true)"
+    last="$(printf '%s\n' "$acme" | tail -1 | cut -c1-240)"
     [ -z "$last" ] || info "Headscale says: $last"
     setup_report info "current=$LE_LINE"
   fi

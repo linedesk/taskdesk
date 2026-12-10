@@ -54,6 +54,21 @@ keep_setting() {
   printf '%s\n' "${val:-$def}"
 }
 
+# le_problem HOST IP LOG: why Let's Encrypt gave mesh.sh no certificate for HOST, from Headscale's newest ACME log lines
+# (whole lines: the rate limit's words can sit past any cut). Its rate limit (5 certificates per exact name in 7 days,
+# which reinstalls on the same IP reach, as the default <ip>.sslip.io name stays the same) names the limit and another
+# name to install with; anything else is almost always 443/tcp closed in front of the server (#1198).
+le_problem() {
+  local host="$1" ip="${2:-<public IPv4>}" log="$3" other
+  if printf '%s\n' "$log" | grep -qiE 'ratelimited|too many certificates'; then
+    other="$ip.nip.io"
+    [ "$host" != "$other" ] || other="$ip.sslip.io"
+    printf '%s\n' "Let's Encrypt gave no certificate for $host: its rate limit of 5 certificates per name in 7 days is used up (reinstalls on the same IP count too). Install again with another name, TASKDESK_MESH_HOST=$other, or wait until the limit resets."
+  else
+    printf '%s\n' "Let's Encrypt could not get a certificate for $host. Usually 443/tcp is closed in front of this server: open 443/tcp, 3478/udp and 41642/udp in the cloud provider's firewall (security group, cloud firewall). Headscale tries again by itself."
+  fi
+}
+
 # run CMD...: runs it, or prints it in a dry run.
 run() {
   if dry; then printf '    would run: %s\n' "$*"; return 0; fi
