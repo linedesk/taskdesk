@@ -635,8 +635,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       )}
       {sel && (
         <div className="msplit">
+          <div className="mside-col">
+          {ranked.length > 0 && (
+            <div className="mside-cap" data-tip={order.auto ? tr('Automatic starts on the subscription with the most usage left. Switch to Your order above to set the order yourself.') : tr('Automatic starts on number 1, and at a limit the next one takes over. Drag a provider, or ⌥↑ ⌥↓.')}>
+              <b>{tr('Order Automatic tries')}</b>
+              <span>{order.auto ? tr('Most usage left first') : tr('Drag to change')}</span>
+            </div>
+          )}
           <div className="mside" role="tablist" aria-label={tr('AI providers')} aria-orientation="vertical">
-            {ranked.length > 0 && <div className="mside-cap">{order.auto ? tr('Order: most usage left first') : tr('Order: drag to change')}</div>}
             {ranked.length > 0 && (
               <DragList
                 ids={ranked}
@@ -649,6 +655,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             )}
             {ranked.length > 0 && rest.length > 0 && <div className="mside-sep">{tr('Only when you pick them')}</div>}
             {rest.map((sec) => vendorItem(sec))}
+          </div>
           </div>
           <div className="mpane" id="mpane" role="tabpanel" aria-label={sel.label}>
             {sel.id === 'claude' ? (

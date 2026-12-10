@@ -25,20 +25,23 @@
 .dlist-item.lifted { z-index: 2; cursor: grabbing; transition: box-shadow var(--dur-fast) var(--ease); background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-pop); }
 .dlist.dragging, .dlist.dragging .dlist-item, .dlist.dragging .dlist-item * { cursor: grabbing; }
 .dlist.auto .dlist-item { cursor: pointer; }
-.drank { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; line-height: 1; }
+.drank { position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; line-height: 1; border-radius: var(--radius-full); background: var(--surface-strong); }
 .drank-num, .drank-grip { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease); }
-.drank-num { color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.drank-num { color: var(--ink-muted); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 .drank-grip { display: inline-flex; color: var(--ink-muted); opacity: 0; }
 .dlist-item:hover .drank-grip, .dlist-item:focus-within .drank-grip, .dlist-item.lifted .drank-grip { opacity: 1; }
 .dlist:not(.auto) .dlist-item:hover .drank-num, .dlist:not(.auto) .dlist-item:focus-within .drank-num, .dlist-item.lifted .drank-num { opacity: 0; }
 .mside .dlist-item > .mside-item { cursor: inherit; }
-.mside-cap { display: flex; align-items: center; gap: 4px; margin: 0 10px 4px; font-size: var(--fs-2xs); color: var(--ink-faint); }
+.mside-col { position: sticky; top: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mside-cap { display: flex; flex-direction: column; gap: 1px; padding: 0 10px 2px; font-size: var(--fs-xs); line-height: 1.35; color: var(--ink-faint); cursor: default; }
+.mside-cap b { font-weight: 600; color: var(--ink-muted); }
+.mside .mside-item.on .drank { background: var(--surface); }
 .mside-sep { margin: 8px 10px 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: var(--fs-2xs); color: var(--ink-faint); text-transform: none; }
-@media (hover: none) { .dlist:not(.auto) .drank { width: auto; display: inline-flex; gap: 3px; } .dlist:not(.auto) .drank-grip, .dlist:not(.auto) .drank-num { opacity: 1; } }
+@media (hover: none) { .dlist:not(.auto) .drank { width: auto; display: inline-flex; gap: 3px; padding: 0 5px; } .dlist:not(.auto) .drank-grip, .dlist:not(.auto) .drank-num { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dlist-item, .dlist-item.lifted, .drank-num, .drank-grip { transition: none; } }
 
 .msplit { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 16px; align-items: start; }
-.mside { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
+.mside { display: flex; flex-direction: column; gap: 2px; }
 .mside .mside-item { width: 100%; max-width: none; height: 34px; padding: 0 10px; gap: 8px; border: 0; border-radius: var(--radius-sm); background: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
 .mside .mside-item:hover:not(.on) { background: var(--sidebar-hover); color: var(--ink); }
 .mside .mside-item.on { background: var(--sidebar-sel); color: var(--ink); font-weight: 500; }
@@ -73,10 +76,14 @@
   .mside::-webkit-scrollbar { display: none; }
   .mside .mside-item { width: auto; flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); }
   .mside .mside-item.on { border-color: var(--ink); background: var(--ink); color: var(--surface); }
-  .mside .mside-item.on .mside-n, .mside .mside-item.on .drank-num { color: inherit; opacity: 0.7; }
+  .mside .mside-item.on .mside-n { color: inherit; opacity: 0.7; }
+  .mside .mside-item.on .drank { background: rgb(255 255 255 / 0.2); }
+  .mside .mside-item.on .drank-num, .mside .mside-item.on .drank-grip { color: inherit; }
   .mside .mside-name { flex: none; }
   .mside .dlist { flex-direction: row; gap: 6px; }
-  .mside-cap { display: none; }
+  .mside-col { position: static; }
+  .mside-cap { flex-direction: row; gap: 6px; padding: 0 2px; }
+  .mside-cap span::before { content: "· "; }
   .mside .dlist-item { touch-action: pan-x; border-radius: var(--radius-full); }
   .mside-sep { align-self: stretch; margin: 4px 2px; padding: 0; border-top: 0; border-left: 1px solid var(--line); font-size: 0; }
 }
