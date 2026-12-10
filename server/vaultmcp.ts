@@ -114,7 +114,6 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
 
 const toolError = (id: Msg['id'], text: string) => ({ jsonrpc: '2.0', id: id ?? null, result: { content: [{ type: 'text', text }], isError: true } });
 
-/** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
 /** Google tools whose scopes only an approval with writing carries (Apps Script, Gmail settings: SCOPES in vault.ts),
  *  also when the tool itself only reads: a read approval's token never has them. */
 const GOOGLE_WRITE_SCOPED = /script|gmail_filter/;
@@ -125,6 +124,7 @@ export function toolMode(account: Pick<Account, 'provider'>, tool: string, readO
   return account.provider === 'google' && GOOGLE_WRITE_SCOPED.test(tool) ? 'write' : 'read';
 }
 
+/** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
 export function callSummary(tool: string, args: unknown): string {
   const parts = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>)
     .filter(([k]) => !/^user_google_email$|^account$/.test(k))
