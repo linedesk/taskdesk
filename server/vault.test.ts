@@ -106,6 +106,11 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.ok(ms.signIn.write.includes('Mail.Send'));
   assert.equal(g.redirectUri, 'com.googleusercontent.apps.123-abc:/oauthredirect');
   assert.ok(g.access.read.includes('drive.readonly') && !g.access.read.includes('auth/drive '));
+  // Apps Script and Gmail settings only with writing (the phones check read-only tokens against their own read list).
+  for (const s of ['script.projects', 'script.scriptapp', 'gmail.settings.basic']) {
+    assert.ok(g.access.write.includes(`auth/${s}`) && g.signIn.write.includes(`auth/${s}`), s);
+    assert.ok(!g.access.read.includes('auth/script') && !g.signIn.read.includes(`auth/${s}`), s);
+  }
   assert.deepEqual(v.providers({ TASKDESK_CLOUD_CLIENTS: 'off' }), []);
 });
 
