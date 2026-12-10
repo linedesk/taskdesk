@@ -1310,6 +1310,12 @@ div.out-row { cursor: default; }
 .update-text span { white-space: nowrap; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .update-now { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; padding: 5px 6px 5px 10px; border-radius: var(--radius-xs); background: var(--ink); color: var(--bg); font-weight: 500; }
 .update-keys { display: inline-flex; gap: 2px; }
+/* The desktop app's own update, downloaded and applied at the next start: quieter, not a button as a whole; Restart now
+   and the close are its two buttons. */
+.update-banner.app-update { cursor: default; gap: 8px; }
+.update-banner.app-update:hover { box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); }
+button.update-now { border: 0; font: inherit; cursor: pointer; }
+button.update-now:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 /* Update Now's steps (web/UpdateProgress.tsx): where the "New version ready" banner sits, from the click until the end. */
 .update-panel { box-sizing: border-box; position: fixed; top: 54px; right: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; width: 340px; padding: 10px 12px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); font-size: var(--fs-xs); color: var(--ink); animation: update-in 0.25s ease-out; }
 .update-panel .up-head { display: flex; align-items: center; gap: 8px; }
@@ -3065,6 +3071,8 @@ a.ib-at:hover { text-decoration: underline; }
 .set-value { flex: none; text-align: right; color: var(--ink-muted); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 8px; }
 .set-value:has(> .nightly-line) { flex: 0 1 auto; min-width: 0; }
 .set-value .nightly-line { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+/* Settings › Care › Version: the server's (or this computer's) version and the desktop app's, one line each. */
+.set-versions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 /* Row actions in settings groups are outline buttons, never bare text (docs/ui.md rule 1). */
 .mgroup .btn.ghost:not(.danger):not(.icon) { background: var(--surface); box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05); }
 .mgroup .btn.ghost:not(.danger):not(.icon):hover:not(:disabled) { background: var(--surface-hover); }
