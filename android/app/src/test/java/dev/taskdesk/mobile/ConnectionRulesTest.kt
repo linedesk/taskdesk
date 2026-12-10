@@ -83,7 +83,7 @@ class ConnectionRulesTest {
     @Test
     fun keysTheServerTakes() {
         val ok = Regex("^[A-Za-z0-9_:.-]{8,128}$")
-        for (k in listOf(SendKeys.fresh(), SendKeys.key("POST", "/x/reply", "b"), "new-task:0a1b2c3d", "voice:" + java.util.UUID.randomUUID())) assertTrue(k, ok.matches(k))
+        for (k in listOf(SendKeys.fresh(), SendKeys.key("POST", "/x/reply", "b"), "new-task:test-1", "voice:" + java.util.UUID.randomUUID())) assertTrue(k, ok.matches(k))
         assertFalse(ok.matches("short"))
     }
 }

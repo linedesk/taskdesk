@@ -176,7 +176,7 @@ object MeshNode {
     fun ended() {
         if (inFlight.updateAndGet { maxOf(0, it - 1) } == 0 && stopWhenIdle && !foreground) {
             stopWhenIdle = false
-            scope.launch { stop() }
+            scope.launch { stopIfIdle() }
         }
     }
 
@@ -196,11 +196,19 @@ object MeshNode {
         } else if (inFlight.get() > 0) {
             stopWhenIdle = true
         } else {
-            scope.launch { stop() }
+            scope.launch { stopIfIdle() }
         }
     }
 
     suspend fun stop() = lock.withLock { withContext(Dispatchers.IO) { stopLocked() } }
+
+    /** The background stop: only while the app is still away and no request is on its way (checked again under the
+     *  lock, so a send that began after the stop was planned keeps the node). False: it stayed for them. */
+    private suspend fun stopIfIdle(): Boolean = lock.withLock {
+        if (foreground || inFlight.get() > 0) return@withLock false
+        withContext(Dispatchers.IO) { stopLocked() }
+        true
+    }
 
     /** Unpair: the node stops and its keys go. */
     suspend fun forget(link: MeshLink) {
@@ -315,7 +323,7 @@ object MeshNode {
         idleStop = scope.launch {
             delay(IDLE_MS)
             // A request still on its way keeps the node; the last one to end stops it.
-            if (!foreground) { if (inFlight.get() > 0) stopWhenIdle = true else stop() }
+            if (!foreground && !stopIfIdle()) stopWhenIdle = true
         }
     }
 

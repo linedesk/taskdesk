@@ -6,46 +6,109 @@
 //
 // Kept in memory only: a repeat comes within seconds or minutes, and a restart between the two is rare; a new task's
 // own id (routes/tasks.ts, "the same id again is the same request") still covers that case for new tasks.
+import crypto from 'node:crypto';
 import type http from 'node:http';
 
-/** The header the apps send (the name Go's http.Transport and the IETF draft use too). */
 /** Set on every answer of the phone listener: this server dedups sends with an Idempotency-Key. */
 export const IDEMPOTENT_SERVER_HEADER = 'x-taskdesk-idempotent';
+/** The header the apps send (the name of the IETF draft). */
 export const IDEMPOTENCY_HEADER = 'idempotency-key';
-/** How long an answer is kept: the apps reuse a key for at most 10 minutes (ios API.swift, android Api.kt). */
+/**
+ * How long an answer is kept. The apps reuse a reply's key for at most 10 minutes (SendKeys); a new task's key
+ * (`new-task:<id>`) and a voice recording's (`voice:<id>`) can come back later from the outbox. After this a repeat
+ * runs again: a new task is still the same task (its id, routes/tasks.ts), a recording is saved a second time (an
+ * unused copy: only the id the app got is sent with the message).
+ */
 export const KEEP_MS = 15 * 60_000;
-/** At most this many answers are kept (the oldest go first). */
+/** At most this many answers are kept (the oldest go first)… */
 export const MAX_KEPT = 2000;
+/** …and at most this many bytes of them. */
+export const MAX_BYTES = 32 * 1024 * 1024;
 /** Bigger answers are not kept (a repeat then runs again). The answers of sends are small JSON. */
 export const MAX_BODY = 512 * 1024;
+/** How long a handler that returned may still take to end its answer before the request counts as unanswered. */
+const END_GRACE_MS = 120_000;
 
 type Answer = { status: number; headers: Record<string, string>; body: Buffer };
-type Entry = { at: number; answer?: Answer; waiting: Promise<Answer | null> };
+type Entry = { at: number; answer?: Answer; body?: string; waiting: Promise<Answer | null> };
 
 const kept = new Map<string, Entry>();
+let bytes = 0;
+
+/** Bytes of the kept answers (tests). */
+export function keptBytes() {
+  return bytes;
+}
 
 /** A key the apps may send: 8 to 128 characters of letters, digits and `-_:.`. Anything else is ignored. */
 export function validKey(v: unknown): v is string {
   return typeof v === 'string' && /^[A-Za-z0-9_:.-]{8,128}$/.test(v);
 }
 
+/** Only answers that would be the same again are kept: 2xx, and 4xx but 408, 409 and 429 (they may change). */
+export function keepable(status: number): boolean {
+  return (status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429);
+}
+
+function drop(id: string) {
+  const e = kept.get(id);
+  if (!e) return;
+  if (e.answer) bytes -= e.answer.body.length;
+  kept.delete(id);
+}
+
 function sweep(now: number) {
   for (const [k, e] of kept) {
-    if (now - e.at < KEEP_MS && kept.size <= MAX_KEPT) break; // Map keeps insertion order: the oldest come first
-    kept.delete(k);
+    // Map keeps insertion order: the oldest come first. A running first request is never dropped here.
+    if (now - e.at < KEEP_MS && kept.size <= MAX_KEPT && bytes <= MAX_BYTES) break;
+    if (!e.answer) continue;
+    drop(k);
   }
 }
 
 /** Tests only. */
 export function resetIdempotency() {
   kept.clear();
+  bytes = 0;
+}
+
+// The body's SHA-256, taken while the request comes in (patched `push`, which Node's HTTP parser feeds the body
+// through), so neither the handler nor the repeat check has to buffer it.
+const digests = new WeakMap<http.IncomingMessage, Promise<string>>();
+
+/**
+ * Starts hashing the request's body. Call it synchronously in the request listener, before anything awaits (later,
+ * part of the body may already be buffered unseen); `idempotent` calls it too, as a no-op when it ran already.
+ */
+export function tapBody(req: http.IncomingMessage) {
+  if (digests.has(req)) return;
+  const hash = crypto.createHash('sha256');
+  let done: (d: string) => void = () => {};
+  digests.set(req, new Promise((r) => (done = r)));
+  // Too late to see the body: unknown ("" never compares).
+  if (req.readableEnded || req.complete || typeof req.push !== 'function') return void done('');
+  const push = req.push.bind(req);
+  req.push = ((chunk: unknown, enc?: BufferEncoding) => {
+    if (chunk === null) done(hash.digest('hex'));
+    else if (chunk !== undefined) hash.update(chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk), enc));
+    return push(chunk, enc);
+  }) as typeof req.push;
+}
+
+/** The body's hash once it all came in (undefined when it does not within `ms`). */
+function digestOf(req: http.IncomingMessage, ms: number): Promise<string | undefined> {
+  const d = digests.get(req);
+  if (!d) return Promise.resolve(undefined);
+  return Promise.race([d, new Promise<undefined>((r) => setTimeout(() => r(undefined), ms).unref())]);
 }
 
 /**
  * Runs `handle` once per (who, method, path, key). `who` names the caller (the person, or "" single-user), so one
  * person's key never answers another's request. Without a valid key, or for GET/HEAD, `handle` just runs.
- * A repeat of a finished request gets the kept answer (with `Idempotent-Replay: true`); a repeat of a running one
- * waits for it first. A first request whose handler sent no answer (it threw) is forgotten, so a repeat runs again.
+ * A repeat of a finished request gets the kept answer (with `Idempotent-Replay: true`), or 422 when its body differs;
+ * a repeat of a running one waits for it first. The answer is kept even when the phone left before it came (the
+ * repeat then gets it). A first request whose handler threw or never answered, or whose answer is not worth keeping
+ * (`keepable`), is forgotten: one waiting repeat becomes the first and runs, the others wait for it.
  */
 export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now()): Promise<void> {
   const method = req.method ?? 'GET';
@@ -54,34 +117,55 @@ export async function idempotent(who: string, req: http.IncomingMessage, res: ht
     await handle();
     return;
   }
+  tapBody(req);
   sweep(now);
   const id = `${who}\n${method}\n${(req.url ?? '').split('?')[0]}\n${key}`;
-  let have = kept.get(id);
-  if (have && now - have.at >= KEEP_MS && have.answer) {
-    kept.delete(id);
-    have = undefined;
-  }
-  if (have) {
-    const answer = have.answer ?? (await have.waiting);
-    if (answer) return replay(res, answer);
-    // The first one ended without an answer worth keeping: run this one (it is the first now).
+  // Checked again after every wait: of several repeats waiting for a first that kept nothing, the first to wake
+  // becomes the new first (it sets its entry before it awaits anything) and the others wait for it.
+  for (;;) {
+    const have = kept.get(id);
+    if (!have) break;
+    if (have.answer && now - have.at >= KEEP_MS) {
+      drop(id);
+      break;
+    }
+    if (!have.answer) {
+      await have.waiting;
+      continue;
+    }
+    // A repeat runs no handler: read its body to compare it.
+    req.resume?.();
+    const body = await digestOf(req, 30_000);
+    if (have.body && body && body !== have.body) {
+      res.writeHead(422, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'This Idempotency-Key was used for another request.' }));
+      return;
+    }
+    return replay(res, have.answer);
   }
   let done: (a: Answer | null) => void = () => {};
   const entry: Entry = { at: now, waiting: new Promise((r) => (done = r)) };
   kept.set(id, entry);
   const answer = capture(res);
+  let a: Answer | null = null;
   try {
     await handle();
+    a = await answer.after();
   } catch (e) {
     // The caller answers the error itself; a repeat runs again.
-    kept.delete(id);
+    drop(id);
     done(null);
     throw e;
   }
-  const a = await answer;
-  if (a) entry.answer = a;
-  else kept.delete(id);
-  done(a);
+  if (a && keepable(a.status) && kept.get(id) === entry) {
+    entry.body = await digestOf(req, 5_000);
+    entry.answer = a;
+    bytes += a.body.length;
+    sweep(Date.now());
+  } else if (kept.get(id) === entry) {
+    kept.delete(id);
+  }
+  done(entry.answer ?? null);
 }
 
 function replay(res: http.ServerResponse, a: Answer) {
@@ -89,39 +173,57 @@ function replay(res: http.ServerResponse, a: Answer) {
   res.end(a.body);
 }
 
-/** What the handler writes into `res`, once it ended it (null: too big, or it never ended). */
-function capture(res: http.ServerResponse): Promise<Answer | null> {
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let tooBig = false;
-    const write = res.write.bind(res) as (...a: unknown[]) => boolean;
-    const end = res.end.bind(res) as (...a: unknown[]) => http.ServerResponse;
-    const add = (chunk: unknown, enc?: unknown) => {
-      if (chunk === undefined || chunk === null || typeof chunk === 'function') return;
-      const b = Buffer.isBuffer(chunk) ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk) : Buffer.from(String(chunk), typeof enc === 'string' ? (enc as BufferEncoding) : 'utf8');
-      size += b.length;
-      if (size > MAX_BODY) tooBig = true;
-      else chunks.push(b);
-    };
-    res.write = ((chunk: unknown, ...rest: unknown[]) => {
-      add(chunk, rest[0]);
-      return write(chunk, ...rest);
-    }) as typeof res.write;
-    res.end = ((chunk?: unknown, ...rest: unknown[]) => {
-      add(chunk, rest[0]);
-      const out = end(chunk, ...rest);
-      if (tooBig) return resolve(null), out;
-      const headers: Record<string, string> = {};
-      for (const [k, v] of Object.entries(res.getHeaders())) {
-        // The length is set again for the kept body; an encoding stays (the body is kept as it was sent).
-        if (v === undefined || k === 'content-length' || k === 'date' || k === 'connection' || k === 'keep-alive') continue;
-        headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
-      }
-      resolve({ status: res.statusCode, headers, body: Buffer.concat(chunks) });
-      return out;
-    }) as typeof res.end;
-    // The handler threw before it answered (the caller answers 500 then, outside of this): nothing to keep.
-    res.once('close', () => resolve(null));
-  });
+/**
+ * What the handler writes into `res`. It is captured until the handler ends it, also after the phone left: that answer
+ * is what its repeat must get. `after()`, once the handler returned: the answer, or null when it is too big or does not
+ * end (the connection closed and it did not end it, or `END_GRACE_MS` passed).
+ */
+function capture(res: http.ServerResponse): { after: () => Promise<Answer | null> } {
+  let ended: (a: Answer | null) => void = () => {};
+  const result = new Promise<Answer | null>((r) => (ended = r));
+  let got: Answer | null | undefined;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let tooBig = false;
+  const write = res.write.bind(res) as (...a: unknown[]) => boolean;
+  const end = res.end.bind(res) as (...a: unknown[]) => http.ServerResponse;
+  const add = (chunk: unknown, enc?: unknown) => {
+    if (chunk === undefined || chunk === null || typeof chunk === 'function') return;
+    const b = Buffer.isBuffer(chunk) ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk) : Buffer.from(String(chunk), typeof enc === 'string' ? (enc as BufferEncoding) : 'utf8');
+    size += b.length;
+    if (size > MAX_BODY) tooBig = true;
+    else chunks.push(b);
+  };
+  res.write = ((chunk: unknown, ...rest: unknown[]) => {
+    add(chunk, rest[0]);
+    return write(chunk, ...rest);
+  }) as typeof res.write;
+  res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+    add(chunk, rest[0]);
+    const out = end(chunk, ...rest);
+    if (got !== undefined) return out;
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(res.getHeaders())) {
+      // The length is set again for the kept body; an encoding stays (the body is kept as it was sent).
+      if (v === undefined || k === 'content-length' || k === 'date' || k === 'connection' || k === 'keep-alive') continue;
+      headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
+    }
+    got = tooBig ? null : { status: res.statusCode, headers, body: Buffer.concat(chunks) };
+    ended(got);
+    return out;
+  }) as typeof res.end;
+  return {
+    after: () => {
+      if (got !== undefined) return Promise.resolve(got);
+      // The handler returned without ending the answer: it may still end it (an answer written later), unless the
+      // connection is gone and nothing ended it by then.
+      const gone = new Promise<null>((r) => {
+        const check = () => setTimeout(() => r(null), 1_000).unref();
+        if (res.destroyed || res.writableFinished) check();
+        else res.once('close', check);
+        setTimeout(() => r(null), END_GRACE_MS).unref();
+      });
+      return Promise.race([result, gone]);
+    },
+  };
 }

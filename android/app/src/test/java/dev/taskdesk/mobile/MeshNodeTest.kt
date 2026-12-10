@@ -266,4 +266,19 @@ class MeshNodeTest {
         withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
         assertEquals(1, fake.stops)
     }
+
+    /** A send that begins while the background stop waits for another keeps the node until it ends too. */
+    @Test
+    fun aSendThatBeginsLaterKeepsTheNodeToo() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.began()
+        MeshNode.setForeground(false, null)
+        MeshNode.began()
+        MeshNode.ended()
+        delay(150)
+        assertNotNull("the second send is still on its way", MeshNode.secretFor(a))
+        MeshNode.ended()
+        withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
+        assertEquals(1, fake.stops)
+    }
 }

@@ -771,7 +771,9 @@ struct API {
     /// (`key`, else one from `SendKeys`), so the server never does it twice; a send to a server that does not dedup
     /// goes out again only when nothing of it left the phone. An answer of the server (any status) is returned as it is.
     /// `send`: the try itself (URLSession's data or upload), given the request against the node's current address.
-    func perform(_ build: () -> URLRequest?, key: String? = nil, keyedAlways: Bool = false,
+    /// `timeout`: the request's own wait per try (dictation, an upload); nil: 12 s for a read, 30 s for a send (a send
+    /// that is slow to answer must not count as lost: against a server that does not dedup it would not go out again).
+    func perform(_ build: () -> URLRequest?, key: String? = nil, keyedAlways: Bool = false, timeout: TimeInterval? = nil,
                  send: (URLRequest) async throws -> (Data, URLResponse)) async throws -> (Data, HTTPURLResponse) {
         guard var first = build() else { throw APIError.notPaired }
         let method = first.httpMethod ?? "GET"
@@ -780,8 +782,8 @@ struct API {
         let sendKey = read ? nil : key ?? SendKeys.key(method, first.url?.path ?? "", first.httpBody)
         if let sendKey { first.setValue(sendKey, forHTTPHeaderField: "Idempotency-Key") }
         let mesh = pairing.mesh
-        // A request's own longer timeout (a slow call) stretches its budget; a try waits 12 s at most otherwise.
-        let own = first.timeoutInterval == URLRequest(url: URL(fileURLWithPath: "/")).timeoutInterval ? 12 : first.timeoutInterval
+        // A request's own longer timeout (a slow call) stretches its budget.
+        let own = timeout ?? (read ? 12 : 30)
         let budget = max(ConnectionRules.budget(method), Int(own * 1000))
         // A send keeps running when the person leaves the app right after it (iOS gives it the time it needs), and the
         // node stays for it (MeshNet.stop waits for it).
@@ -874,7 +876,7 @@ struct API {
                 r.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
             }
             return r
-        }, key: key, keyedAlways: key != nil) { try await API.session.data(for: $0) }
+        }, key: key, keyedAlways: key != nil, timeout: timeout) { try await API.session.data(for: $0) }
         let code = http.statusCode
         let etag = http.value(forHTTPHeaderField: "ETag")
         if code == 304, ifNoneMatch != nil { return (Data(), etag, true) }
@@ -1019,7 +1021,7 @@ struct API {
             r.timeoutInterval = 300
             r.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
             return r
-        }, key: API.newKey(), keyedAlways: true) { try await API.session.upload(for: $0, from: data) }
+        }, key: API.newKey(), keyedAlways: true, timeout: 300) { try await API.session.upload(for: $0, from: data) }
         let code = resp.statusCode
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data2) as? [String: Any])?["error"] as? String ?? ""
@@ -1141,7 +1143,7 @@ struct API {
             r.setValue("audio/wav", forHTTPHeaderField: "content-type")
             r.timeoutInterval = 60
             return r
-        }, key: API.newKey(), keyedAlways: true) { try await API.session.upload(for: $0, from: wav) }
+        }, key: API.newKey(), keyedAlways: true, timeout: 60) { try await API.session.upload(for: $0, from: wav) }
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         let code = resp.statusCode
         guard (200 ..< 300).contains(code) else {
@@ -1161,7 +1163,7 @@ struct API {
             r.setValue("audio/wav", forHTTPHeaderField: "content-type")
             r.timeoutInterval = 120
             return r
-        }, key: key ?? API.newKey(), keyedAlways: true) { try await API.session.upload(for: $0, from: wav) }
+        }, key: key ?? API.newKey(), keyedAlways: true, timeout: 120) { try await API.session.upload(for: $0, from: wav) }
         let code = resp.statusCode
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
@@ -1176,7 +1178,7 @@ struct API {
             guard var r = request("/api/dictate/cleanup", method: "POST", body: ["text": text]) else { return nil }
             r.timeoutInterval = 10
             return r
-        }, key: API.newKey(), keyedAlways: true) { try await API.session.data(for: $0) }.0
+        }, key: API.newKey(), keyedAlways: true, timeout: 10) { try await API.session.data(for: $0) }.0
         return ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["text"] as? String ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

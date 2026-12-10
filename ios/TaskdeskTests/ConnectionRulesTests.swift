@@ -84,7 +84,7 @@ final class SendKeysTests: XCTestCase {
     /// The server's own check (server/idempotency.ts validKey): 8 to 128 of letters, digits and _:.-
     func testKeysTheServerTakes() throws {
         let ok = try NSRegularExpression(pattern: "^[A-Za-z0-9_:.-]{8,128}$")
-        for k in [SendKeys.key("POST", "/x", nil), API.newKey(), API.newTaskKey("0a1b2c3d"), "voice:\(UUID().uuidString)"] {
+        for k in [SendKeys.key("POST", "/x", nil), API.newKey(), API.newTaskKey("test-1"), "voice:\(UUID().uuidString)"] {
             XCTAssertNotNil(ok.firstMatch(in: k, range: NSRange(k.startIndex..., in: k)), k)
         }
     }

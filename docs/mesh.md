@@ -78,8 +78,12 @@ each waiting request ran a failed node start again, each up to a minute.
    id), a voice recording's `voice:<recording id>`, a reply keeps its key while it has no answer (10 min, so the
    person's "send again" of the same text is the same request), every other send gets a new key. The phone listener
    (`server/idempotency.ts`, in `server/mobile.ts`) keeps the answer of each keyed send per person, method, path and
-   key for 15 minutes and answers a repeat with it (`Idempotent-Replay: true`); a repeat that comes while the first
-   still runs waits for it; a send whose handler failed is not kept. Its answers say `X-Taskdesk-Idempotent: 1`, so an
+   key for 15 minutes and answers a repeat with it (`Idempotent-Replay: true`), also when the phone left before the
+   answer came; a repeat that comes while the first still runs waits for it, and of several waiting repeats of a first
+   that kept nothing only one runs. Only answers that would be the same again are kept (2xx, and 4xx but 408, 409 and
+   429; never 5xx or a send whose handler threw), at most 2000 of them and 32 MB. The body's hash is kept too: the
+   same key with another body gets 422. After the 15 minutes a repeat runs again: a new task is still the same task
+   (its id), a voice recording from the outbox is saved a second time (an unused copy). Its answers say `X-Taskdesk-Idempotent: 1`, so an
    app knows it may send a lost send again (an older server: only sends with the app's own key, whose route dedups by
    id anyway: `POST /api/tasks` with the same id and prompt answers the same task).
 4. **Calm errors, only after the budget.** "Taskdesk is not reachable right now. Check your phone's connection." (or
