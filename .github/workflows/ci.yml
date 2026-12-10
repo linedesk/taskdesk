@@ -238,7 +238,7 @@ jobs:
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && matrix.depot || matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -246,10 +246,12 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-24.04
+            depot: depot-ubuntu-24.04-8
             appimage: x86_64
             rpm: x86_64
           - arch: arm64
             runner: ubuntu-24.04-arm
+            depot: depot-ubuntu-24.04-arm-8
             appimage: aarch64
             rpm: aarch64
     steps:
