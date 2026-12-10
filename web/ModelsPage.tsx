@@ -75,6 +75,16 @@ function Usage({ a }: { a: TeamAccount }) {
 /** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
 const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';
 /** Opens it in the person's default browser (the desktop app hands window.open to the system). */
+
+// The picker opens under its button; on a narrow window it moves left just enough to stay on the page.
+function keepOnScreen(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.left = '';
+  const r = el.getBoundingClientRect();
+  const over = r.right - (window.innerWidth - 8);
+  if (over > 0) el.style.left = `${-Math.min(over, Math.max(0, r.left - 8))}px`;
+}
+
 export const openClaudeUsage = () => void window.open(CLAUDE_USAGE_URL, '_blank', 'noreferrer');
 
 /** The account is out of room: limited, a window at 100 %, or a model at its share of the week. */
@@ -556,7 +566,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>
               </button>
               {picker && (
-                <span className="mpicker">
+                <span className="mpicker" ref={keepOnScreen}>
                   <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
                 </span>
               )}
