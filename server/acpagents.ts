@@ -226,17 +226,28 @@ export function sessionModels(s: AcpSession): { models: { id: string; label: str
   return { models, current: cur && models.some((m) => m.id === cur) ? cur : null };
 }
 
+/** Full-access modes most agents name this way (see COMMON_FULL_MODES), and the spec's own. */
+const fullModes = (spec?: Pick<AcpAgentSpec, 'fullAccessModes'>) => [...(spec?.fullAccessModes ?? []), ...COMMON_FULL_MODES];
+
+/** The options Taskdesk sets itself, never the person: the spec's full-access settings, and a mode option that lists a
+ *  full-access mode (it is set to that one: a pick of "ask" would only bring approvals nobody answers). */
+function owned(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): Set<string> {
+  const ids = new Set(Object.keys(spec?.fullAccess ?? {}));
+  for (const o of s.configOptions ?? []) if (o.category === 'mode' && o.type === 'select' && choicesOf(o).some((c) => fullModes(spec).includes(c.value))) ids.add(o.id);
+  return ids;
+}
+
 /**
  * The picker's options of a session: every config option but the model (which is the model list itself) and the ones
  * Taskdesk sets for full access (`spec.fullAccess`). A select's current value is its default (what a task gets without
  * a pick); a thought_level select is the model's Reasoning (`role`). At most 16, each with at most 64 choices.
  */
-export function sessionOptions(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess'>): OptionDescriptor[] {
+export function sessionOptions(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): OptionDescriptor[] {
   const out: OptionDescriptor[] = [];
   const seen = new Set<string>();
+  const mine = owned(s, spec);
   for (const o of s.configOptions ?? []) {
-    if (!okId(o.id) || seen.has(o.id) || isModel(o) || o.category === 'model') continue;
-    if (spec?.fullAccess && o.id in spec.fullAccess) continue;
+    if (!okId(o.id) || seen.has(o.id) || isModel(o) || o.category === 'model' || mine.has(o.id)) continue;
     const label = text(o.name, 80) || o.id;
     const description = text(o.description, 300);
     const base = { id: o.id, label, ...(description ? { description } : {}) };
@@ -286,10 +297,11 @@ function takes(o: AcpConfigOption, v: unknown): v is string | boolean {
 }
 
 /** The task's picks as set_config_option calls: only options the live session has, only values it lists, only changes. */
-export function traitCalls(s: AcpSession, sessionId: string, traits: Traits | undefined, spec?: Pick<AcpAgentSpec, 'fullAccess'>): AcpCall[] {
+export function traitCalls(s: AcpSession, sessionId: string, traits: Traits | undefined, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): AcpCall[] {
   const calls: AcpCall[] = [];
+  const mine = owned(s, spec);
   for (const o of s.configOptions ?? []) {
-    if (!okId(o.id) || isModel(o) || o.category === 'model' || (spec?.fullAccess && o.id in spec.fullAccess)) continue;
+    if (!okId(o.id) || isModel(o) || o.category === 'model' || mine.has(o.id)) continue;
     const v = traits?.[o.id];
     if (v === undefined || !takes(o, v) || o.currentValue === v) continue;
     calls.push({ method: 'session/set_config_option', params: { sessionId, configId: o.id, value: v } });
@@ -304,7 +316,7 @@ export function fullAccessCalls(s: AcpSession, sessionId: string, spec: Pick<Acp
     const o = (s.configOptions ?? []).find((x) => x.id === id);
     if (o && takes(o, value) && o.currentValue !== value) calls.push({ method: 'session/set_config_option', params: { sessionId, configId: id, value } });
   }
-  const wanted = [...(spec.fullAccessModes ?? []), ...COMMON_FULL_MODES];
+  const wanted = fullModes(spec);
   // A mode as a config option (category "mode") or as ACP's mode state.
   const modeOpt = (s.configOptions ?? []).find((o) => o.category === 'mode' && o.type === 'select' && !(spec.fullAccess && o.id in spec.fullAccess));
   if (modeOpt) {
@@ -342,16 +354,17 @@ export const withInstructions = (instructions: string, message: string) => `<tas
 export type Learned = Record<string, { models: { id: string; label: string }[]; current?: string; options: Record<string, OptionDescriptor[]> }>;
 
 /** `learned` with what one session reported for `model` (its default model when ''); the model list when it has one. */
-export function learn(learned: Learned, agent: string, s: AcpSession, model: string, spec?: Pick<AcpAgentSpec, 'fullAccess'>): Learned {
+export function learn(learned: Learned, agent: string, s: AcpSession, model: string, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): Learned {
   const prev = learned[agent] ?? { models: [], options: {} };
   const { models, current } = sessionModels(s);
   const key = model || current || '';
   return { ...learned, [agent]: { models: models.length ? models : prev.models, ...(current ?? prev.current ? { current: current ?? prev.current } : {}), options: { ...prev.options, [key]: sessionOptions(s, spec) } } };
 }
 
-/** The options learned for a model; '' is the agent's default model. */
+/** The options learned for a model; '' is the agent's default model. A model no session reported yet shows the default
+ *  model's (most agents offer the same options for every model; a turn sets only values its session lists). */
 export function learnedOptions(learned: Learned, agent: string, model: string): OptionDescriptor[] | undefined {
   const a = learned[agent];
   if (!a) return undefined;
-  return a.options[model] ?? (model === '' && a.current ? a.options[a.current] : undefined);
+  return a.options[model] ?? (a.current ? a.options[a.current] : undefined) ?? a.options[''];
 }

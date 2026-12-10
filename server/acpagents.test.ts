@@ -162,6 +162,9 @@ test('fullAccessCalls: the agent\'s own setting, else a full-access mode the ses
   assert.deepEqual(fullAccessCalls(gemini, 's', agentSpec('gemini')!), [{ method: 'session/set_mode', params: { sessionId: 's', modeId: 'yolo' } }]);
   const modeOpt: AcpSession = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'bypassPermissions' }] }] };
   assert.deepEqual(fullAccessCalls(modeOpt, 's', agentSpec('opencode')!).map((c) => c.params), [{ sessionId: 's', configId: 'mode', value: 'bypassPermissions' }]);
+  // That mode option is Taskdesk's: not in the picker, never set from a pick.
+  assert.deepEqual(sessionOptions(modeOpt, agentSpec('opencode')), []);
+  assert.deepEqual(traitCalls(modeOpt, 's', { mode: 'default' }, agentSpec('opencode')), []);
   // Already there, or nothing to set: no call.
   assert.deepEqual(fullAccessCalls({ modes: { currentModeId: 'yolo', availableModes: [{ id: 'yolo' }] } }, 's', agentSpec('gemini')!), []);
   assert.deepEqual(fullAccessCalls({}, 's', agentSpec('goose')!), []);
@@ -184,6 +187,8 @@ test('learn keeps the options per model; the default model under its own id', ()
   assert.equal(l.kiro.current, 'auto');
   assert.deepEqual(learnedOptions(l, 'kiro', '')?.map((o) => o.id), ['effortLevel', 'mode', 'web']);
   assert.deepEqual(learnedOptions(l, 'kiro', 'auto'), learnedOptions(l, 'kiro', ''));
+  // A model no session reported yet: the default model's options.
+  assert.deepEqual(learnedOptions(l, 'kiro', 'claude-sonnet-5.5'), learnedOptions(l, 'kiro', 'auto'));
   l = learn(l, 'kiro', { configOptions: [KIRO.configOptions![0]] }, 'claude-sonnet-5.5', kiro);
   assert.deepEqual(learnedOptions(l, 'kiro', 'claude-sonnet-5.5'), []);
   assert.equal(learnedOptions(l, 'gemini', ''), undefined);
