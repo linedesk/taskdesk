@@ -180,7 +180,9 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
     return { text: `"${c.meta.title}" has no one-time-password field in the password manager, so Taskdesk cannot make a code. Ask ${ctx.name} for the code with ask_user.`, isError: true };
   }
   const tabHost = allowed.host;
-  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, otp: code, submit } : { hosts: c.meta.hosts, tabHost, username: s.username, password: s.password, otp: code, submit };
+  // The form may send to the tab's own site (its registrable domain) or the item's hosts, nowhere else (loginfill.ts).
+  const sites = [siteOf(tabHost)];
+  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, sites, otp: code, submit } : { hosts: c.meta.hosts, tabHost, sites, username: s.username, password: s.password, otp: code, submit };
   let r: FillResult;
   try {
     r = await deps.fill(tab.profile, tab.targetId, req, tab);
@@ -196,6 +198,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
   }
   log('ok');
   deps.onFill?.(ctx.taskId, `Filled ${r.filled.join(' + ')} of “${c.meta.title}” on ${host} (${c.vaultName}, ${tierWord(c.tier)})`);
+  if (r.notSent) return { text: `Filled ${r.filled.join(' and ')} of "${c.meta.title}" on ${host}, but did not send the form: it sends to ${r.notSent}, which is not ${host}'s site over https. Check the page; do not send it unless it is really the site's own sign-in.` };
   const more = r.filled.includes('otp') ? '' : r.filled.includes('password') ? ' If the site asks for a one-time code next, call login_otp.' : ' The site asks for the password on a next page: call login_fill again there.';
   return { text: `Filled ${r.filled.join(' and ')} of "${c.meta.title}" on ${host}${r.submitted ? ' and sent the form' : ''}. Check the page now.${more}` };
 }

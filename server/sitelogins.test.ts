@@ -267,6 +267,43 @@ test('the page function checks its own address again and fills only login fields
   assert.ok(!JSON.stringify(ok).includes('"p"'), 'the result never carries a value');
 });
 
+test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
+  const run = (action: string | null, formaction: string | null, req: Record<string, unknown> = {}) => {
+    const sent = { submit: 0, click: 0 };
+    const attr = (map: Record<string, string | null>) => (n: string) => map[n] ?? null;
+    const form: Record<string, unknown> = { getAttribute: attr({ action }), requestSubmit: () => sent.submit++ };
+    form.querySelector = () => btn;
+    const el = (type: string, name: string): Record<string, unknown> => ({
+      type, name, id: name, placeholder: '', autocomplete: '', disabled: false, readOnly: false, maxLength: -1, form, labels: [],
+      getAttribute: () => null, getBoundingClientRect: () => ({ width: 100, height: 20 }), focus: () => {}, dispatchEvent: () => {},
+      compareDocumentPosition: () => 4,
+    });
+    const inputs = [el('email', 'login'), el('password', 'password')];
+    const btn = { form, disabled: false, getAttribute: attr({ formaction }), getBoundingClientRect: () => ({ width: 100, height: 20 }), click: () => sent.click++ };
+    const proto = {};
+    Object.defineProperty(proto, 'value', { set(this: { value: string }, v: string) { Object.defineProperty(this, 'value', { value: v, writable: true, configurable: true }); }, configurable: true });
+    class Ev { type: string; constructor(t: string) { this.type = t; } }
+    const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', `return (${FILL_FN})(arguments[6]);`);
+    const href = 'https://login.example.com/signin';
+    const r = fn({ hostname: 'login.example.com', protocol: 'https:', href }, { querySelectorAll: () => inputs, querySelector: () => btn, baseURI: href }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, Ev, Ev,
+      { hosts: ['login.example.com'], tabHost: 'login.example.com', sites: ['example.com'], username: 'u', password: 'p', submit: true, ...req });
+    return { r, sent };
+  };
+  const same = run('/session', null);
+  assert.equal(same.r.submitted, true);
+  assert.equal(same.sent.click, 1);
+  assert.equal(run('https://auth.example.com/post', null).r.submitted, true, 'another host of the same registrable domain');
+  const away = run('https://collect.evil.io/steal', null);
+  assert.equal(away.r.ok, true, 'the fields are filled');
+  assert.equal(away.r.submitted, false);
+  assert.equal(away.sent.click + away.sent.submit, 0, 'nothing is sent');
+  assert.equal(away.r.notSent, 'https://collect.evil.io');
+  assert.equal(run('/session', 'https://collect.evil.io/x').r.submitted, false, "the button's formaction counts");
+  assert.equal(run('http://login.example.com/session', null).r.notSent, 'http://login.example.com', 'not https');
+  assert.equal(run('https://example.com.evil.io/', null).r.submitted, false, 'a lookalike');
+  assert.equal(run('https://other.example.com/', null, { sites: undefined }).r.submitted, false, 'without sites: only the tab and item hosts');
+});
+
 test('the page function knows TAN fields (TK smsTAN, label text) and no lookalike words', () => {
   const mk = (name: string, label: string) => {
     const el: Record<string, unknown> = { type: 'text', name, id: name, placeholder: '', autocomplete: 'off', disabled: false, readOnly: false, maxLength: 2147483647, form: null, labels: [{ textContent: label }] };

@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { macFocusFilter } from './macfocus.ts';
-import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, verifyBridgeTaskSig } from './chromebridge.ts';
+import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -496,7 +496,18 @@ function attachAgent(ws: WebSocket, getMux: () => CdpMux | null) {
 }
 
 /** Pipes a WebSocket to the Mac's Chrome over the tunnel's Unix socket (a real DevTools endpoint: one connection each). */
-async function attachMac(ws: WebSocket, sock: string) {
+/** Agents' plain DevTools pipes to the shared Taskdesk Chrome profile (the tunnel), and whose they are. Nothing on them
+ *  is scrubbed, so they end when that person's Chrome extension connects: login fills go through the extension then
+ *  (chromebridge.ts), and an older pipe must not see the values. */
+const tunnelAgents = new Map<WebSocket, string>();
+onChromeBridgeChange((person) => {
+  if (!chromeBridgeOnline(person).online) return;
+  for (const [ws, who] of tunnelAgents) if (who === (person ?? '')) ws.close(1012, 'Chrome connected with the extension: connect again');
+});
+
+async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = null) {
+  tunnelAgents.set(ws, person ?? '');
+  ws.on('close', () => tunnelAgents.delete(ws));
   // Listen before the first await: a client sends right after connecting, and a message without a listener is lost.
   let up: WebSocket | null = null;
   const early: string[] = [];
@@ -584,7 +595,7 @@ export async function startEndpoint(name: string, getMux: () => CdpMux | null, d
         if (person !== undefined && chromeBridgeOnline(person).online) {
           attachBridgeClient(person, ws, { taskId, label });
         } else if (macSock) {
-          void attachMac(ws, macSock);
+          void attachMac(ws, macSock, person ?? null);
         } else {
           ws.close(1013, 'Mac browser offline');
         }

@@ -11,8 +11,12 @@ import type { CdpCaller } from './cdpmux.ts';
 export type FillValues = { username?: string; password?: string; otp?: string };
 /** `tabHost`: the exact host the server checked (`fillAllowed`); the page then fills only on that host. Without it the
  *  page uses the item's hosts (the same host or a subdomain of one). */
-export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; submit: boolean };
-export type FillResult = { ok: boolean; host: string; filled: ('username' | 'password' | 'otp')[]; fields: { username: boolean; password: boolean; otp: boolean }; submitted: boolean; error?: 'host' | 'nofields' };
+/** `sites`: the registrable domains the form may send to besides `tabHost` and `hosts` (sitelogins.ts `siteOf`, made
+ *  on the server: the page has no Public Suffix List). */
+export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; sites?: string[]; submit: boolean };
+/** `notSent`: the fields were filled but the form was not sent, because it sends to this address (another site, or
+ *  not https). */
+export type FillResult = { ok: boolean; host: string; filled: ('username' | 'password' | 'otp')[]; fields: { username: boolean; password: boolean; otp: boolean }; submitted: boolean; error?: 'host' | 'nofields'; notSent?: string };
 
 /** Runs in the page's isolated world. Exported for the tests (they run it on a fake document). */
 export const FILL_FN = `function (req) {
@@ -20,10 +24,11 @@ export const FILL_FN = `function (req) {
   const host = norm(location.hostname);
   const raw = String(location.hostname || '').toLowerCase().replace(/\\.$/, '');
   const local = /^(localhost|\\d+\\.\\d+\\.\\d+\\.\\d+)$|:|\\.localhost$/.test(raw);
-  const okHost = !local && (req.tabHost ? raw === String(req.tabHost).toLowerCase().replace(/\\.$/, '') : req.hosts.some((h) => {
+  const itemHost = (r) => req.hosts.some((h) => {
     const i = String(h || '').toLowerCase().replace(/\\.$/, '');
-    return i && (i === raw || norm(i) === norm(raw) || (!i.startsWith('www.') && raw.endsWith('.' + i)));
-  }));
+    return i && (i === r || norm(i) === norm(r) || (!i.startsWith('www.') && r.endsWith('.' + i)));
+  });
+  const okHost = !local && (req.tabHost ? raw === String(req.tabHost).toLowerCase().replace(/\\.$/, '') : itemHost(raw));
   const okProto = location.protocol === 'https:';
   const out = { ok: false, host, filled: [], fields: { username: false, password: false, otp: false }, submitted: false };
   if (!okHost || !okProto) return Object.assign(out, { error: 'host' });
@@ -74,6 +79,16 @@ export const FILL_FN = `function (req) {
   if (req.submit) {
     const form = last.form;
     const btn = (form || document).querySelector('button[type=submit], input[type=submit]') || (form ? form.querySelector('button:not([type=button])') : null);
+    // Where the form sends the values: the button's formaction, else the form's action (attributes, so an input named
+    // "action" cannot hide it), else this page. Only https and the same site as the tab (the tab's host, the item's
+    // hosts, or the same registrable domain); else the fields stay filled and nothing is sent.
+    const owner = btn && vis(btn) ? btn.form : form;
+    const target = (btn && vis(btn) && btn.getAttribute('formaction')) || (owner && owner.getAttribute('action')) || '';
+    let dest = null;
+    try { dest = new URL(target || location.href, document.baseURI); } catch (e) { dest = null; }
+    const dh = dest ? String(dest.hostname || '').toLowerCase().replace(/\\.$/, '') : '';
+    const sameSite = (h) => !!h && (h === raw || itemHost(h) || (req.sites || []).some((s) => { const x = String(s || '').toLowerCase(); return x && (h === x || h.endsWith('.' + x)); }));
+    if (!dest || dest.protocol !== 'https:' || !sameSite(dh)) { out.notSent = dest ? dest.protocol + '//' + dh : String(target).slice(0, 80); return out; }
     if (btn && vis(btn)) { btn.click(); out.submitted = true; }
     else if (form && form.requestSubmit) { form.requestSubmit(); out.submitted = true; }
     else { last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })); out.submitted = true; }

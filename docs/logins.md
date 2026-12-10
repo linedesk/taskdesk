@@ -48,8 +48,12 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 4. The fill: Taskdesk's own CDP client attaches to the tab, makes an isolated world in its main frame and calls one
    function there with the values as its argument. The function checks `location` again (a navigation since the
    server's check gets nothing), fills username + password, or the one-time code when the page shows a 2FA field
-   (also one box per digit), or only the username on a first step, fires input/change events and sends the form. It
-   returns only which kinds of fields it filled.
+   (also one box per digit), or only the username on a first step, fires input/change events and sends the form. The
+   isolated world keeps the function from the page's own scripts, not from the agent: an agent with DevTools on the
+   same tab sees the world's context and could use it. The form is sent only when it goes to https on the tab's site
+   (the button's `formaction`, else the form's `action`: the tab's host, the item's hosts or the same registrable
+   domain); else the fields stay filled, nothing is sent and the agent is told where the form would go (`notSent`).
+   It returns only which kinds of fields it filled.
 5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list
    on the iPhone, a line in the service log.
 
@@ -68,11 +72,21 @@ host match, approvals, the in-page address check (`fillTab`) and the activity ro
 - Taskdesk's own calls: the fill runs on the server (`bridgeFill`), not through the agent's MCP server. The extension
   lets one client drive a tab at a time, so the calls go as the task's client that holds the tab, in its session on
   the tab, with ids of Taskdesk's own (`td-<random>-n`): their answers go to Taskdesk only, never to the client, and a
-  client may not use such ids. Only `Page.getFrameTree`, `Page.createIsolatedWorld` and `Runtime.callFunctionOn` go to
-  the tab; attach and detach keep the agent's session.
+  client may not use such ids, and a late answer is dropped too. Only `Page.getFrameTree`, `Page.createIsolatedWorld`
+  and `Runtime.callFunctionOn` go to the tab; attach and detach keep the agent's session.
+- The agent shares the debugger session: Chrome gives the extension one debugger per tab, and the fill's calls run in
+  the agent's own session. So the agent sees the events of the fill (the isolated world's context appears) and could
+  act in that world. What keeps the values from it is the scrub below, and while the scrub holds values the bridge
+  refuses `Debugger.*` (pausing the fill's function to read its argument) and `Fetch.*` (reading or changing the sent
+  request) to every agent client of the person.
+- Reconnects: when the extension reconnects or goes away, every client's sessions end (told with
+  `Target.detachedFromTarget`); a tab is offered for a fill again only after the client attached anew. When the
+  extension connects, the plain tunnel connections of that person's agents (below) are closed.
 - Scrub: before the first value is typed, the bridge's `Redactor` (the same as the server browser's, `cdpmux.ts`)
   replaces the password for 30 minutes and the one-time code for 10 minutes in every frame the bridge sends to any
-  agent client of the person, and drops posted form bodies (`postData`, `postDataEntries`).
+  agent client of the person, and drops posted form bodies (`postData`, `postDataEntries`). The same scrub covers the
+  tab titles and addresses of the tabs API (`GET /api/chromebridge/tabs`, sharing errors) and of the claims in the
+  bridge's status: an agent could set a title or an address to the filled value and read it back there.
 - Limits: frames of another site in their own process (cross-origin iframes) are not reached there (the extension
   shows no frame targets); the main frame and same-process frames are. Cards (`card_fill`) and `sms_code` fill only
   in the server browser.

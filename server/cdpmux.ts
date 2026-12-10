@@ -215,6 +215,21 @@ export class Redactor {
     this.digitRedactions.push({ re: new RegExp(d.split('').join('[\\s.\\-\\u00a0\\u2009\\u202f]{0,3}'), 'g'), until: Date.now() + ms });
   }
 
+  /** Whether any filled value is still being scrubbed (or request bodies dropped). */
+  active(now = Date.now()): boolean {
+    return this.dropBodiesUntil > now || this.redactions.some((r) => r.until > now) || this.digitRedactions.some((r) => r.until > now);
+  }
+
+  /** One string (a tab's title or address) as an agent may see it. */
+  scrubValue(v: string): string {
+    if (!this.active()) return v;
+    try {
+      return String(JSON.parse(this.scrub(JSON.stringify(v))));
+    } catch {
+      return '[filled by Taskdesk]';
+    }
+  }
+
   /** A message on its way to an agent, with filled values scrubbed. */
   scrub(text: string): string {
     if (!this.redactions.length && !this.digitRedactions.length) return text;

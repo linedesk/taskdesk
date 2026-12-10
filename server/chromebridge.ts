@@ -490,6 +490,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   b.connectedAt = Date.now();
   b.extClaims = [];
   b.claims.clear();
+  forgetSessions(b);
   failCtl(b, 'The Chrome extension reconnected.');
   // Re-announce currently connected clients so the extension knows their labels, and the tabs shared with them.
   for (const c of b.clients.values()) {
@@ -542,8 +543,9 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
       return;
     }
     // The answer to one of Taskdesk's own calls (bridgeFill) goes to Taskdesk only, never to the client it ran as.
-    if (typeof m.id === 'string' && b.internal.has(m.id)) {
-      b.internal.get(m.id)!(m);
+    // A late one (the fill gave up on it already) is dropped too: it never reaches an agent.
+    if (typeof m.id === 'string' && m.id.startsWith(INTERNAL_ID)) {
+      b.internal.get(m.id)?.(m);
       return;
     }
     if (typeof m.cid === 'number') {
@@ -556,6 +558,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   ws.on('close', () => {
     if (b.ext !== ws) return;
     failCtl(b, 'Your Chrome extension disconnected.');
+    forgetSessions(b);
     b.ext = null;
     b.connectedAt = null;
     b.tabCount = null;
@@ -565,6 +568,21 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   });
   ws.on('error', () => {});
   notify(person);
+}
+
+/** The extension went away or was replaced: no client keeps a session of the old one (the sessions, the tab each top
+ *  session stands for, calls waiting for an answer). Each client is told its tab sessions ended, so it attaches again. */
+function forgetSessions(b: PersonBridge) {
+  for (const c of b.clients.values()) {
+    for (const sessionId of c.tops.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify({ method: 'Target.detachedFromTarget', params: { sessionId, reason: 'extension_reconnected' } }));
+    c.sessions.clear();
+    c.tops.clear();
+    c.pending.clear();
+    c.creating = 0;
+    c.held = [];
+  }
+  for (const f of b.internal.values()) f({ error: { code: -32000, message: 'Your Chrome extension disconnected.' } });
+  b.internal.clear();
 }
 
 /** Upgrades a /chromebridge WebSocket from the person's Chrome extension. */
@@ -601,7 +619,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   }
 
   const fail = (id: unknown, message: string) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32000, message } }));
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32000, message: b.redactor.scrubValue(message) } }));
   };
 
   ws.on('message', (raw) => {
@@ -627,6 +645,9 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     const sessionId = typeof m.sessionId === 'string' ? m.sessionId : '';
     // String ids starting with "td-" are Taskdesk's own calls (bridgeFill): a client may not use them.
     if (typeof m.id === 'string' && m.id.startsWith(INTERNAL_ID)) return fail(m.id, 'This id is reserved.');
+    // While Taskdesk's filled values are scrubbed: no debugger (it could pause the fill's function and read its
+    // argument) and no request interception (it could read or change the sent form).
+    if (/^(Debugger|Fetch)\./.test(method) && b.redactor.active()) return fail(m.id, `${method} is not available for a while after Taskdesk filled a login in this browser.`);
 
     // Server-side checks (mirror background.js, so older extensions are covered too): a client uses only its own
     // sessions and the targets it may use (its tabs and the ones shared with its task), and claims each tab it drives.
@@ -748,7 +769,7 @@ const view = (b: PersonBridge, taskId: string, t: ExtTab): ChromeTabView => {
   const holder = t.claimedBy ? b.clients.get(t.claimedBy.cid) : undefined;
   const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this task' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
   const owner = b.shareOwner.get(t.id);
-  return { id: t.id, title: t.title, url: t.url, active: t.active, ...(t.asleep ? { asleep: true } : {}), shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
+  return { id: t.id, title: b.redactor.scrubValue(t.title), url: b.redactor.scrubValue(t.url), active: t.active, ...(t.asleep ? { asleep: true } : {}), shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
 };
 
 /** `person`'s open Chrome tabs as `taskId`'s agent sees them: which are shared with it, which another agent uses. */
@@ -784,7 +805,7 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
     for (const c of b.clients.values()) if (c.taskId === taskId) await ctlRequest(b, { cid: c.cid, shareTab: tabId });
   } catch (e) {
     if (!had) dropShare(b, tabId);
-    throw status((e as Error).message, /in use/i.test((e as Error).message) ? 409 : 400);
+    throw status(b.redactor.scrubValue((e as Error).message), /in use/i.test((e as Error).message) ? 409 : 400);
   }
   return { ok: true, tab: { ...tab, shared: true } };
 }
@@ -956,11 +977,13 @@ export function chromeBridgeOnline(person: string | null | undefined): { online:
 export function chromeBridgeStatus(person: string | null | undefined): BridgeStatus {
   const b = bridges.get(keyOf(person));
   const connected = !!b?.ext && b.ext.readyState === WebSocket.OPEN;
-  const claims = connected
+  const raw = connected
     ? b!.extClaims.length
       ? b!.extClaims
       : b!.claims.list().map((c) => ({ targetId: c.targetId ?? c.tabKey, title: c.title, url: c.url, cid: c.cid, label: c.label, since: c.since }))
     : [];
+  // A title or address could carry a filled value (an agent can set them): scrubbed like everything else.
+  const claims = raw.map((c) => ({ ...c, ...(c.title != null ? { title: b!.redactor.scrubValue(c.title) } : {}), ...(c.url != null ? { url: b!.redactor.scrubValue(c.url) } : {}) }));
   return {
     connected,
     version: connected ? b!.version || 'Chrome' : '',

@@ -161,6 +161,38 @@ test('bridgeFill: fills only a tab of the task\'s own connection, as its client,
   const reserved = await a.call('Runtime.evaluate', { expression: '1' }, 's1', 'td-0000000000000000-1');
   assert.match((reserved.error as { message: string }).message, /reserved/);
 
+  // While the values are scrubbed: no debugger (pausing the fill's function) and no request interception.
+  for (const method of ['Debugger.enable', 'Debugger.pause', 'Fetch.enable']) assert.match(((await a.call(method, {}, 's1')).error as { message: string }).message, /not available/, method);
+  assert.ok((await a.call('Page.enable', {}, 's1')).result, 'other calls go on');
+
+  // A title or address set to the value comes back scrubbed through the tabs API and the status.
+  tabs[0].title = `x ${PASSWORD}`;
+  tabs[0].url = `https://example.com/?p=${encodeURIComponent(PASSWORD)}`;
+  const listed = JSON.stringify(await cb.listChromeTabs('alice', 'tA'));
+  assert.ok(listed.includes('Person') || listed.includes('[filled by Taskdesk]'));
+  assert.ok(!listed.includes(PASSWORD) && !listed.includes(encodeURIComponent(PASSWORD)), listed);
+  ext.send(JSON.stringify({ claims: [{ tabId: 101, targetId: 'N1', title: PASSWORD, url: `https://example.com/#${PASSWORD}`, cid: 1, label: 'tA', since: 1 }] }));
+  await new Promise((r) => setTimeout(r, 30));
+  const st = JSON.stringify(cb.chromeBridgeStatus('alice').claims);
+  assert.ok(st.includes('[filled by Taskdesk]') && !st.includes(PASSWORD), st);
+
+  // A late answer to a fill call (its caller gave up) never reaches the agent.
+  ext.send(JSON.stringify({ cid: 1, id: 'td-ffffffffffffffff-9', result: { marker: 'late-answer' } }));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(!a.frames.some((f) => f.includes('late-answer')));
+
+  // The extension reconnects: no client keeps a session of the old one, so no tab is offered with a stale session.
+  const ext2 = new WebSocket(`ws://127.0.0.1:${port}/chromebridge?token=${token}`, { headers: { origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' } });
+  ext2.on('message', (raw) => {
+    const m = JSON.parse(raw.toString()) as { ctl?: number; listTabs?: boolean };
+    if (m.listTabs) ext2.send(JSON.stringify({ ctlReply: m.ctl, result: tabs }));
+  });
+  await new Promise<void>((r) => ext2.once('open', () => r()));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(await cb.bridgeTaskTab('alice', 'tA'), null);
+  assert.equal(await cb.bridgeTaskTab('alice', 'tB'), null);
+  assert.ok(a.frames.some((f) => f.includes('extension_reconnected') && f.includes('"s1"')), 'the client hears its session ended');
+
   // Task A's connection is gone: no tab on the computer any more.
   a.ws.close();
   await new Promise((r) => setTimeout(r, 40));
@@ -169,6 +201,7 @@ test('bridgeFill: fills only a tab of the task\'s own connection, as its client,
 
   b.ws.close();
   ext.close();
+  ext2.close();
   clientWss.close();
   await new Promise<void>((r) => srv.close(() => r()));
 });
