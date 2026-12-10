@@ -9,25 +9,52 @@
 #      Developer ID Application certificate, no quarantine flag left inside;
 #   3. the new app starts, its service answers, and it quits again.
 #
-#   scripts/mac-update-check.sh <from-tag> <channel> [<expected-version>]
+#   scripts/mac-update-check.sh <from-tag> <channel> [--update-now] [--mesh] [--expect <version>]
 #
 # <from-tag>: the release whose Taskdesk-<arch>.dmg is installed first (desktop-vX.Y.Z, a pointer release
 # desktop-stable / desktop-beta: its build, or `previous`: the Mac build before the newest one). <channel>: stable, beta or edge (the channel file the app reads,
 # ~/.taskdesk/update-channel: a channel switch in Settings › Care writes the same file). <expected-version>: the version
 # it must end on; without it, the newest build of that channel (no newer one: the check only verifies the app as is).
+# --update-now: the app installs through its own menu item "Restart to Update" (Update Now: quitAndInstall, ShipIt starts
+# the new app afterwards), not by a plain quit. --mesh: the app is set to a Taskdesk network server (a fake one: its
+# helper never connects), and the moment the quit stops the helper, another program takes the helper's port. Before the
+# fix (#926, #929) any network check during the quit then moved the app to another port and started it again; a "from"
+# build without the fix (no `portPlan` in its mesh.cjs) is reported as known failing, not as a failure.
 # Needs `gh` (GH_TOKEN), runs only on macOS, changes /Applications and ~/.taskdesk: a CI runner, not a person's Mac.
 set -euo pipefail
 
 FROM="${1:?from tag}"
 CHANNEL="${2:?channel}"
-EXPECT="${3:-}"
+shift 2
+EXPECT=""
+UPDATE_NOW=0
+MESH=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --update-now) UPDATE_NOW=1 ;;
+    --mesh) MESH=1 ;;
+    --expect) EXPECT="${2:?version}"; shift ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 REPO="${GITHUB_REPOSITORY:-taskdeskdev/taskdesk}"
 APP=/Applications/Taskdesk.app
 ID=dev.taskdesk.app
 CACHE="$HOME/Library/Caches/$ID.ShipIt"
 ARCH=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
 WORK=$(mktemp -d)
-fail() { echo "FAIL: $*" >&2; exit 1; }
+KNOWN=""
+HOLDER=""
+fail() {
+  [ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
+  if [ -n "$KNOWN" ]; then
+    echo "::warning::known failing before the fix ($KNOWN): $*"
+    exit 0
+  fi
+  echo "FAIL: $*" >&2
+  exit 1
+}
 ok() { echo "ok: $*"; }
 [ "$(uname)" = Darwin ] || fail "macOS only"
 
@@ -69,6 +96,15 @@ ditto "$WORK/mnt/Taskdesk.app" "$APP"
 hdiutil detach "$WORK/mnt" >/dev/null
 mkdir -p "$HOME/.taskdesk"
 echo "$CHANNEL" > "$HOME/.taskdesk/update-channel"
+MESH_PORT=47123
+SUPPORT="$HOME/Library/Application Support/Taskdesk"
+if [ $MESH = 1 ]; then
+  # A server on the Taskdesk network (electron/server.cjs writeMesh): 192.0.2.1 is a documentation address, so the
+  # helper never connects and the app keeps checking the network, as an offline Mac does.
+  mkdir -p "$SUPPORT"
+  printf '{"url":"http://127.0.0.1:%s","mesh":{"control":"https://192.0.2.1","target":"taskdesk.mesh.internal:80","port":%s}}\n' "$MESH_PORT" "$MESH_PORT" > "$SUPPORT/server.json"
+  grep -q portPlan "$APP/Contents/Resources/app/electron/mesh.cjs" || KNOWN="$FROM_V has no quit guard"
+fi
 rm -rf "$CACHE"
 
 running() { lsappinfo list 2>/dev/null | grep -c "bundle path=\"$APP\"" || true; }
@@ -91,15 +127,60 @@ else
 fi
 
 # 2. Quit, and watch that nothing starts the app again until ShipIt is done.
-osascript -e "tell application id \"$ID\" to quit" || true
+if [ $MESH = 1 ]; then
+  # Takes the helper's port as soon as the quit frees it, and holds it for a minute.
+  python3 -c '
+import socket, sys, time
+end = time.time() + 30
+while time.time() < end:
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(1); print("holding the port", flush=True); time.sleep(60); break
+    except OSError:
+        s.close(); time.sleep(0.05)
+' "$MESH_PORT" &
+  HOLDER=$!
+fi
+if [ $UPDATE_NOW = 1 ]; then
+  # Update Now from the app's own menu (Restart to Update…: quitAndInstall), as the person does.
+  clicked=$(osascript <<'APPLESCRIPT' 2>&1 || true
+tell application "System Events"
+  tell process "Taskdesk"
+    repeat with mb in menu bar items of menu bar 1
+      try
+        repeat with mi in menu items of menu 1 of mb
+          if name of mi starts with "Restart to Update" then
+            click mi
+            return "clicked"
+          end if
+        end repeat
+      end try
+    end repeat
+  end tell
+end tell
+return "none"
+APPLESCRIPT
+)
+  [ "$clicked" = clicked ] || fail "could not pick Restart to Update in the app's menu: $clicked"
+  ok "picked Restart to Update"
+else
+  osascript -e "tell application id \"$ID\" to quit" || true
+fi
 for _ in $(seq 1 60); do [ "$(running)" = 0 ] && break; sleep 0.5; done
 [ "$(running)" = 0 ] || fail "the app did not quit"
 again=0
+done_re='Installation completed|Installation cancelled|Installation error'
 for _ in $(seq 1 90); do
-  [ "$(running)" = 0 ] || again=1
-  if [ $UPDATE = yes ] && grep -qE 'Installation completed|Installation cancelled|Installation error' "$CACHE/ShipIt_stderr.log" 2>/dev/null; then break; fi
+  if [ "$(running)" != 0 ]; then
+    # Update Now: ShipIt itself starts the new app once it installed it.
+    if [ $UPDATE_NOW = 1 ] && grep -q 'Installation completed' "$CACHE/ShipIt_stderr.log" 2>/dev/null; then break; fi
+    again=1
+  fi
+  if [ $UPDATE = yes ] && [ $UPDATE_NOW = 0 ] && grep -qE "$done_re" "$CACHE/ShipIt_stderr.log" 2>/dev/null; then break; fi
   sleep 0.5
 done
+[ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
+HOLDER=
 if [ $UPDATE = yes ]; then
   echo "--- ShipIt"; cat "$CACHE/ShipIt_stderr.log" || true; echo "---"
   grep -q 'App Still Running' "$CACHE/ShipIt_stderr.log" && fail "ShipIt gave up: the app was running again (#926)"
@@ -108,6 +189,12 @@ if [ $UPDATE = yes ]; then
 fi
 [ $again = 0 ] || fail "something started the app again while it quit"
 ok "nothing started the app again during the quit"
+if [ $MESH = 1 ]; then
+  saved=$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$SUPPORT/server.json" | head -1)
+  [ "$saved" = "$MESH_PORT" ] || fail "the quit moved the app to another port ($saved)"
+  ok "the quit kept the helper's port"
+fi
+KNOWN=""
 
 V=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 [ "$V" = "$([ $UPDATE = yes ] && echo "$EXPECT" || echo "$FROM_V")" ] || fail "the app is $V"
@@ -136,9 +223,11 @@ ok "no quarantine flag inside"
 open -a "$APP"
 for _ in $(seq 1 60); do [ "$(running)" -ge 1 ] && break; sleep 1; done
 [ "$(running)" -ge 1 ] || fail "the updated app did not start"
-for _ in $(seq 1 90); do curl -fsS -m 3 -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/version >/dev/null 2>&1 && break; sleep 2; done
-curl -fsS -m 3 -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/version || fail "the app's service does not answer"
-echo
+if [ $MESH = 0 ]; then
+  for _ in $(seq 1 90); do curl -fsS -m 3 -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/version >/dev/null 2>&1 && break; sleep 2; done
+  curl -fsS -m 3 -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/version || fail "the app's service does not answer"
+  echo
+fi
 osascript -e "tell application id \"$ID\" to quit" || true
-ok "the updated app runs and its service answers"
+ok "the updated app runs$([ $MESH = 0 ] && echo " and its service answers")"
 rm -rf "$WORK"
