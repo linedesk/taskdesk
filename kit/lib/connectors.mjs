@@ -435,36 +435,11 @@ export function runServer(name) {
   const args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
   // `npx -y pkg@1.2.3` keeps an npm process (~40-150 MB) alive next to the server; start the installed bin instead.
   const direct = c.command === 'npx' ? npxBin(args) : null
-  // This process only set up the env; becoming the server (execve) saves a Node process per running connector
-  // (~55 MB each; a busy server had 20). Where there is no execve (Windows, Node before 22.15) it stays the parent.
-  const run = direct ?? { command: c.command, args }
-  const file = execTarget(run.command, env)
-  if (file) {
-    try {
-      process.execve(file, [run.command, ...run.args], env)
-    } catch {} // not replaced (e.g. ENOEXEC): start it as a child below
-  }
   const child = direct ? spawn(direct.command, direct.args, { env, stdio: 'inherit' }) : spawn(c.command, args, { env, stdio: 'inherit' })
   // A command that is not there (npx, uvx not installed): one clear line instead of a crash with a stack trace.
   child.on('error', e => fail(`taskdesk: ${name}: could not start ${direct?.command ?? c.command} (${e.code ?? e.message})`, 127))
   child.on('exit', code => process.exit(code ?? 1))
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig))
-}
-
-/** The absolute file to execve for `command` (looked up in env.PATH like a shell), or null where execve cannot be used. */
-export function execTarget(command, env, { platform = process.platform, can = typeof process.execve === 'function' } = {}) {
-  if (!can || platform === 'win32' || env.TASKDESK_RUN_EXEC === '0' || !command) return null
-  const isExe = f => {
-    try {
-      fs.accessSync(f, fs.constants.X_OK)
-      return fs.statSync(f).isFile()
-    } catch {
-      return false
-    }
-  }
-  if (command.includes('/')) return isExe(command) ? path.resolve(command) : null
-  for (const dir of String(env.PATH ?? '').split(':')) if (dir && isExe(path.join(dir, command))) return path.join(dir, command)
-  return null
 }
 
 /**
