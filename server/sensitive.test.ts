@@ -172,14 +172,14 @@ test('a tab that never was on the site holds nothing; a tab that moved from one 
 test('a card that asks the person to sign in to a sensitive site holds it until the card is answered', () => {
   const cookies = [ck('.stripe.com', 'session')];
   const now = 5_000_000;
-  const cards = [{ url: 'https://dashboard.stripe.com/login', at: now - 60_000 }];
+  const cards = [{ task: 't', url: 'https://dashboard.stripe.com/login', at: now - 60_000, open: true }];
   // The person has not opened the tab yet, or is on Google's page: no tab on stripe.com.
   const plan = planWipe({ cookies, tabs: [], held: cardHolds(cards, S, now), sites: S, reason: 'turn', now, noTabSince: new Map() });
   assert.deepEqual(plan.wipe, []);
   // An old card (left open for hours) holds nothing.
-  assert.deepEqual(cardHolds([{ url: 'https://dashboard.stripe.com/login', at: now - CARD_HOLD_MS - 1 }], S, now), []);
+  assert.deepEqual(cardHolds([{ task: 't', url: 'https://dashboard.stripe.com/login', at: now - CARD_HOLD_MS - 1, open: true }], S, now), []);
   // A card for a site not on the list holds nothing.
-  assert.deepEqual(cardHolds([{ url: 'https://github.com/login', at: now }], S, now), []);
+  assert.deepEqual(cardHolds([{ task: 't', url: 'https://github.com/login', at: now, open: true }], S, now), []);
 });
 
 test('the timer: a held site is not wiped, but its 30 minutes without a tab keep running', () => {
@@ -193,4 +193,23 @@ test('the timer: a held site is not wiped, but its 30 minutes without a tab keep
   const fresh = new Map<string, number>();
   planWipe({ cookies: [ck('.stripe.com')], tabs: [], held: ['stripe.com'], sites: S, reason: 'turn', now: 42, noTabSince: fresh });
   assert.equal(fresh.get('stripe.com'), 42);
+});
+
+test("a new sign-in card does not renew the hold: 2 h from the task's first sign-in card for that site", () => {
+  const H = 60 * 60_000;
+  const url = 'https://dashboard.stripe.com/login';
+  // The agent puts a fresh card up every 90 minutes: only the newest is open.
+  const cards = [
+    { task: 't1', url, at: 0, open: false },
+    { task: 't1', url, at: 1.5 * H, open: false },
+    { task: 't1', url, at: 3 * H, open: true },
+  ];
+  assert.deepEqual(cardHolds(cards, S, 3 * H + 60_000), [], 'the run of cards started 3 h ago: no hold');
+  assert.deepEqual(cardHolds(cards.slice(0, 2).map((c, i) => ({ ...c, open: i === 1 })), S, 1.5 * H + 60_000), ['stripe.com'], 'inside the first 2 h it holds');
+  // After 2 h without a sign-in card for the site, a new card starts a new hold.
+  assert.deepEqual(cardHolds([{ task: 't1', url, at: 0, open: false }, { task: 't1', url, at: 5 * H, open: true }], S, 5 * H + 60_000), ['stripe.com']);
+  // Another site's card or another task's card does not count for this run.
+  assert.deepEqual(cardHolds([{ task: 't1', url: 'https://cloud.digitalocean.com/login', at: 0, open: false }, { task: 't2', url, at: 0, open: false }, { task: 't1', url, at: 1.9 * H, open: true }], S, 2 * H), ['stripe.com']);
+  // Closed or answered cards alone hold nothing.
+  assert.deepEqual(cardHolds([{ task: 't1', url, at: 0, open: false }], S, 60_000), []);
 });

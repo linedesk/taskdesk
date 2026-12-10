@@ -221,14 +221,32 @@ export class SiteTrail {
 /** How long an open card that asks the person to sign in (ask_user `browser`) holds its site at most. */
 export const CARD_HOLD_MS = 2 * 60 * 60_000;
 
-/** The sensitive sites the person's open sign-in cards point at (ask_user `browser`): the turn ended when the card went
- *  up, and the person signs in for the agent; their sign-in must still be there when the agent goes on. */
-export function cardHolds(cards: { url: string; at: number }[], sites: string[], now = Date.now()): string[] {
-  const out = new Set<string>();
-  for (const c of cards) {
-    const site = now - c.at < CARD_HOLD_MS ? sensitiveSiteOfUrl(c.url, sites) : null;
-    if (site) out.add(site);
+/** A sign-in card for the person (ask_user `browser`) of one task: open (not answered or closed) or not. */
+export type SignInCard = { task: string; url: string; at: number; open: boolean };
+
+/**
+ * The sensitive sites the person's open sign-in cards point at (ask_user `browser`): the turn ended when the card went
+ * up, and the person signs in for the agent; their sign-in must still be there when the agent goes on. The 2 h count
+ * from the task's first sign-in card for that site, so a new card does not renew the hold: cards of one task and site
+ * less than CARD_HOLD_MS apart are one run, and the run's first card counts. After 2 h without such a card, a new
+ * card starts a new run.
+ */
+export function cardHolds(cards: SignInCard[], sites: string[], now = Date.now()): string[] {
+  const runs = new Map<string, { start: number; last: number; open: boolean }[]>();
+  for (const c of [...cards].sort((a, b) => a.at - b.at)) {
+    const site = sensitiveSiteOfUrl(c.url, sites);
+    if (!site) continue;
+    const key = `${c.task}\n${site}`;
+    let list = runs.get(key);
+    if (!list) runs.set(key, (list = []));
+    const run = list.at(-1);
+    if (run && c.at - run.last < CARD_HOLD_MS) {
+      run.last = c.at;
+      run.open ||= c.open;
+    } else list.push({ start: c.at, last: c.at, open: c.open });
   }
+  const out = new Set<string>();
+  for (const [key, list] of runs) if (list.some((r) => r.open && now - r.start < CARD_HOLD_MS)) out.add(key.split('\n')[1]);
   return [...out];
 }
 

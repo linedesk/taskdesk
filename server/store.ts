@@ -945,13 +945,14 @@ function syncNow(taskId: string, ev: Extract<ChatEvent, { kind: 'tool' }>) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
 
-/** The open cards that ask the person to sign in to a site in the server browser (ask_user `browser`), of one person's
- *  tasks (null: every task, single-user). The sensitive-site wipe keeps those sites (sensitive.ts `cardHolds`). */
-export function openSignInCards(person: string | null): { url: string; at: number }[] {
-  const out: { url: string; at: number }[] = [];
+/** The sign-in cards (ask_user `browser`) of one person's tasks with an open card (null: every task, single-user), open
+ *  ones and earlier ones: the sensitive-site wipe keeps the open ones' sites for 2 h from the first (sensitive.ts
+ *  `cardHolds`). */
+export function openSignInCards(person: string | null): { task: string; url: string; at: number; open: boolean }[] {
+  const out: { task: string; url: string; at: number; open: boolean }[] = [];
   for (const t of tasks) {
     if (!t.asking || (person !== null && t.owner !== person)) continue;
-    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser && !e.answered && !e.closed && !e.deciding) out.push({ url: e.browser, at: e.at });
+    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser) out.push({ task: t.id, url: e.browser, at: e.at, open: !e.answered && !e.closed && !e.deciding });
   }
   return out;
 }
