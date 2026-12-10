@@ -1,7 +1,8 @@
-// ⇧A on a shared server: Models, a two-pane page. On top one short card with the general options (what new tasks use,
-// how Automatic leans, the order of the subscriptions); below a list of the vendors on the left (Claude accounts,
-// Google, OpenAI, open source; vendors.ts), all as equals: only vendors with something in them, ready ones first,
-// then by name (`vendorOrder`), each with its count and a red dot while one of it is limited; the right side shows only
+// ⇧A on a shared server: Models, a two-pane page. On top one short card with the general options (the preferred
+// model, how Automatic leans, Your order or Most room left); below a list of the vendors on the left (Claude accounts,
+// Google, OpenAI, open source; vendors.ts), all as equals: only vendors with something in them. The vendors with a
+// ready subscription come first, numbered in the order Automatic tries them, and are dragged there to change it
+// (DragList.tsx); the rest follow below a divider, ready ones first, then by name (`vendorOrder`), each with its count and a red dot while one of it is limited; the right side shows only
 // the picked vendor (J/K or ↑/↓; below 720 px the list is a strip of chips above it). Each row shows its name, a status and, below it, one usage bar per window where
 // the plan reports one (Claude, Antigravity); everything else sits in the
 // row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds any of them, Claude in the same list.
@@ -9,7 +10,8 @@ import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
-import { SubscriptionOrder, TopLabel, type OrderHandle } from './SubscriptionOrder.tsx';
+import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
+import { DragList, RankMark } from './DragList.tsx';
 import { roomOf } from './suborder.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
@@ -20,7 +22,7 @@ import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
-import { NO_PROVIDER, byVendor, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
+import { NO_PROVIDER, byVendor, providerGroups, providerLimit, vendorOf, vendorOrder, type Section, type Win } from './vendors.ts';
 import { Badge, Button, Chip, Dot, Menu, MenuSep, Notice, Progress, Segmented } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
@@ -200,7 +202,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const admin = amAdmin();
   const me = myId();
   const addRef = useRef<HTMLSpanElement>(null);
-  const orderRef = useRef<OrderHandle>(null);
 
   const loadProviders = useCallback(() => {
     const rev = modelsUseRev();
@@ -254,11 +255,38 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const claudeRoom = inUse?.usage ? roomOf([inUse.usage.fiveHour, inUse.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
   // Every vendor as an equal (vendors.ts): the Claude accounts only once there is one, like any other section.
   type Shown = Section & { list: ProviderStatus[] };
-  const sections: Shown[] = vendorOrder([
+  const unordered: Shown[] = vendorOrder([
     ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
     ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: tr(vendor.label), ready: list.some((p) => p.ready), list })),
   ]);
+  const fail = (e: unknown) => setError((e as Error).message);
+  // The subscription order lives in the provider list: the vendors with a ready subscription first, in the order
+  // Automatic tries them (dragged there), then the rest, which run only when picked.
+  const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, onSaved, onError: fail });
+  const vendorOfSub = (id: string) => (id === 'claude' ? 'claude' : (() => { const p = providers.find((x) => x.id === id); return p ? vendorOf(p.kind, p.agent) : null; })());
+  const ordered = order.ready.length > 1;
+  const ranked: string[] = ordered ? [...new Set(order.shown.map(vendorOfSub))].filter((v): v is NonNullable<typeof v> => !!v && unordered.some((x) => x.id === v)) : [];
+  const sections: Shown[] = [...ranked.map((v) => unordered.find((x) => x.id === v)!), ...unordered.filter((x) => !ranked.includes(x.id))];
+  const rest = sections.slice(ranked.length);
+  /** A dragged vendor order back to subscription ids: each vendor's subscriptions keep their order among themselves. */
+  const reorderVendors = (vendors: string[]) => order.reorder(vendors.flatMap((v) => order.ready.filter((id) => vendorOfSub(id) === v)));
   const sel = sections.find((x) => x.id === picked) ?? sections[0] ?? null;
+  /** A vendor in the list; `place`: its place in the subscription order (numbered, dragged), none for the rest. */
+  const vendorItem = (sec: Shown, place?: number) => {
+    const st = vendorStatus(sec);
+    const logo = sec.id === 'claude' ? 'claude' : logoKey(sec.list[0]);
+    const on = sec.id === sel?.id;
+    const tip = place ? `${st.tip} · ${order.auto ? tr('Most room left: the order follows the usage left') : tr('Drag to reorder · ⌥↑ ⌥↓')} · J/K` : `${st.tip} · J/K`;
+    return (
+      <Chip key={sec.id} tab on={on} className={`mside-item ${place ? 'ranked' : ''}`} data-vendor={sec.id} aria-controls="mpane" aria-label={place ? `${place}. ${sec.label}` : sec.label} data-tip={tip} onClick={() => pickVendor(sec.id)}>
+        {place ? <RankMark n={place} auto={order.auto} /> : null}
+        <Logo kind={logo} size={15} />
+        <span className="mside-name">{sec.label}</span>
+        {st.off > 0 && <Dot tone="bad" size="sm" label={tr('{n} limited or not ready', { n: st.off })} />}
+        <span className="mside-n">{st.n}</span>
+      </Chip>
+    );
+  };
   const pickVendor = (id: string) => (setPicked(id), localStorage.setItem('models-vendor', id));
   const stepVendor = (d: number) => {
     if (!sections.length) return;
@@ -284,7 +312,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     ...byVendor(KIND_INFO).map(({ vendor, providers: kinds }) => ({ id: vendor.id, label: vendor.label, ready: false, kinds })),
   ]);
   const current = use ?? cached.use;
-  const fail = (e: unknown) => setError((e as Error).message);
   const providersChanged = () => (loadProviders(), void refreshModels());
   const reorder = (id: string, delta: number) => {
     const ids = moveInOrder(
@@ -351,7 +378,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // A (and N, its old key for a provider) opens the one Add list.
     if (e.key === 'a' || e.key === 'n') return (setAddOpen(true), true);
     if (e.key === 'm') return (setPicker(true), true);
-    if (e.key === 'o') return (orderRef.current?.toggle(), true);
+    if (e.key === 'o') return (order.toggle(), true);
     if (e.key === 'r') return (load(true), true);
     if (picker || addOpen) return false;
     if (e.key === 'j' || e.key === 'ArrowDown') return (stepVendor(1), true);
@@ -589,7 +616,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             </span>
           </div>
         )}
-        <SubscriptionOrder compact claudeRoom={claudeRoom} ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
+        {ordered && (
+          <div className="mtop-line">
+            <TopLabel label={tr('Subscription order')} info={order.auto ? tr('Automatic starts on the subscription with the most usage left, and at a limit the one with the most left takes over. The list below shows the order now. Pay-per-use providers and local models only run when you pick them.') : tr('Automatic starts on the first subscription with room, and at a limit the next one takes over. Drag the providers in the list below to change the order (or ⌥↑ ⌥↓). Pay-per-use providers and local models only run when you pick them.')} />
+            <span className="mtop-ctl">
+              <OrderChoice value={order.fb.by} onChange={order.pick} />
+            </span>
+          </div>
+        )}
       </div>
 
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -602,19 +636,18 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       {sel && (
         <div className="msplit">
           <div className="mside" role="tablist" aria-label={tr('AI providers')} aria-orientation="vertical">
-            {sections.map((sec) => {
-              const st = vendorStatus(sec);
-              const logo = sec.id === 'claude' ? 'claude' : logoKey(sec.list[0]);
-              const on = sec.id === sel.id;
-              return (
-                <Chip key={sec.id} tab on={on} className="mside-item" data-vendor={sec.id} aria-controls="mpane" data-tip={`${st.tip} · J/K`} onClick={() => pickVendor(sec.id)}>
-                  <Logo kind={logo} size={15} />
-                  <span className="mside-name">{sec.label}</span>
-                  {st.off > 0 && <Dot tone="bad" size="sm" label={tr('{n} limited or not ready', { n: st.off })} />}
-                  <span className="mside-n">{st.n}</span>
-                </Chip>
-              );
-            })}
+            {ranked.length > 0 && (
+              <DragList
+                ids={ranked}
+                auto={order.auto}
+                onOrder={reorderVendors}
+                label={tr('Subscription order')}
+                className="mside-ranked"
+                render={(id, place) => vendorItem(sections.find((x) => x.id === id)!, place)}
+              />
+            )}
+            {ranked.length > 0 && rest.length > 0 && <div className="mside-sep">{tr('Only when you pick them')}</div>}
+            {rest.map((sec) => vendorItem(sec))}
           </div>
           <div className="mpane" id="mpane" role="tabpanel" aria-label={sel.label}>
             {sel.id === 'claude' ? (

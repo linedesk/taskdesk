@@ -17,7 +17,6 @@ import { moveInOrder } from "./team.ts";
 import { record } from "./undo.ts";
 import { useT } from "./i18n.ts";
 import { Segmented } from "./ui.tsx";
-import { SubChips } from "./SubChips.tsx";
 import { byRoom, roomOf } from "./suborder.ts";
 
 export const FALLBACK_INFO: Record<
@@ -54,23 +53,18 @@ export function readySubscriptions(
 
 export type OrderHandle = { toggle: () => void };
 
-export const SubscriptionOrder = forwardRef<
-  OrderHandle,
-  {
-    providers: ProviderStatus[];
-    claudeReady: boolean;
-    rev?: unknown;
-    /** ⇧A dialog: its own section label above the box, like its other sections. */ section?: boolean;
-    /** Models page: one line in its top card (the label, the choice, then the subscriptions as numbered chips that
-     *  are dragged or moved with ⌥← ⌥→, SubChips.tsx); the note goes into the label's tooltip. */ compact?: boolean;
-    /** Room left on the Claude account new tasks use (%), for the live order of "Most room left". */ claudeRoom?: number | null;
-    onSaved: (message: string) => void;
-    onError: (e: unknown) => void;
-  }
->(function SubscriptionOrder(
-  { providers, claudeReady, rev, section, compact, claudeRoom, onSaved, onError },
-  ref,
-) {
+type OrderArgs = {
+  providers: ProviderStatus[];
+  claudeReady: boolean;
+  rev?: unknown;
+  /** Room left on the Claude account new tasks use (%), for the live order of "Most room left". */ claudeRoom?: number | null;
+  onSaved: (message: string) => void;
+  onError: (e: unknown) => void;
+};
+
+/** The subscription order (`fallback`): its state, the ready subscriptions in the order shown (`shown`: the live order
+ *  for "Most room left") and the calls that change it. The Models page shows it in its provider list, ⇧A as a group. */
+export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, onSaved, onError }: OrderArgs) {
   const tr = useT();
   const [subs, setSubs] = useState<string[]>([]);
   const [fb, setFb] = useState<Fallback>({ by: "order", order: [] });
@@ -118,39 +112,37 @@ export const SubscriptionOrder = forwardRef<
   const reorder = (ids: string[]) =>
     ids.join() !== ready.join() &&
     save({ ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] }, tr("Changed the order of your subscriptions"));
-  const move = (id: string, delta: number) => {
-    const ids = moveInOrder(ready, id, delta);
-    if (ids.join() !== ready.join())
-      save(
-        { ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] },
-        tr("Changed the order of your subscriptions"),
-      );
-  };
-  useImperativeHandle(ref, () => ({
-    toggle: () =>
-      ready.length > 1 && pick(fb.by === "order" ? "room" : "order"),
-  }));
+  const move = (id: string, delta: number) => reorder(moveInOrder(ready, id, delta));
+  const toggle = () => ready.length > 1 && pick(fb.by === "order" ? "room" : "order");
+  const auto = fb.by === "room";
+  const shown = auto ? byRoom(ready, roomFor) : ready;
+  return { fb, auto, ready, shown, pick, reorder, move, toggle, roomFor };
+}
+
+/** "Your order" / "Most room left": which subscription Automatic takes next. */
+export function OrderChoice({ value, onChange }: { value: Fallback["by"]; onChange: (by: Fallback["by"]) => void }) {
+  const tr = useT();
+  return (
+    <Segmented
+      as="span"
+      label={tr("Which subscription goes next")}
+      value={value}
+      onChange={onChange}
+      options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
+    />
+  );
+}
+
+/** ⇧A (one computer): the subscriptions as a group of rows, each with Move up / Move down. */
+export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its own section label above the box, like the dialog's other sections. */ section?: boolean }>(function SubscriptionOrder(
+  { section, ...args },
+  ref,
+) {
+  const tr = useT();
+  const { fb, ready, pick, move, toggle } = useSubscriptionOrder(args);
+  const providers = args.providers;
+  useImperativeHandle(ref, () => ({ toggle }));
   if (ready.length < 2) return null;
-  const note =
-    fb.by === "room"
-      ? tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.")
-      : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.");
-  if (compact)
-    return (
-      <div className="mtop-line">
-        <TopLabel label={tr("Subscriptions")} info={note} />
-        <span className="mtop-ctl mtop-stack">
-          <Segmented
-            as="span"
-            label={tr("Which subscription goes next")}
-            value={fb.by}
-            onChange={pick}
-            options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
-          />
-          <SubChips ids={fb.by === "room" ? byRoom(ready, roomFor) : ready} auto={fb.by === "room"} providers={providers} room={roomFor} onOrder={reorder} />
-        </span>
-      </div>
-    );
   return (
     <>
       {section && <div className="acct-section">{tr("Your subscriptions")}</div>}

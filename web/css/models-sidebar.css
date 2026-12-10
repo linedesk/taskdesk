@@ -3,7 +3,7 @@
    width (the preview pane, settings beside the chat, a phone) the vendor list becomes a strip of chips above. */
 
 /* One grid: the labels in one column, the controls in the next, one setting per line. Every control has the same
-   height, corner and ring (the model button, the segmented choices, the subscription chips). */
+   height, corner and ring (the model button, the segmented choices). */
 .mtop { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 24px; padding: 0 16px; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
 .mtop-line { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: 12px 0; }
 .mtop-line + .mtop-line { border-top: 1px solid var(--line-soft); }
@@ -17,26 +17,24 @@
 .mtop .models-select { padding: 0 10px 0 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
 .mtop .models-select:hover { background: var(--surface-hover); }
 
-/* The subscription chips (SubChips.tsx): dragged to reorder. The number turns into a grip on hover or focus; a lifted
-   chip floats with a shadow while the others slide aside. "Most room left" shows the live order, slightly greyed. */
-.msubs { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.msub { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 12px 0 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.msub:hover { box-shadow: 0 0 0 1px var(--ink-faint); }
-.msub:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), var(--focus-ring); }
-.msub-n { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; line-height: 1; }
-.msub-num, .msub-grip { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease); }
-.msub-num { color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.msub-grip { display: inline-flex; color: var(--ink-muted); opacity: 0; }
-.msub:hover .msub-grip, .msub:focus-visible .msub-grip, .msub.lifted .msub-grip { opacity: 1; }
-.msub:hover .msub-num, .msub:focus-visible .msub-num, .msub.lifted .msub-num { opacity: 0; }
-.msub-name { font-weight: 500; }
-.msub.lifted { z-index: 2; cursor: grabbing; transition: box-shadow var(--dur-fast) var(--ease); box-shadow: 0 0 0 1px var(--ink-faint), var(--shadow-pop); }
-.msubs.dragging, .msubs.dragging .msub { cursor: grabbing; }
-.msubs.auto .msub { cursor: default; opacity: 0.7; }
-.msubs.auto .msub:hover { box-shadow: 0 0 0 1px var(--line); }
-/* Touch: no hover, so the number and the grip both show side by side. */
-@media (hover: none) { .msubs:not(.auto) .msub-n { display: inline-flex; width: auto; gap: 3px; } .msubs:not(.auto) .msub-grip, .msubs:not(.auto) .msub .msub-num { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .msub, .msub.lifted, .msub-num, .msub-grip { transition: none; } }
+/* The subscription order in the provider list (DragList.tsx): the vendors with a subscription come first, numbered,
+   and are dragged to reorder. The number turns into a grip on hover or focus; a lifted item floats with a shadow while
+   the others slide aside. "Most room left" shows the live order, not draggable. The rest sit below a quiet divider. */
+.dlist { position: relative; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.dlist-item { position: relative; border-radius: var(--radius-sm); cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.dlist-item.lifted { z-index: 2; cursor: grabbing; transition: box-shadow var(--dur-fast) var(--ease); background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-pop); }
+.dlist.dragging, .dlist.dragging .dlist-item, .dlist.dragging .dlist-item * { cursor: grabbing; }
+.dlist.auto .dlist-item { cursor: pointer; }
+.drank { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; line-height: 1; }
+.drank-num, .drank-grip { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease); }
+.drank-num { color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.drank-grip { display: inline-flex; color: var(--ink-muted); opacity: 0; }
+.dlist-item:hover .drank-grip, .dlist-item:focus-within .drank-grip, .dlist-item.lifted .drank-grip { opacity: 1; }
+.dlist:not(.auto) .dlist-item:hover .drank-num, .dlist:not(.auto) .dlist-item:focus-within .drank-num, .dlist-item.lifted .drank-num { opacity: 0; }
+.mside .dlist-item > .mside-item { cursor: inherit; }
+.mside-sep { margin: 8px 10px 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: var(--fs-2xs); color: var(--ink-faint); text-transform: none; }
+@media (hover: none) { .dlist:not(.auto) .drank { width: auto; display: inline-flex; gap: 3px; } .dlist:not(.auto) .drank-grip, .dlist:not(.auto) .drank-num { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dlist-item, .dlist-item.lifted, .drank-num, .drank-grip { transition: none; } }
 
 .msplit { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 16px; align-items: start; }
 .mside { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -74,8 +72,11 @@
   .mside::-webkit-scrollbar { display: none; }
   .mside .mside-item { width: auto; flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); }
   .mside .mside-item.on { border-color: var(--ink); background: var(--ink); color: var(--surface); }
-  .mside .mside-item.on .mside-n { color: inherit; opacity: 0.7; }
+  .mside .mside-item.on .mside-n, .mside .mside-item.on .drank-num { color: inherit; opacity: 0.7; }
   .mside .mside-name { flex: none; }
+  .mside .dlist { flex-direction: row; gap: 6px; }
+  .mside .dlist-item { touch-action: pan-x; border-radius: var(--radius-full); }
+  .mside-sep { align-self: stretch; margin: 4px 2px; padding: 0; border-top: 0; border-left: 1px solid var(--line); font-size: 0; }
 }
 
 /* A phone or a narrow pane: each label above its control. */
