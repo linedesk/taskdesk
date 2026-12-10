@@ -23,6 +23,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 
 ## More
 
+- [recipes.md](recipes.md): worked examples to copy, starting with a daily GitHub check that costs nothing on quiet days
 - [mesh.md](mesh.md): the Taskdesk network: your devices reach the server with a join code, no VPN app
 - [passwords.md](passwords.md): Taskdesk's own password manager for logins, cards and one-time codes
 - [deploy.md](deploy.md): your own server in one step (cloud-init or one command), with the providers and sizes
