@@ -64,6 +64,8 @@ import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
 import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
+import { triggerDetail } from "./modeloptions.ts";
+import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
@@ -103,12 +105,12 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { WHO } from "./issues.ts";
+import { ORDERINGS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
+import { IssuesPage, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -922,6 +924,18 @@ export function App() {
     setTimeout(() => composerRef.current?.focus(), 0);
   }, []);
   const closeComposer = useCallback(() => setComposing(false), []);
+  // ⌘⇧M / ⌘⇧E while the reply box is folded: open it, then its model picker (ModelPicker.tsx handles them once open).
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (composing || !selected || !(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.code !== "KeyM" && e.code !== "KeyE")) return;
+      e.preventDefault();
+      openComposer();
+      const ev = e.code === "KeyE" ? OPEN_MODEL_EFFORT : OPEN_MODEL_PICKER;
+      setTimeout(() => window.dispatchEvent(new Event(ev)), 50);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [composing, selected, openComposer]);
   // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
   const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
@@ -3195,6 +3209,17 @@ export function App() {
           showTodos();
         },
       })),
+      // The To-dos page's ordering (web/issues.ts `ORDERINGS`; O on the page opens the menu): saved, sent to the page.
+      ...ORDERINGS.map((o) => ({
+        id: `todos-order-${o.id}`,
+        label: tr("To-dos: order by {name}", { name: tr(o.name).toLowerCase() }),
+        group: "Tasks",
+        run: () => {
+          store.set("issues:orderBy", o.id);
+          window.dispatchEvent(new CustomEvent(TODOS_ORDER, { detail: o.id }));
+          showTodos();
+        },
+      })),
       {
         id: "inbox",
         label: tr("Inbox: mail and chats"),
@@ -3535,9 +3560,21 @@ export function App() {
         id: "model",
         label: tr("Model…"),
         group: "This task",
+        keys: "⌘ ⇧ M",
         when: !!task,
         hint: task ? models.taskLabel(task) : undefined,
-        run: () => !denied(task, "model") && setTaskModel(true),
+        // The picker lives in the reply box: open it first, then the picker once it is there.
+        run: () => { if (denied(task, "model")) return; openComposer(); setTimeout(() => window.dispatchEvent(new Event(OPEN_MODEL_PICKER)), 50); },
+      },
+      {
+        id: "effort",
+        label: tr("Reasoning…"),
+        group: "This task",
+        keys: "⌘ ⇧ E",
+        hint: task ? tr(triggerDetail(optionsOf(models.models, models.providers, { provider: task.provider || "claude", model: task.model }), task.traits) || "Default") : undefined,
+        when: !!task && optionsOf(models.models, models.providers, { provider: task.provider || "claude", model: task.model }).length > 0,
+        // The picker lives in the reply box: open it first, then the picker once it is there.
+        run: () => { if (denied(task, "model")) return; openComposer(); setTimeout(() => window.dispatchEvent(new Event(OPEN_MODEL_EFFORT)), 50); },
       },
       {
         id: "place",
