@@ -571,7 +571,8 @@ const rawApi = {
    *  nothing is picked and the card keeps its buttons. */
   explain: (id: string, cardId: string, index: number) => call('POST', `/api/tasks/${id}/explain`, { cardId, index }),
   account: () => call<AccountInfo>('GET', '/api/account'),
-  remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from }),
+  // `tz`: the activity row names the time in the zone the person saw it in (routes/tasks.ts remindLabel).
+  remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; resume?: boolean }) =>
     call('POST', `/api/tasks/${id}/restore`, s),
   action: (id: string, action: 'archive' | 'unarchive' | 'stop' | 'resume' | 'delete' | 'unremind' | 'unschedule') => call('POST', `/api/tasks/${id}/${action}`, {}),
@@ -958,7 +959,7 @@ export type VersionInfo = {
 
 /** The vendors whose subscriptions the Usage page counts (server/fees.ts). */
 export type UsageVendor = 'claude' | 'openai' | 'google';
-export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string };
+export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string; stale?: boolean };
 
 /** GET /api/usage (server/usagelog.ts `UsageSummary`). */
 export type UsageSummary = {
