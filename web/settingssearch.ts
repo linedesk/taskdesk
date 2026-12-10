@@ -95,6 +95,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Clean-up model", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
   { section: "voice", label: "Microphone", words: "mic microphone input headset airpods usb order", find: "Voice input uses the first" }, // i18n-ignore
   { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Transcribe with" }, // i18n-ignore
+  { section: "voice", label: "Test it", words: "test try record transcription check speech microphone" }, // i18n-ignore
+  { section: "voice", label: "Languages", words: "language languages english german deutsch spoken dictation detect multilingual" }, // i18n-ignore
   { section: "voice", label: "Your dictionary", words: "dictionary custom words names vocabulary spelling" }, // i18n-ignore
   { section: "behavior", label: "Show Bots", words: "bots agents hide" }, // i18n-ignore
   { section: "behavior", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore

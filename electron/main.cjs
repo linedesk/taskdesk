@@ -559,6 +559,12 @@ ipcMain.handle('speech:apple-set', (e, on) => {
   return true;
 });
 
+ipcMain.handle('speech:apple-test', (e, wav) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!dict || !(wav instanceof ArrayBuffer) || wav.byteLength > 30 * 1024 * 1024) throw new Error('no recording');
+  return dict.appleTest(Buffer.from(wav));
+});
+
 ipcMain.handle('speech:mics', (e, order) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   dict?.setMics(order);

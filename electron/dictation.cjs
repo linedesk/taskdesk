@@ -718,6 +718,16 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     /** Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
     appleSpeech: async () => ({ ...(await apple.status()), on: onMac() }),
     setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : null }),
+    /** Settings › Voice › Test: a WAV through Apple Speech and the clean-up, the way a dictation goes. */
+    appleTest: async (audio) => {
+      const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
+      let t = Date.now();
+      const { text: raw, locale } = await apple.transcribe(audio, [...languages, ...system, 'en']);
+      const ms = Date.now() - t;
+      t = Date.now();
+      const text = raw ? await polish(raw, locale.split(/[-_]/)[0].toLowerCase()) : '';
+      return { raw, text, ms, cleanupMs: raw ? Date.now() - t : 0, engine: 'Apple Speech', language: locale };
+    },
     /** Settings › Voice › Microphone: this computer's order (labels, "default" for the system's). */
     setMics: (order) => saveConfig({ mics: Array.isArray(order) ? order.filter((x) => typeof x === 'string').slice(0, 50) : [] }),
     /** Menu items for View › Dictation. */

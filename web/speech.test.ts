@@ -67,3 +67,9 @@ test("languageName: a name, else the code", () => {
   assert.equal(languageName("de", "en"), "German");
   assert.equal(languageName("!!", "en"), "!!");
 });
+
+test("speechLanguageChoices: common and model languages, without the picked ones", async () => {
+  const { speechLanguageChoices } = await import("./speech.ts");
+  const out = speechLanguageChoices([{ languages: ["de", "yue"] }], ["de"]);
+  assert.ok(out.includes("en") && out.includes("yue") && !out.includes("de"));
+});

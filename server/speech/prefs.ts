@@ -49,6 +49,19 @@ export function allWords(p: Pick<SpeechPrefs, 'words'>): SpeechWord[] {
   return [...p.words, ...BUILTIN_WORDS];
 }
 
+/** The languages dictation expects: the person's pick, else only the app's language. */
+export function languagesOf(p: Pick<SpeechPrefs, 'languages'>, appLanguage: string): string[] {
+  return p.languages.length ? p.languages : [appLanguage];
+}
+
+/** The language to transcribe in: a fixed `language` wins; one language is always that one; several: the engine
+ *  detects which of them is spoken ('auto'). */
+export function spokenLanguage(p: Pick<SpeechPrefs, 'language' | 'languages'>, appLanguage: string): string {
+  if (p.language !== 'auto') return p.language;
+  const l = languagesOf(p, appLanguage);
+  return l.length === 1 ? l[0] : 'auto';
+}
+
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const LANG = /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$/;
 

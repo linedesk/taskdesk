@@ -74,3 +74,13 @@ export function browserLanguages(list: readonly string[]): string[] {
 
 /** Download progress in whole percent; 100 only once checked. */
 export const downloadPercent = (downloaded: number, size: number) => Math.min(99, Math.floor((downloaded * 100) / size));
+
+/** Languages most speech engines know, offered in Settings › Voice besides the local models' own. */
+const COMMON_LANGUAGES = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "sv", "da", "no", "fi", "cs", "ru", "uk", "ja", "zh", "ko", "ar", "hi"];
+
+/** The languages to offer for adding: the common ones and every local model's, without the ones already picked. */
+export function speechLanguageChoices(models: readonly Pick<SpeechModelRow, "languages">[], mine: readonly string[]): string[] {
+  const all = new Set(COMMON_LANGUAGES);
+  for (const m of models) for (const l of m.languages) if (/^[a-z]{2,3}$/.test(l)) all.add(l);
+  return [...all].filter((l) => !mine.includes(l));
+}

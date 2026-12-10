@@ -4,15 +4,16 @@
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus } from "./api.ts";
-import { useT } from "./i18n.ts";
+import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type SpeechTestResult } from "./api.ts";
+import { Recorder } from "./voice.ts";
+import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Badge, Button, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
 import { VOICE_SETTING } from "./Voice.tsx";
-import { browserLanguages, downloadPercent, formatSize } from "./speech.ts";
+import { downloadPercent, formatSize, speechLanguageChoices } from "./speech.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
 const XaiMark = () => (
@@ -31,7 +32,7 @@ const CLOUD_ICON: Record<SpeechCloudId, () => React.ReactNode> = {
 
 /** The desktop app's calls for this computer (electron/preload.cjs): Apple Speech on a Mac, the microphone order. */
 type AppleOnMac = { available: boolean; why: "mac-only" | "needs-macos-26" | "not-in-build" | null; locales: string[]; on: boolean };
-type DesktopVoice = { appleSpeech?: () => Promise<AppleOnMac>; setAppleSpeech?: (on: boolean) => Promise<boolean>; setMics?: (order: string[]) => Promise<boolean> };
+type DesktopVoice = { appleSpeech?: () => Promise<AppleOnMac>; setAppleSpeech?: (on: boolean) => Promise<boolean>; appleSpeechTest?: (wav: ArrayBuffer) => Promise<SpeechTestResult>; setMics?: (order: string[]) => Promise<boolean> };
 const desktop = (window as Window & { taskdeskApp?: DesktopVoice }).taskdeskApp;
 const APPLE = "Apple Speech"; // i18n-ignore (a product name)
 const isMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -61,13 +62,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
     [],
   );
   useEffect(() => {
-    void load().then((x) => {
-      // A first visit: the browser's languages pick the model until the person's languages are known.
-      if (x && !x.prefs.languages.length) {
-        const mine = browserLanguages(navigator.languages ?? []);
-        if (mine.length) void api.speechPrefs({ languages: mine }).then(() => load());
-      }
-    });
+    void load();
   }, [load]);
   // While a model downloads, look every second.
   const busy = !!s?.models.some((m) => m.state === "downloading" || m.state === "verifying");
@@ -190,7 +185,9 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   const failed = s.models.find((m) => m.active && m.error);
   const cloud = p.engine === "cloud" && p.cloud ? s.cloud.find((c) => c.id === p.cloud?.provider) : undefined;
   const sub = mac?.on
-    ? tr("This Mac turns your speech into text; the audio stays on it. Your other devices use {name}.", { name: p.engine === "off" ? tr("Off") : s.route.label })
+    ? s.route.engine === "off" || s.route.engine === "none"
+      ? tr("This Mac turns your speech into text; the audio stays on it. Your other devices have no speech to text.")
+      : tr("This Mac turns your speech into text; the audio stays on it. Your other devices use {name}.", { name: s.route.label })
     : loading
     ? loading.state === "verifying"
       ? tr("Checking {name}…", { name: loading.name })
@@ -205,10 +202,12 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
         <Select ariaLabel={tr("Transcribe with")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
       </SetRow>
       {cloud && !mac?.on && <CloudRows s={s} p={p} cloud={cloud} save={save} reload={load} flash={flash} />}
+      {(mac?.on || (s.route.engine !== "off" && s.route.engine !== "none")) && <TestRow onMac={!!mac?.on} cleanup={p.cleanup.on} />}
     </>
   );
   const everywhere = (
     <>
+      <Languages s={s} save={save} />
       <SetRow label={tr("Silence filtering")} sub={tr("Skip silence and background noise before transcribing.")}>
         <Toggle on={p.filterSilence} label={tr("Silence filtering")} onChange={(on) => void save({ filterSilence: on })} />
       </SetRow>
@@ -463,6 +462,123 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
         <SetRow label={tr("{name} key", { name: cloud.label })} sub={cloud.hasKey ? tr("Saved") : tr("On this server the key goes into /etc/taskdesk/env as TASKDESK_SECRET_{name}", { name: cloud.key })} />
       )}
     </>
+  );
+}
+
+/** Test: record a few words and see what the engine and the clean-up make of them, and how long each took. On a Mac
+ *  with Apple Speech on, the desktop app does it (electron/dictation.cjs `appleTest`), else the server. */
+function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
+  const tr = useT();
+  const [state, setState] = useState<"idle" | "recording" | "working">("idle");
+  const [level, setLevel] = useState(0);
+  const [result, setResult] = useState<SpeechTestResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const rec = useRef<Recorder | null>(null);
+  useEffect(() => () => rec.current?.cancel(), []);
+  const start = async () => {
+    setResult(null);
+    setError(null);
+    const r = new Recorder(setLevel);
+    try {
+      await r.start();
+    } catch (e) {
+      return setError((e as Error).message || tr("The microphone is not allowed."));
+    }
+    rec.current = r;
+    setState("recording");
+  };
+  const stop = async () => {
+    const r = rec.current;
+    rec.current = null;
+    if (!r) return;
+    setState("working");
+    try {
+      const { wav, heard } = await r.stop();
+      if (!heard) throw new Error(tr("Nothing heard. Speak a little louder or check the microphone."));
+      setResult(onMac && desktop?.appleSpeechTest ? await desktop.appleSpeechTest(await wav.arrayBuffer()) : await api.speechTest(wav));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setState("idle");
+      setLevel(0);
+    }
+  };
+  const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const changed = !!result && cleanup && result.text.trim() !== result.raw.trim();
+  return (
+    <div className="speech-test">
+      <SetRow label={tr("Test it")} sub={state === "recording" ? tr("Speak now, then press Stop.") : tr("Record a few words and see the text.")}>
+        {state === "recording" ? (
+          <Button size="sm" onClick={() => void stop()}>
+            <span className="speech-test-level" style={{ "--level": level } as CSSProperties} />
+            {tr("Stop")}
+          </Button>
+        ) : (
+          <Button size="sm" disabled={state === "working"} onClick={() => void start()}>
+            {state === "working" ? <Spinner /> : <I.mic />}
+            {state === "working" ? tr("Transcribing…") : tr("Record")}
+          </Button>
+        )}
+      </SetRow>
+      {error && <p className="speech-test-out speech-test-error">{error}</p>}
+      {result && (
+        <div className="speech-test-out">
+          <p className="speech-test-text">{result.text || result.raw || tr("(no text)")}</p>
+          {changed && (
+            <p className="speech-test-raw">
+              {tr("Before the clean-up:")} {result.raw}
+            </p>
+          )}
+          <p className="speech-test-meta">
+            {[result.engine, result.language, tr("{s} to text", { s: secs(result.ms) }), cleanup && result.raw ? tr("{s} clean-up", { s: secs(result.cleanupMs) }) : ""].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The languages you speak. None picked: only the app's language. One: always transcribed as that language. Several:
+ *  the engine detects which of them you speak. */
+function Languages({ s, save }: { s: SpeechStatus; save: (patch: Partial<SpeechPrefs>) => Promise<void> }) {
+  const tr = useT();
+  const [lang] = useLang();
+  const names = new Intl.DisplayNames([langLocale(lang)], { type: "language" });
+  const nameOf = (code: string) => {
+    try {
+      return names.of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
+  const app = s.appLanguage ?? lang;
+  const mine = s.prefs.languages.length ? s.prefs.languages : [app];
+  const setLanguages = (next: string[]) => void save({ languages: next.length === 1 && next[0] === app ? [] : next, language: "auto" });
+  const options: SelectOption[] = speechLanguageChoices(s.models, mine)
+    .map((code) => ({ value: code, label: nameOf(code) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const sub =
+    mine.length === 1
+      ? tr("Always transcribed as {lang}. Add a language if you also speak another one.", { lang: nameOf(mine[0]) })
+      : tr("Taskdesk detects which of these languages you speak.");
+  return (
+    <div className="speech-langs">
+      <SetRow label={tr("Languages")} sub={sub}>
+        <Select ariaLabel={tr("Add a language")} value="" placeholder={tr("Add a language")} options={options} onChange={(v) => setLanguages([...mine, v])} />
+      </SetRow>
+      <div className="speech-words">
+        {mine.map((code) => (
+          <span className="speech-word" key={code}>
+            {nameOf(code)}
+            {mine.length > 1 && (
+              <IconButton size="xs" className="speech-word-x" label={tr("Remove {name}", { name: nameOf(code) })} onClick={() => setLanguages(mine.filter((x) => x !== code))}>
+                <I.close />
+              </IconButton>
+            )}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 

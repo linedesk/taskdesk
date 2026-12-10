@@ -10,12 +10,12 @@ import { caps } from '../mode.ts';
 import { getSettings } from '../settings.ts';
 import { setLocalKey } from '../providers.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
-import { dictationStatus, speechRoute, transcribe } from '../dictate.ts';
+import { cleanup, dictationStatus, speechRoute, transcribe } from '../dictate.ts';
 import { SPEECH_MODELS, recommend, speechModel } from '../speech/catalog.ts';
 import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
 import { cleanupChoices, mainCleanupModel } from '../speech/llm.ts';
-import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
+import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
 import { MODELS_DIR, cancel, download, ensureSilero, remove, stateOf, usedBytes } from '../speech/store.ts';
 
 async function appleInfo(): Promise<{ available: boolean; locales: string[] }> {
@@ -41,9 +41,9 @@ export function register(router: Router) {
       const prefs = speechPrefs(person);
       const supported = engineSupported();
       const tier = supported ? await speechTier() : undefined;
-      // No languages picked yet: the app's language and English, so the badges show from the start.
-      if (!prefs.languages.length) prefs.languages = [...new Set([getSettings().language, 'en'])];
-      const roles = recommend(SPEECH_MODELS, prefs.languages, tier);
+      // No languages picked yet: only the app's language.
+      const appLanguage = getSettings(person).language;
+      const roles = recommend(SPEECH_MODELS, languagesOf(prefs, appLanguage), tier);
       const r = speechRoute(person);
       return json(res, 200, {
         supported,
@@ -53,6 +53,7 @@ export function register(router: Router) {
         machine: { ...machineConfig(), editable: machineOwner, loaded: engineLoaded(), used: usedBytes(), dir: isMultiplayer() ? undefined : MODELS_DIR },
         canDownload: !isMultiplayer() || isAdmin(ctx),
         prefs,
+        appLanguage,
         route: { engine: r.engine, label: r.label },
         status: dictationStatus(person),
         models: SPEECH_MODELS.map((m) => ({ ...m, ...stateOf(m.id), active: (prefs.engine === 'local' || prefs.engine === 'auto') && r.model?.id === m.id, role: roles.get(m.id) })),
@@ -143,8 +144,12 @@ export function register(router: Router) {
       }
       const started = Date.now();
       try {
-        const text = await transcribe(Buffer.concat(chunks), 'auto', { person });
-        return json(res, 200, { text, ms: Date.now() - started, engine: speechRoute(person).label });
+        const raw = await transcribe(Buffer.concat(chunks), 'auto', { person });
+        const ms = Date.now() - started;
+        // Then the clean-up, as a dictation does it (the raw text when it is off or fails).
+        const t = Date.now();
+        const text = raw ? await cleanup(raw, person).catch(() => raw) : '';
+        return json(res, 200, { raw, text, ms, cleanupMs: raw ? Date.now() - t : 0, engine: speechRoute(person).label });
       } catch (e) {
         return json(res, 503, { error: (e as Error).message });
       }

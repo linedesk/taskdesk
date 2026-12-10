@@ -34,6 +34,7 @@ const EXPECTED_ONLY_ON = {
   useChromeSignIn: ['darwin'],
   appleSpeech: ['darwin'],
   setAppleSpeech: ['darwin'],
+  appleSpeechTest: ['darwin'],
 };
 
 test('every platform gets the same calls, except the named ones', () => {

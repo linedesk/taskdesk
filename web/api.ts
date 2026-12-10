@@ -405,6 +405,8 @@ export type SpeechStatus = {
   machine: { acceleration: 'auto' | 'cpu' | 'gpu'; unload: number; editable: boolean; loaded: boolean; used: number; dir?: string };
   canDownload: boolean;
   prefs: SpeechPrefs;
+  /** The app's language: the one dictation expects while no languages are picked. */
+  appLanguage?: string;
   route: { engine: string; label: string };
   status: { engine: string; installed: boolean; cleanup: boolean };
   models: SpeechModelRow[];
@@ -417,12 +419,13 @@ export type SpeechStatus = {
 };
 
 /** A test recording through the person's speech engine (Settings › Voice). */
-async function speechTest(wav: Blob): Promise<{ text: string; ms: number; engine: string }> {
+export type SpeechTestResult = { raw: string; text: string; ms: number; cleanupMs: number; engine: string; language?: string };
+async function speechTest(wav: Blob): Promise<SpeechTestResult> {
   if (viewOnly) throw new Error(VIEW_ONLY);
   const res = await fetch('/api/speech/test', { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'audio/wav' }, body: wav });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
-  return data as { text: string; ms: number; engine: string };
+  return data as SpeechTestResult;
 }
 
 /** A sound everyone on this Taskdesk can pick for "Sound when a task needs you" (server/sounds.ts). */

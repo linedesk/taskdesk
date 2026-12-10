@@ -156,3 +156,12 @@ test('a custom speech address on a shared server: public only', async () => {
   }
   await assert.rejects(checkCustomHost('https://nowhere.invalid/v1', true, async () => []), /not found/);
 });
+
+test('languagesOf / spokenLanguage: none picked = the app language; one = fixed; several = detect', async () => {
+  const { languagesOf, spokenLanguage } = await import('./prefs.ts');
+  assert.deepEqual(languagesOf({ languages: [] }, 'de'), ['de']);
+  assert.equal(spokenLanguage({ language: 'auto', languages: [] }, 'de'), 'de');
+  assert.equal(spokenLanguage({ language: 'auto', languages: ['en'] }, 'de'), 'en');
+  assert.equal(spokenLanguage({ language: 'auto', languages: ['en', 'de'] }, 'de'), 'auto');
+  assert.equal(spokenLanguage({ language: 'fr', languages: ['en', 'de'] }, 'de'), 'fr');
+});

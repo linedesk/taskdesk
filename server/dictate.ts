@@ -12,7 +12,7 @@ import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechM
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { mainCleanupModel, providerCleanup } from './speech/llm.ts';
-import { DEFAULT_CLEANUP_PROMPT, allWords, speechPrefs, type SpeechPrefs } from './speech/prefs.ts';
+import { DEFAULT_CLEANUP_PROMPT, allWords, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
 import { download, ensureSilero, installedPath, isReady, sileroPath } from './speech/store.ts';
 import { makeSpeechTextCorrector, removeSpeechFillerWords } from './speech/words.ts';
 
@@ -382,7 +382,8 @@ const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke
  *  person's own language setting. `voice`: a voice message (Automatic then takes the most accurate cloud engine). */
 export async function transcribe(wav: Buffer, language = 'auto', opts: { person?: string | null; voice?: boolean } = {}): Promise<string> {
   const p = speechPrefs(opts.person);
-  const lang = language !== 'auto' ? language : p.language;
+  const app = getSettings(opts.person ?? null).language;
+  const lang = language !== 'auto' ? language : spokenLanguage(p, app);
   const r = speechRoute(opts.person);
   const words = allWords(p).map((w) => w.term);
   let text: string;
@@ -397,7 +398,7 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   } else if (r.engine === 'apple') {
     if (p.filterSilence && !hasSpeech(wav)) return '';
     const a = await apple();
-    const locale = a.appleLocaleFor(await a.appleSpeechLocales(), lang, [...p.languages, Intl.DateTimeFormat().resolvedOptions().locale, 'en-US']);
+    const locale = a.appleLocaleFor(await a.appleSpeechLocales(), lang, [...languagesOf(p, app), 'en-US']);
     if (!locale) throw new Error('Apple speech has no model for this language.');
     text = await a.appleSpeechTranscribe(wav, locale);
   } else if (r.engine === 'cloud' && p.cloud) {
@@ -412,7 +413,7 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
  *  translation from an English default. */
 export function localLanguage(m: SpeechModel, lang: string, p: Pick<SpeechPrefs, 'languages'>, person?: string | null): string {
   if (lang !== 'auto' || m.supportsLanguageDetection || m.languages.length === 1) return effectiveLanguage(m, lang);
-  const mine = [...p.languages, getSettings(person ?? null).language, 'en'];
+  const mine = [...languagesOf(p, getSettings(person ?? null).language), 'en'];
   return mine.find((l) => m.languages.includes(l)) ?? effectiveLanguage(m, lang);
 }
 

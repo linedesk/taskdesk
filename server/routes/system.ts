@@ -18,7 +18,7 @@ import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '..
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
-import { speechPrefs } from '../speech/prefs.ts';
+import { languagesOf, speechPrefs } from '../speech/prefs.ts';
 import { saveVoice } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
 import { botsShown, getSettings, userName } from '../settings.ts';
@@ -299,7 +299,7 @@ export function register(router: Router) {
         const s = dictationStatus(ctx.person);
         const off = !getSettings().voice;
         // `languages`: the person's dictation languages, for engines on their device (Apple Speech needs one).
-        return json(res, 200, { ...s, installed: s.installed && !off, off, languages: speechPrefs(ctx.person).languages });
+        return json(res, 200, { ...s, installed: s.installed && !off, off, languages: languagesOf(speechPrefs(ctx.person), getSettings(ctx.person).language) });
       }
       if (method === 'POST') {
         if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });

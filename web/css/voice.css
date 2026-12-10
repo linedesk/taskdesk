@@ -40,3 +40,15 @@
 .speech-word-x svg { width: 12px; height: 12px; }
 /* The clean-up's model belongs to the switch above it: no line between, closer together. */
 .speech-page .speech-sub-row > .mrow:first-child { border-top: 0; padding-top: 0; min-height: 0; }
+/* Dropdowns sit at the row's right edge: their list opens to the left, so a list wider than its button never pushes
+   the page sideways. */
+.speech-page .set-row .select-list { left: auto; right: 0; transform-origin: top right; }
+/* Languages: the add picker in the row, the picked ones as chips below it. */
+.speech-page .speech-langs .speech-words { padding-top: 0; }
+/* Test: the result under its row, no line between them. */
+.speech-page .speech-test-out { padding: 0 14px 12px; display: grid; gap: 4px; }
+.speech-page .speech-test-out p { margin: 0; }
+.speech-page .speech-test-text { font-size: var(--fs-md); color: var(--ink); white-space: pre-wrap; }
+.speech-page .speech-test-raw, .speech-page .speech-test-meta { font-size: var(--fs-sm); color: var(--ink-muted); }
+.speech-page .speech-test-error { color: var(--danger); font-size: var(--fs-sm); }
+.speech-page .speech-test-level { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); opacity: calc(0.4 + var(--level, 0) * 0.6); transform: scale(calc(0.8 + var(--level, 0) * 0.6)); }
