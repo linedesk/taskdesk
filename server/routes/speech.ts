@@ -1,6 +1,6 @@
 // Settings › Voice (web/VoiceSettings.tsx): the local speech models (download, use, delete), where speech becomes text,
 // the person's language, dictionary, filtering and clean-up, the machine's hardware and idle time, a test recording,
-// and cloud keys. Like T3 Code's voice settings. Agents may change the person's choices (every button of the app);
+// and cloud keys. Agents may change the person's choices (every button of the app);
 // keys and the machine's own settings only the person (an admin on a shared server).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';

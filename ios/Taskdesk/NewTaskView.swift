@@ -543,7 +543,7 @@ struct BehaviorView: View {
                         .disabled(!SpeechToText.deviceAvailable)
                     }
                 } header: { Text(tr("Voice")) } footer: {
-                    Text(voiceError ?? tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this {device} shows a quick preview in this language; the final text from {host} replaces it.", ["device": Device.name, "host": Host.name])
+                    Text(voiceError ?? tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this {device} shows a quick preview in this language; the final text from {host} replaces it.", ["device": Device.name, "host": Host.name])
                         + "\n\n" + speechToTextNote)
                 }
             }

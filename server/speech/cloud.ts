@@ -1,4 +1,4 @@
-// Cloud speech to text the person picks in Settings › Voice (like T3 Code's CloudSpeech): OpenAI, OpenRouter (only
+// Cloud speech to text the person picks in Settings › Voice: OpenAI, OpenRouter (only
 // providers that keep no data, `zdr`), xAI, ElevenLabs, or any OpenAI-compatible endpoint the person runs (a
 // self-hosted faster-whisper/speaches, LocalAI, vLLM with an open model). The key is the person's own, in the key store
 // under the name below (the server's TASKDESK_SECRET_<NAME> works too); never sent back to an app.

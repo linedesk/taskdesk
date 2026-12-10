@@ -1,4 +1,4 @@
-// Local speech to text with transcribe.cpp (like T3 Code): one worker process (worker.ts) with the last model loaded,
+// Local speech to text with transcribe.cpp: one worker process (worker.ts) with the last model loaded,
 // ended after the machine's idle time so the model's memory goes back. The machine's own settings (hardware and the
 // idle time) are in <data>/speech/config.json; what a person picks (model, language, …) is in their settings (speech).
 import { fork, type ChildProcess } from 'node:child_process';

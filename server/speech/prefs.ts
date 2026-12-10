@@ -1,4 +1,4 @@
-// A person's speech-to-text choices (Settings › Voice), like T3 Code's voice settings: where speech becomes text
+// A person's speech-to-text choices (Settings › Voice): where speech becomes text
 // (a local model on this machine, Apple's on-device speech on a Mac, a cloud service, or Automatic), the language, the
 // person's dictionary, silence and filler-word filtering and the AI clean-up. In <person dir>/speech.json on a shared
 // server, else <data>/speech/prefs.json. Pure parts (`prefsOf`) tested in speech.test.ts.

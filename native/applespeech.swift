@@ -8,7 +8,7 @@
 //   transcribe <locale> <wav>    {"value":"<text>"}         the text of a WAV file
 //
 // Exit codes: 0 ok, 2 the locale is not supported, 3 unavailable (older macOS, or no on-device model on this Mac),
-// anything else failed (the reason on stderr). The transcription follows T3 Code's AppleSpeechEngine (MIT).
+// anything else failed (the reason on stderr).
 import AVFoundation
 import Foundation
 import Speech

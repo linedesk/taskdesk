@@ -1,5 +1,5 @@
 // Text fixes after speech to text, without a model: filler words and the person's own words (dictionary).
-// Ported from T3 Code (MIT, Copyright (c) 2026 T3 Tools Inc.): apps/server/src/speech/fillerWords.ts and customWords.ts.
+// MIT License, Copyright (c) 2026 T3 Tools Inc.
 
 export type SpeechWord = { term: string; aliases: string[] };
 

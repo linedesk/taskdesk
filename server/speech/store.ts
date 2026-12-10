@@ -1,6 +1,6 @@
-// Local speech models on disk (like T3 Code's SpeechModelStore): downloaded on the person's click from the pinned
+// Local speech models on disk: downloaded on the person's click from the pinned
 // Hugging Face revision, resumed after a stop or a restart (a fixed .part name), checked by size and SHA-256 before
-// use. A copy the Hugging Face cache or the Handy app already holds is linked instead of downloaded again. One folder
+// use. A copy the Hugging Face cache already holds is linked instead of downloaded again. One folder
 // for the whole machine (<data>/speech/models): the models are public files, every person of a server shares them.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,12 +21,11 @@ const running = new Map<string, Running>();
 /** The last failed download per model (shown once in the list, cleared by the next try). */
 const failed = new Map<string, string>();
 
-/** Copies of the same pinned file elsewhere on this machine: Hugging Face's cache and the Handy app's folder. */
+/** Copies of the same pinned file elsewhere on this machine: Hugging Face's cache. */
 function knownCopies(m: ModelFile): string[] {
   const home = os.homedir();
   const hf = process.env.HF_HUB_CACHE || path.join(process.env.HF_HOME || path.join(home, '.cache', 'huggingface'), 'hub');
-  const appData = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : process.platform === 'win32' ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming') : process.env.XDG_DATA_HOME || path.join(home, '.local', 'share');
-  return [path.join(hf, `models--${m.id.replace('/', '--')}`, 'snapshots', m.revision, m.filename), path.join(appData, 'com.pais.handy', 'models', path.basename(m.filename))];
+  return [path.join(hf, `models--${m.id.replace('/', '--')}`, 'snapshots', m.revision, m.filename)];
 }
 
 const sizeOf = (p: string) => {

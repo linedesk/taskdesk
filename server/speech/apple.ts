@@ -1,5 +1,5 @@
 // Apple's built-in on-device speech to text on this Mac (macOS 26: SpeechTranscriber + SpeechAnalyzer), as one of
-// dictation's transcription engines. Like T3 Code: a small Swift helper does the work (native/applespeech.swift, built
+// dictation's transcription engines.. A small Swift helper does the work (native/applespeech.swift, built
 // by scripts/install.sh into ~/.taskdesk/bin/taskdesk-applespeech, in the Mac app's bundle passed as
 // TASKDESK_APPLE_SPEECH_BIN by electron/localservice.cjs). Everything stays on the computer.
 //   available                 → {"value":"de-DE,en-US,…"}

@@ -1,4 +1,4 @@
-// Settings › Voice (⌘K "Voice"): where your speech becomes text, laid out like T3 Code's voice settings. One
+// Settings › Voice (⌘K "Voice"): where your speech becomes text.  One
 // "Transcribe with" choice (off, Apple's speech on a Mac, a model on this computer or server, a cloud service with your
 // key), silence filtering, filler words and your dictionary. Everything else picks itself: the model for your languages
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
@@ -255,7 +255,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   );
 }
 
-/** Settings › Voice › Microphone (like T3 Code's): this device's microphones in your order; voice input uses the first
+/** Settings › Voice › Microphone: this device's microphones in your order; voice input uses the first
  *  one that is connected (web/mics.ts; the desktop app's dictation gets the same order). */
 const modelName = (m: string) => (/^(sonnet|haiku|opus)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
 

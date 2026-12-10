@@ -1,8 +1,8 @@
-// The local speech-to-text models Taskdesk offers (like T3 Code): a pinned catalog of GGUF models for transcribe.cpp,
-// each with its Hugging Face revision, size, SHA-256, languages and measured error and speed (Handy's reference
-// benchmarks). catalog.json comes from @handy-computer/models 0.2.3 (engine 0.4.1, the transcribe-cpp version in
-// package.json); change both together. The recommendation rules and policy.json are ported from T3 Code (MIT,
-// Copyright (c) 2026 T3 Tools Inc., packages/shared/src/speech.ts). Pure, tested in catalog.test.ts.
+// The local speech-to-text models Taskdesk offers: a pinned catalog of GGUF models for transcribe.cpp, each with its
+// Hugging Face revision, size, SHA-256, languages and measured error and speed (reference benchmarks). catalog.json
+// comes from @handy-computer/models 0.2.3 (engine 0.4.1, the transcribe-cpp version in package.json); change both
+// together. The recommendation rules and policy.json: MIT License, Copyright (c) 2026 T3 Tools Inc. Pure, tested in
+// catalog.test.ts.
 import catalog from './catalog.json' with { type: 'json' };
 import policy from './policy.json' with { type: 'json' };
 

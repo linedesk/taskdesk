@@ -471,7 +471,7 @@ async function localTranscribe(wav: Buffer, language: string): Promise<string> {
   return HALLUCINATIONS.test(text) ? '' : text;
 }
 
-// ---- AI clean-up: a small local LLM (Qwen3 4B Instruct, llama.cpp, Metal) polishes the raw text like Wispr Flow.
+// ---- AI clean-up: a small local LLM (Qwen3 4B Instruct, llama.cpp, Metal) polishes the raw text by holding a key.
 const LLM = path.join(MODELS, 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf');
 const LLM_PORT = Number(process.env.TASKDESK_LLM_PORT) || 5278;
 const LLM_BIN = ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server'].find((p) => fs.existsSync(p));

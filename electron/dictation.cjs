@@ -1,4 +1,4 @@
-// Dictation like Wispr Flow: hold fn and speak, release and the text is typed where the cursor is.
+// Dictation by holding a key: hold fn and speak, release and the text is typed where the cursor is.
 // Fast after the release: each piece up to a pause is transcribed while the person still speaks (dictsegments.cjs),
 // so the release only waits for the short tail, or for nothing when the live text already heard it.
 // A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
@@ -17,7 +17,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const RATE = 16000;
-const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, like Wispr Flow; hands-free is the toggle key)
+const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, by holding a key; hands-free is the toggle key)
 const PARTIAL_MS = 650; // how often the live text updates while the person speaks
 const TICK_MS = 100; // how often a finished piece or a pause is looked for (dictsegments.cjs)
 const SHOW_AFTER_MS = 200;
@@ -85,7 +85,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     onChange();
   }
   // The person's voice input switch (Settings › Behavior, `voice`): off, the keys are let go (another tool such as
-  // Wispr Flow can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
+  // another dictation tool can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
   let voiceOff = false;
   async function readVoice() {
     try {

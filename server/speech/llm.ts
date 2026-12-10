@@ -1,4 +1,4 @@
-// The AI clean-up of a transcript through a model the person already set up (like T3 Code: any text model of their
+// The AI clean-up of a transcript through a model the person already set up (any text model of their
 // providers): Claude (a small call on their Claude login), or an Anthropic-compatible endpoint (OpenRouter, Ollama,
 // LM Studio, a custom endpoint) asked directly. Codex, Antigravity and ACP agents are whole agents, not a quick call,
 // so they are not offered.

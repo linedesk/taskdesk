@@ -1,4 +1,4 @@
-/* Settings › Voice (web/VoiceSettings.tsx), laid out like T3 Code's: rows with a description line, one grouped
+/* Settings › Voice (web/VoiceSettings.tsx): rows with a description line, one grouped
    "Transcribe with" dropdown, a dictionary card. */
 .row-form { display: inline-flex; align-items: center; gap: 6px; }
 .select-list li.select-heading { padding: 8px 10px 4px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: default; background: none; }

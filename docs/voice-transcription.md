@@ -1,6 +1,6 @@
 # Voice transcription
 
-How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"), laid out like T3 Code's: one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Sonnet on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
+How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Sonnet on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
 
 Maintainers: how the cloud models were picked and tested is in [maintainers/voice-transcription.md](maintainers/voice-transcription.md).
 
@@ -24,9 +24,9 @@ When Taskdesk runs on a server, Settings › Voice has two parts: this device an
 
 ## Local models
 
-The list is a pinned catalog (`server/speech/catalog.json`, from Handy's `@handy-computer/models`): Parakeet, Canary, Whisper, Voxtral, Qwen3-ASR, Moonshine and more, each with its Hugging Face revision, size and SHA-256. A model downloads on the person's click into `<data>/speech/models` (resumed after a stop, checked before use; a copy in the Hugging Face cache or the Handy app is linked instead). On a shared server only admins download or delete models; everyone can pick one.
+The list is a pinned catalog (`server/speech/catalog.json`, from `@handy-computer/models`): Parakeet, Canary, Whisper, Voxtral, Qwen3-ASR, Moonshine and more, each with its Hugging Face revision, size and SHA-256. A model downloads on the person's click into `<data>/speech/models` (resumed after a stop, checked before use; a copy in the Hugging Face cache is linked instead). On a shared server only admins download or delete models; everyone can pick one.
 
-Transcribe with lists the catalog's three picks for the person's languages, **Recommended**, **Faster** and **More accurate** (plus models already downloaded); picking one downloads and selects it. The picks come from the person's languages ("Your languages") and the hardware tier (CPU or GPU), using Handy's reference benchmarks (word error per language, seconds per 30 s of speech). The rules are T3 Code's (`recommend` in `server/speech/catalog.ts`).
+Transcribe with lists the catalog's three picks for the person's languages, **Recommended**, **Faster** and **More accurate** (plus models already downloaded); picking one downloads and selects it. The picks come from the person's languages ("Your languages") and the hardware tier (CPU or GPU), using reference benchmarks (word error per language, seconds per 30 s of speech). The rules are `recommend` in `server/speech/catalog.ts`.
 
 A fresh server with no speech to text at all downloads the recommended model for English and German once, a minute after start (`speechFirstRun` in `server/dictate.ts`; `TASKDESK_SPEECH_AUTO=off` stops it).
 
@@ -57,4 +57,4 @@ Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. S
 
 ## Credits
 
-The model picker, recommendation rules, filler-word lists and the dictionary's matching follow [T3 Code](https://github.com/pingdotgg/t3code) (MIT). Models and benchmarks: [Handy](https://github.com/cjpais/Handy). Engine: transcribe.cpp (MIT).
+Parts of the recommendation rules, filler-word lists and the dictionary's matching are under the MIT License (see the notes in `server/speech/catalog.ts` and `words.ts`). Engine: transcribe.cpp (MIT).

@@ -24,7 +24,7 @@ enum SpeechToText {
     static var onDevice: Bool { UserDefaults.standard.string(forKey: key) == device && deviceAvailable }
 }
 
-/// Apple's on-device speech to text for the final text of a dictation (like T3 Code's AppleSpeechEngine, MIT).
+/// Apple's on-device speech to text for the final text of a dictation.
 enum AppleSpeech {
     enum Failure: LocalizedError {
         case unavailable, unsupported, noModel
