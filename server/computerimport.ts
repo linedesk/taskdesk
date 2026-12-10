@@ -70,12 +70,32 @@ export const PW_DIRS = ['Downloads', 'Desktop', 'Documents'];
 export const PW_FILE = /(\.1pux$)|((^|[^a-z])(passwords?|passwoerter|kennw(oe|ö)rter|bitwarden|lastpass|dashlane|keepass(xc)?|nordpass|keeper|enpass|roboform|proton[ _-]?pass|1password)(?=[^a-z]|$).*\.(csv|json|xml|zip)$)/i;
 const MAX_PW_FILE = 30 * 1024 * 1024;
 
+/** git's global user.name / user.email (`gitcfg name`), without ever opening Apple's "install the command line developer
+ *  tools" dialog: on a Mac without the Command Line Tools /usr/bin/git is only a stub that opens it (the login shell's
+ *  PATH puts /usr/bin before Taskdesk's shims, kit/lib/cltshim.mjs). Then the file is read with awk (part of macOS):
+ *  the [user] section of ~/.gitconfig (else git's XDG config), the last value wins as in git. A git of the person's own
+ *  (Homebrew) or a Mac with the tools: git itself. */
+export const GITCFG_SH = `gitcfg() {
+  if [ "$(uname -s 2>/dev/null)" = Darwin ] && [ "$(command -v git 2>/dev/null)" = /usr/bin/git ] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+    for f in "$HOME/.gitconfig" "\${XDG_CONFIG_HOME:-$HOME/.config}/git/config"; do
+      [ -f "$f" ] || continue
+      awk -v k="$1" '/^[[:space:]]*\\[/ { s = tolower($0); gsub(/[[:space:]]/, "", s); u = (s == "[user]"); next }
+        u { l = $0; sub(/^[[:space:]]+/, "", l); n = l; sub(/[[:space:]]*=.*$/, "", n); if (tolower(n) == k && index(l, "=")) { v = substr(l, index(l, "=") + 1); sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v); if (v ~ /^".*"$/) v = substr(v, 2, length(v) - 2); r = v } }
+        END { if (r != "") print r }' "$f"
+      return 0
+    done
+    return 0
+  fi
+  git config --global "user.$1" 2>/dev/null
+}
+`;
+
 /** The read-only scan for a Mac or a Linux computer: POSIX sh, run with `/bin/sh -s` (any login shell starts it). */
-export const SCAN_SH = `p() { printf '%s\\t%s\\n' "$1" "$(printf '%s' "$2" | tr '\\n\\t\\r' '   ')"; }
+export const SCAN_SH = `${GITCFG_SH}p() { printf '%s\\t%s\\n' "$1" "$(printf '%s' "$2" | tr '\\n\\t\\r' '   ')"; }
 p host "$(hostname 2>/dev/null)"
 f="$HOME/.claude/CLAUDE.md"; [ -f "$f" ] && p claudemd "$(wc -c < "$f" | tr -d ' ')"
-p gitname "$(git config --global user.name 2>/dev/null)"
-p gitemail "$(git config --global user.email 2>/dev/null)"
+p gitname "$(gitcfg name)"
+p gitemail "$(gitcfg email)"
 if command -v gh >/dev/null 2>&1; then p gh "$(gh auth status --hostname github.com 2>&1 | tr '\\n\\t' '  ' | head -c 600)"; fi
 if command -v claude >/dev/null 2>&1; then p claude "$(claude auth status 2>/dev/null | tr '\\n\\t' '  ' | head -c 2000)"; fi
 T=$(command -v taskdesk 2>/dev/null); [ -z "$T" ] && [ -x "$HOME/.local/bin/taskdesk" ] && T="$HOME/.local/bin/taskdesk"

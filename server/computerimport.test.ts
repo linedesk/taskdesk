@@ -44,7 +44,7 @@ fs.writeFileSync(
 );
 
 const ci = await import('./computerimport.ts');
-const { PW_FILE, parseScan, partsOf, ghLogin, claudeStatus, kitNamesOf, collectScript, parseCollect, kitInput, resultsOf, summaryOf, SCAN_SH, SCAN_PS, PW_SH, scanSh, looksForPasswords } = ci;
+const { PW_FILE, parseScan, partsOf, ghLogin, claudeStatus, kitNamesOf, collectScript, parseCollect, kitInput, resultsOf, summaryOf, SCAN_SH, SCAN_PS, PW_SH, GITCFG_SH, scanSh, looksForPasswords } = ci;
 
 // --- The whole way: a Linux desktop on the channel --------------------------------------------------------------
 
@@ -185,6 +185,29 @@ test('the scan script runs in sh and reads names only', () => {
   assert.deepEqual([s2.pwLooked, s2.pwFiles], [false, []]);
   for (const d of ['Downloads', 'Desktop', 'Documents']) assert.ok(!SCAN_SH.includes(d), `the base scan names no ${d}`);
   assert.ok(PW_SH.includes('Downloads'));
+});
+
+test('git name and email: on a Mac without the Command Line Tools the scan never runs the /usr/bin/git stub', { skip: fs.existsSync('/usr/bin/git') ? false : 'needs /usr/bin/git' }, () => {
+  const h = fs.mkdtempSync(path.join(dir, 'scanclt-'));
+  fs.writeFileSync(path.join(h, '.gitconfig'), '[core]\n\tname = Not This\n[User]\n  name = Ann File\n  email = old@example.com\n\temail="ann@example.com"\n');
+  // What git itself answers here (GIT_CONFIG_GLOBAL points it elsewhere; the file read never looks there).
+  fs.writeFileSync(path.join(h, 'other.gitconfig'), '[user]\n\tname = Ann Git\n');
+  // A "Mac": uname says Darwin, /usr/bin/xcode-select is missing (as without the tools), git resolves to /usr/bin/git.
+  const mac = fs.mkdtempSync(path.join(dir, 'fakemac-'));
+  fs.writeFileSync(path.join(mac, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o755 });
+  const env = (PATH: string) => ({ HOME: h, PATH, GIT_CONFIG_GLOBAL: path.join(h, 'other.gitconfig') });
+  const sh = (PATH: string, what: string) => spawnSync('/bin/sh', ['-c', `${GITCFG_SH}gitcfg ${what}`], { env: env(PATH), encoding: 'utf8' }).stdout.trim();
+  assert.equal(sh(`${mac}:/usr/bin:/bin`, 'name'), 'Ann File', 'the file, not git');
+  assert.equal(sh(`${mac}:/usr/bin:/bin`, 'email'), 'ann@example.com', 'the [user] section, case-insensitive, last value, quotes off');
+  assert.equal(sh('/usr/bin:/bin', 'name'), 'Ann Git', 'off a Mac: git itself');
+  // A git of the person's own (Homebrew) on a Mac: used as is.
+  const brew = fs.mkdtempSync(path.join(dir, 'brew-'));
+  fs.writeFileSync(path.join(brew, 'git'), '#!/bin/sh\necho brew-git\n', { mode: 0o755 });
+  assert.equal(sh(`${mac}:${brew}:/usr/bin:/bin`, 'name'), 'brew-git');
+  // The whole scan as such a Mac: the name and email come from the file.
+  const r = spawnSync('/bin/sh', ['-s'], { input: scanSh(false), env: env(`${mac}:/usr/bin:/bin`), encoding: 'utf8' });
+  assert.deepEqual([parseScan(r.stdout).gitName, parseScan(r.stdout).gitEmail], ['Ann File', 'ann@example.com']);
+  assert.ok(!/(^|[;&|\n]\s*)git /m.test(SCAN_SH.replace(GITCFG_SH, '')), 'no other git call in the scan');
 });
 
 test('a password export: a Mac looks only after the click and says first that macOS asks; a folder not allowed is not "no file"', () => {
