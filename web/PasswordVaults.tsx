@@ -8,11 +8,12 @@ import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
-import { Select, Notice, Segmented, Badge, Button } from "./ui.tsx";
+import { Select, Notice, Segmented, Badge, Button, Kbd } from "./ui.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping } from "./typing.ts";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
+import { ariaKeys } from "./keys.ts";
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
 const LEVEL: Record<PwLevel, { label: string; tip: string }> = {
@@ -90,11 +91,11 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
         note={tr("Stored on this server, every password, code and card sealed to the vault's own key. The level decides who can open a vault: agents at once, only after your approval, or never.")}
         actions={
           <>
-            <button type="button" className="btn sm" disabled={!vaults.length} onClick={() => setImporting(true)} data-tip={tr("Import an export file of another password manager · I")}>
-              {tr("Import")} <kbd>I</kbd>
+            <button type="button" className="btn sm" disabled={!vaults.length} onClick={() => setImporting(true)} data-tip={tr("Import an export file of another password manager · I")} aria-keyshortcuts={ariaKeys("I")}>
+              {tr("Import")} <Kbd hint>I</Kbd>
             </button>
-            <button type="button" className="btn sm primary" onClick={() => setCreating(true)} data-tip={tr("A new vault · N")}>
-              {tr("New vault")} <kbd>N</kbd>
+            <button type="button" className="btn sm primary" onClick={() => setCreating(true)} data-tip={tr("A new vault · N")} aria-keyshortcuts={ariaKeys("N")}>
+              {tr("New vault")} <Kbd hint>N</Kbd>
             </button>
           </>
         }
@@ -232,11 +233,11 @@ function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (slug?: st
       <LevelPick value={level} onChange={setLevel} phone={phone} />
       {!phone && <div className="muted small">{tr("“Asks you” and “Never for agents” need a device that holds their key: set up this computer above, or the phone app (Settings › Protected).")}</div>}
       <div className="pw-actions">
-        <button type="button" className="btn sm ghost" onClick={() => onDone()}>
-          {tr("Cancel")} <kbd>Esc</kbd>
+        <button type="button" className="btn sm ghost" onClick={() => onDone()} aria-keyshortcuts={ariaKeys("Esc")}>
+          {tr("Cancel")} <Kbd hint>Esc</Kbd>
         </button>
-        <button type="button" className="btn sm primary" disabled={!name.trim()} onClick={make}>
-          {tr("Make vault")} <kbd>↵</kbd>
+        <button type="button" className="btn sm primary" disabled={!name.trim()} onClick={make} aria-keyshortcuts={ariaKeys("↵")}>
+          {tr("Make vault")} <Kbd hint>↵</Kbd>
         </button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -263,11 +264,11 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
       <div className="pw-actions">
         <span className="muted small">{tr("Agents and your phone keep using it under its id {id}.", { id: vault.slug })}</span>
         <span className="mrow-fill" />
-        <button type="button" className="btn sm ghost" onClick={() => onDone()}>
-          {tr("Cancel")} <kbd>Esc</kbd>
+        <button type="button" className="btn sm ghost" onClick={() => onDone()} aria-keyshortcuts={ariaKeys("Esc")}>
+          {tr("Cancel")} <Kbd hint>Esc</Kbd>
         </button>
-        <button type="button" className="btn sm primary" disabled={!name.trim() || name.trim() === vault.name} onClick={save}>
-          {tr("Rename")} <kbd>↵</kbd>
+        <button type="button" className="btn sm primary" disabled={!name.trim() || name.trim() === vault.name} onClick={save} aria-keyshortcuts={ariaKeys("↵")}>
+          {tr("Rename")} <Kbd hint>↵</Kbd>
         </button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -335,8 +336,8 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
       <div className="pw-actions">
         <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         <span className="mrow-fill" />
-        <button type="button" className="btn sm ghost" onClick={() => setRenaming(true)} data-tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")}>
-          {tr("Rename")} <kbd>R</kbd>
+        <button type="button" className="btn sm ghost" onClick={() => setRenaming(true)} data-tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} aria-keyshortcuts={ariaKeys("R")}>
+          {tr("Rename")} <Kbd hint>R</Kbd>
         </button>
         <button type="button" className={`btn sm ${drop ? "danger" : "ghost"}`} onClick={del} onBlur={() => setDrop(false)}>
           {tr(drop ? "Click again: delete the vault and every item" : "Delete vault")}
@@ -588,11 +589,11 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
         )}
         {item && item.versions > 0 && <span className="muted small">{tr("{n} older versions kept", { n: item.versions })}</span>}
         <span className="mrow-fill" />
-        <button type="button" className="btn sm ghost" onClick={() => onClose(false)}>
-          {tr("Cancel")} <kbd>Esc</kbd>
+        <button type="button" className="btn sm ghost" onClick={() => onClose(false)} aria-keyshortcuts={ariaKeys("Esc")}>
+          {tr("Cancel")} <Kbd hint>Esc</Kbd>
         </button>
-        <button type="button" className="btn sm primary" onClick={save}>
-          {tr("Save")} <kbd>⌘↵</kbd>
+        <button type="button" className="btn sm primary" onClick={save} aria-keyshortcuts={ariaKeys("⌘↵")}>
+          {tr("Save")} <Kbd hint>⌘↵</Kbd>
         </button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}

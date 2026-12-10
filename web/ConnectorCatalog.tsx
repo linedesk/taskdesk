@@ -6,8 +6,9 @@
 import { useState, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
-import { Badge, Select } from "./ui.tsx";
+import { Badge, Select, Kbd } from "./ui.tsx";
 import { useT } from "./i18n.ts";
+import { ariaKeys } from "./keys.ts";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
 export type KeyAsk = { entry: string; key: string; help?: string };
@@ -102,8 +103,8 @@ export function ConnectorCatalog({
           <button type="button" className="btn sm ghost" onClick={onKeyCancel}>
             {tr("Later")}
           </button>
-          <button type="button" className="btn sm primary" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
-            {tr("Save")} <kbd>↵</kbd>
+          <button type="button" className="btn sm primary" disabled={!value} onClick={() => (onKey?.(value), setValue(""))} aria-keyshortcuts={ariaKeys("↵")}>
+            {tr("Save")} <Kbd hint>↵</Kbd>
           </button>
         </span>
       </div>
@@ -200,8 +201,8 @@ export function ConnectorCatalog({
         <div className="cc-more">
           {!shown.length && <span>{tr("No service in the list matches.")}</span>}
           {onSearchAll && (
-            <button type="button" className="btn sm" onClick={searchAll}>
-              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <kbd>↵</kbd>
+            <button type="button" className="btn sm" onClick={searchAll} aria-keyshortcuts={ariaKeys("↵")}>
+              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <Kbd hint>↵</Kbd>
             </button>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { keyText, modKey } from "./keys.ts";
+import { keyText, modKey, ariaKeys } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
 import { DesignGallery } from "./DesignGallery.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
@@ -124,7 +124,7 @@ import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
+import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented, Kbd } from "./ui.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -5047,8 +5047,8 @@ export function App() {
               <SetRow label={tr("Version")} tip={updateReady ? tr("It also loads by itself when you step away") : macUpdater() ? (inMacApp ? tr("This computer updates by itself: it looks for a new version of its channel every 5 minutes") : tr("The app updates itself; a new version starts with the app")) : tr("Taskdesk loads a new version by itself")}>
                 {updateReady ? <Badge tone="now">{tr("New version ready")}</Badge> : updBusy ? <Badge tone="now">{tr("Updating…")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
-                  <Button size="sm" variant={updateReady ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
-                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : tr("Update now")} <kbd>⇧U</kbd>
+                  <Button size="sm" variant={updateReady ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")} kbd="⇧U">
+                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : tr("Update now")}
                   </Button>
                 )}
               </SetRow>
@@ -5737,10 +5737,11 @@ export function App() {
             data-tip={`${tr("New task")} · C`}
             aria-label={tr("New task")}
             data-hint="new"
+            aria-keyshortcuts={ariaKeys("C")}
           >
             <I.plus />
             <span>{tr("New task")}</span>
-            <kbd>C</kbd>
+            <Kbd hint>C</Kbd>
           </button>
           <label className={`side-item search ${query ? "on" : ""}`}>
             <I.search />
@@ -5749,6 +5750,7 @@ export function App() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tr("Search")}
+              aria-keyshortcuts={ariaKeys("/")}
               spellCheck={false}
             />
             {query ? (
@@ -5766,7 +5768,7 @@ export function App() {
                 <I.close />
               </button>
             ) : (
-              <kbd>/</kbd>
+              <Kbd hint>/</Kbd>
             )}
           </label>
           {TABS.map((t, i) => {
@@ -6111,10 +6113,10 @@ export function App() {
         {server && <SiteLoginRequests />}
         {server && <PendingComputerNotice onOpen={() => setMacOpen(true)} />}
         {mp && brokenLogins > 0 && (
-          <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip={tr("Connectors · ⇧L")}>
+          <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip={tr("Connectors · ⇧L")} aria-keyshortcuts={ariaKeys("⇧L")}>
             <span className="team-state" />
             {brokenLogins === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: brokenLogins })}
-            <kbd>⇧L</kbd>
+            <Kbd hint>⇧L</Kbd>
           </button>
         )}
         {/* Only the account row stays. In developer mode the machine list (one short line per machine) shows while the
@@ -6479,7 +6481,7 @@ export function App() {
         />
       )}
       {updateReady && (
-        <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
+        <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
           <Dot tone="info" />
           <span className="update-text">
             <strong>{tr("New version ready")}</strong>
@@ -6487,9 +6489,9 @@ export function App() {
           </span>
           <span className="update-now">
             {tr("Update now")}
-            <span className="update-keys" aria-label={tr("Shift U")}>
-              <kbd>⇧</kbd>
-              <kbd>U</kbd>
+            <span className="update-keys">
+              <Kbd hint>⇧</Kbd>
+              <Kbd hint>U</Kbd>
             </span>
           </span>
         </button>
@@ -6646,8 +6648,8 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         label={tr("Update now")}
         tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working tasks stop for a moment and resume after the restart") : tr("Looks for a new version at once and installs it; working tasks resume after a restart")}
       >
-        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
-          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <kbd>⇧U</kbd>
+        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")} kbd="⇧U">
+          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")}
         </Button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (

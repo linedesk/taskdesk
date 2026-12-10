@@ -4,6 +4,8 @@
 // the keyboard; a ⋯ menu in the corner with every action and its key; forms (key, cap, edit, sharing) below.
 import { Children, type ReactNode } from 'react';
 import { RowMenu, type Item } from './RowMenu.tsx';
+import { Kbd } from './ui.tsx';
+import { ariaKeys } from './keys.ts';
 
 export type KeyHint = [key: string, label: string];
 
@@ -54,9 +56,12 @@ export function ProviderCard({
   className?: string;
   children?: ReactNode;
 }) {
+  // Inside the pick button the key caps are hints (hidden from screen readers): the button is named by the card's
+  // words, its number is its aria-keyshortcuts, and the keys of the card's actions are on the row menu's items.
+  const hint = !!onPick;
   const body = (
     <>
-      {num === undefined ? null : num < 9 ? <kbd>{num + 1}</kbd> : <span className="kbd-space" />}
+      {num === undefined ? null : num < 9 ? <Kbd hint={hint}>{num + 1}</Kbd> : <span className="kbd-space" />}
       <span className="acct-head">
         {logo}
         <span className="acct-email">{name}</span>
@@ -67,10 +72,10 @@ export function ProviderCard({
       {note && <span className={`acct-note ${noteBad ? 'bad' : ''}`}>{note}</span>}
       {bars}
       {on && keys && keys.length > 0 && (
-        <span className="pcard-keys">
+        <span className="pcard-keys" aria-hidden={hint ? 'true' : undefined}>
           {keys.map(([k, label]) => (
             <span key={k}>
-              <kbd>{k}</kbd> {label}
+              <Kbd hint={hint}>{k}</Kbd> {label}
             </span>
           ))}
         </span>
@@ -80,7 +85,7 @@ export function ProviderCard({
   return (
     <div className={`pcard ${on ? 'on' : ''} ${current ? 'current' : ''} ${off ? 'faded' : ''} ${className}`} onMouseEnter={onHover}>
       {onPick ? (
-        <button type="button" className="pcard-pick" disabled={disabled} onClick={onPick}>
+        <button type="button" className="pcard-pick" disabled={disabled} onClick={onPick} aria-keyshortcuts={ariaKeys(num !== undefined && num < 9 && num + 1)}>
           {body}
         </button>
       ) : (

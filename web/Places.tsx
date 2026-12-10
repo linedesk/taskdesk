@@ -8,8 +8,9 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice, Badge } from "./ui.tsx";
+import { Notice, Badge, Kbd } from "./ui.tsx";
 import { serverText, t, useT } from './i18n.ts';
+import { ariaKeys } from "./keys.ts";
 
 const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
 
@@ -73,7 +74,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
       <div className="pick-section">{tr("Runs on")}</div>
       <div className="pick-list">
         {places.map((p, i) => (
-          <button type="button" key={p.id} className={`pick-row place-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(p.id)}>
+          <button type="button" key={p.id} className={`pick-row place-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(p.id)} aria-keyshortcuts={ariaKeys(!(p.id === current) && i + 1)}>
             {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
             <span className="place-text">
               <span className="pick-name">{serverText(p.name)}</span>
@@ -84,7 +85,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
                 <I.check />
               </span>
             ) : (
-              <kbd>{i + 1}</kbd>
+              <Kbd hint>{i + 1}</Kbd>
             )}
           </button>
         ))}
@@ -271,11 +272,11 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                   <input value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />
                 </label>
                 <div className="mrow-actions">
-                  <button type="button" className="btn sm ghost" onClick={() => setAdding(false)}>
-                    {tr("Cancel")} <kbd>esc</kbd>
+                  <button type="button" className="btn sm ghost" onClick={() => setAdding(false)} aria-keyshortcuts={ariaKeys("esc")}>
+                    {tr("Cancel")} <Kbd hint>esc</Kbd>
                   </button>
-                  <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()}>
-                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <kbd>↵</kbd>
+                  <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()} aria-keyshortcuts={ariaKeys("↵")}>
+                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <Kbd hint>↵</Kbd>
                   </button>
                 </div>
               </div>
@@ -285,10 +286,10 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? tr('move') : tr('pick')}</span>
-            {task && admin && <span className="hint-item"><kbd>D</kbd> {tr('default')}</span>}
-            {admin && <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>}
-            <span className="hint-item"><kbd>R</kbd> {tr('check again')}</span>
+            <span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {task ? tr('move') : tr('pick')}</span>
+            {task && admin && <span className="hint-item"><Kbd>D</Kbd> {tr('default')}</span>}
+            {admin && <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>}
+            <span className="hint-item"><Kbd>R</Kbd> {tr('check again')}</span>
           </span>
           <CloseButton onClose={onClose} />
         </div>

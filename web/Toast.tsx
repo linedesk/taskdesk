@@ -1,6 +1,8 @@
 // The toast at the bottom: what just happened, with Undo, Open it and Next task where they apply. App.tsx keeps its
 // state; the design gallery shows it with a long text (the design audit checks it at every width).
 import { useT } from "./i18n.ts";
+import { Kbd } from "./ui.tsx";
+import { ariaKeys } from "./keys.ts";
 
 export type ToastState = { text: string; undo?: boolean; next?: string; open?: string };
 
@@ -10,8 +12,8 @@ export function Toast({ toast, onUndo, onOpen, onNext }: { toast: ToastState; on
     <div className="toast" role="status">
       {toast.text}
       {toast.undo && (
-        <button type="button" className="toast-undo" onClick={onUndo} data-tip={tr("Undo · Z")} data-hint="undo">
-          {tr("Undo")} <kbd>Z</kbd>
+        <button type="button" className="toast-undo" onClick={onUndo} data-tip={tr("Undo · Z")} data-hint="undo" aria-keyshortcuts={ariaKeys("Z")}>
+          {tr("Undo")} <Kbd hint>Z</Kbd>
         </button>
       )}
       {toast.open && (
@@ -20,8 +22,8 @@ export function Toast({ toast, onUndo, onOpen, onNext }: { toast: ToastState; on
         </button>
       )}
       {toast.next && (
-        <button type="button" className="toast-btn go" onClick={onNext} data-tip={tr("Next task that needs you · →")} data-hint="next">
-          {tr("Next task")} <kbd>→</kbd>
+        <button type="button" className="toast-btn go" onClick={onNext} data-tip={tr("Next task that needs you · →")} data-hint="next" aria-keyshortcuts={ariaKeys("→")}>
+          {tr("Next task")} <Kbd hint>→</Kbd>
         </button>
       )}
     </div>

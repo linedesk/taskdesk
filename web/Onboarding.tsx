@@ -24,6 +24,8 @@ import { TourChoice } from './TourChoice.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
 import { nameGuess } from './tourname.ts';
 import { t, useT, useTN } from './i18n.ts';
+import { Kbd } from "./ui.tsx";
+import { ariaKeys } from "./keys.ts";
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -432,8 +434,8 @@ export function Onboarding({
           ))}
         </span>
         {/* On the 'where' screen skipping means this computer: the same warning as its small link. */}
-        <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title={tr('Skip the tour (esc)')}>
-          {tr('Skip tour')} <kbd>esc</kbd>
+        <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title={tr('Skip the tour (esc)')} aria-keyshortcuts={ariaKeys("esc")}>
+          {tr('Skip tour')} <Kbd hint>esc</Kbd>
         </button>
       </div>
 
@@ -570,8 +572,8 @@ export function Onboarding({
             <div className="tour-foot">
               <Button variant="ghost" onClick={back} kbd="←">
                 {tr('Back')}</Button>
-              <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
-                {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
+              <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary} kbd={importBtn.keys || undefined}>
+                {importBtn.label}
               </Button>
             </div>
           </section>
@@ -614,19 +616,19 @@ export function Onboarding({
               </li>
               {server ? (
                 <li>
-                  {tn("{b1} on the server and show you screenshots and videos. {b2} shows your AI account and your connectors; {key} shows each account's usage.", { b1: <b>{tr('Agents test in headless browsers')}</b>, b2: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
+                  {tn("{b1} on the server and show you screenshots and videos. {b2} shows your AI account and your connectors; {key} shows each account's usage.", { b1: <b>{tr('Agents test in headless browsers')}</b>, b2: <b>{tr('Bottom left')}</b>, key: <Kbd>⇧A</Kbd> })}
                 </li>
               ) : (
                 <>
                   <li>
                     {inElectron && setup?.chrome !== false
-                      ? tn('{b} shows your AI account, the Chrome profile and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })
-                      : tn('{b} shows your AI account and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
+                      ? tn('{b} shows your AI account, the Chrome profile and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <Kbd>⇧A</Kbd> })
+                      : tn('{b} shows your AI account and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <Kbd>⇧A</Kbd> })}
                   </li>
                 </>
               )}
               <li>
-                <b>{tr('Forgot a key?')}</b> {tn('{help} lists all of them, {palette} finds every command, also this tour again.', { help: <kbd>?</kbd>, palette: <kbd>⌘K</kbd> })}
+                <b>{tr('Forgot a key?')}</b> {tn('{help} lists all of them, {palette} finds every command, also this tour again.', { help: <Kbd>?</Kbd>, palette: <Kbd>⌘K</Kbd> })}
               </li>
             </ul>
             <div className="tour-cta">

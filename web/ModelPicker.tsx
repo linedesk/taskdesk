@@ -12,7 +12,8 @@ import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { FAV, favKey, initialTab, kindTags, rowsFor, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Segmented } from './ui.tsx';
+import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
+import { ariaKeys } from './keys.ts';
 
 export const OPEN_MODEL_PICKER = 'taskdesk:model-picker';
 export const OPEN_MODEL_EFFORT = 'taskdesk:model-effort';
@@ -264,7 +265,7 @@ export function ModelPicker({
               const sel = r.provider === current.provider && r.id === current.model;
               const fav = favs.some((f) => f.provider === r.provider && f.model === r.id);
               return (
-                <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
+                <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel} aria-keyshortcuts={ariaKeys(num <= 9 && `⌘${num}`)}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(r)}>
                   <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
                   <span className="mp-row-name" title={r.label}>{r.provider === 'auto' ? tr(r.label) : r.label}</span>
@@ -277,7 +278,7 @@ export function ModelPicker({
                         <I.heart />
                       </Btn>
                     )}
-                    {num <= 9 && <kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</kbd>} {/* i18n-ignore: key names */}
+                    {num <= 9 && <Kbd hint className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</Kbd>} {/* i18n-ignore: key names */}
                   </span>
                 </div>
               );

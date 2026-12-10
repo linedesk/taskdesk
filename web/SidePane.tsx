@@ -7,7 +7,8 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { CloseX, IconButton, Menu, Segmented } from "./ui.tsx";
+import { CloseX, IconButton, Menu, Segmented, Kbd } from "./ui.tsx";
+import { ariaKeys } from "./keys.ts";
 
 type Props = {
   taskId: string;
@@ -60,25 +61,25 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
           </IconButton>
           {menu && (
             <Menu className="sp-menu">
-              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
-                <I.branch /> {tr("Changes")} <kbd>D</kbd>
+              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))} aria-keyshortcuts={ariaKeys("D")}>
+                <I.branch /> {tr("Changes")} <Kbd hint>D</Kbd>
               </button>
-              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "files" }))}>
-                <I.folder /> {tr("Files")} <kbd>F</kbd>
+              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "files" }))} aria-keyshortcuts={ariaKeys("F")}>
+                <I.folder /> {tr("Files")} <Kbd hint>F</Kbd>
               </button>
               {onPreview && (
-                <button type="button" role="menuitem" onClick={pick(onPreview)}>
-                  <I.artifact /> {tr("Preview")} <kbd>V</kbd>
+                <button type="button" role="menuitem" onClick={pick(onPreview)} aria-keyshortcuts={ariaKeys("V")}>
+                  <I.artifact /> {tr("Preview")} <Kbd hint>V</Kbd>
                 </button>
               )}
               {onBrowser && (
-                <button type="button" role="menuitem" onClick={pick(onBrowser)}>
-                  <I.globe /> Browser <kbd>⇧B</kbd>
+                <button type="button" role="menuitem" onClick={pick(onBrowser)} aria-keyshortcuts={ariaKeys("⇧B")}>
+                  <I.globe /> Browser <Kbd hint>⇧B</Kbd>
                 </button>
               )}
               {onTerminal && (
-                <button type="button" role="menuitem" onClick={pick(onTerminal)}>
-                  <I.terminal /> Terminal <kbd>T</kbd>
+                <button type="button" role="menuitem" onClick={pick(onTerminal)} aria-keyshortcuts={ariaKeys("T")}>
+                  <I.terminal /> Terminal <Kbd hint>T</Kbd>
                 </button>
               )}
             </Menu>

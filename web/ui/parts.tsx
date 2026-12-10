@@ -3,19 +3,21 @@
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
+import { ariaKeys } from "../keys.ts";
 import { useT } from "../i18n.ts";
 import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
 /** A button. `variant`: primary (one per area), outline (row actions, the default), ghost (minor), danger,
- *  danger-solid. `kbd` shows its key inside the button; `tip` the tooltip (with the key, docs/ui.md). */
+ *  danger-solid. `kbd` shows its key inside the button (hidden from screen readers, which get it as aria-keyshortcuts);
+ *  `tip` the tooltip (with the key, docs/ui.md). */
 export function Button({ variant = "outline", size = "md", icon, kbd, tip, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string }) {
   return (
-    <button type={type} className={buttonClass(variant, size, className)} data-tip={tip} {...rest}>
+    <button type={type} className={buttonClass(variant, size, className)} data-tip={tip} aria-keyshortcuts={ariaKeys(kbd)} {...rest}>
       {icon}
       {children}
-      {kbd && <Kbd>{kbd}</Kbd>}
+      {kbd && <Kbd hint>{kbd}</Kbd>}
     </button>
   );
 }
@@ -172,9 +174,17 @@ export function MenuSep() {
   return <span className="menu-sep" role="separator" />;
 }
 
-/** A key as it shows in buttons, tooltips and the ? help. */
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>;
+/** A key as it shows in buttons, tooltips and the ? help. `hint` for a key cap inside a control (a button, a menu
+ *  item, an option, a field's label): hidden from screen readers, so the control is named by its words ("Archive",
+ *  not "Archive E"), and the control gives its key in aria-keyshortcuts (ariaKeys, web/keys.ts; <Button kbd> does
+ *  both). Without `hint` the key is read: the ? help, hint bars and sentences ("press ⇧L"). Every key cap of the web
+ *  UI is a <Kbd> (design-lint: kbd-raw). */
+export function Kbd({ children, hint, className }: { children: ReactNode; hint?: boolean; className?: string }) {
+  return (
+    <kbd className={className} aria-hidden={hint ? "true" : undefined}>
+      {children}
+    </kbd>
+  );
 }
 
 /** An on/off switch (`input.switch`): the primary color when on. Put it inside a <label> with its text. */

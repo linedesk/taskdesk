@@ -11,9 +11,10 @@ import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, shortNote, Kbd } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
+import { ariaKeys } from "./keys.ts";
 
 export type SettingsId =
   | "accounts"
@@ -259,6 +260,7 @@ export function Settings({
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={searchKey}
               placeholder={tr("Search settings")}
+              aria-keyshortcuts={ariaKeys("/")}
               spellCheck={false}
               aria-label={tr("Search settings")}
               role="combobox"
@@ -281,7 +283,7 @@ export function Settings({
                 <I.close />
               </button>
             ) : (
-              <kbd>/</kbd>
+              <Kbd hint>/</Kbd>
             )}
           </label>
           {q.trim() ? (
@@ -317,11 +319,16 @@ export function Settings({
                   data-id={s.id}
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
+                  aria-keyshortcuts={ariaKeys(s.keys)}
                   onClick={() => onSection(s.id)}
                 >
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
-                  {s.keys && !s.state && <span className="settings-item-keys">{s.keys}</span>}
+                  {s.keys && !s.state && (
+                    <span className="settings-item-keys" aria-hidden="true">
+                      {s.keys}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -377,9 +384,9 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
       <span className="set-label">
         {tr(label)}
         {tip && <RowInfo tip={tip} />}
-        {keys && <kbd>{keys}</kbd>}
+        {keys && <Kbd hint>{keys}</Kbd>}
       </span>
-      <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={ariaKeys(keys)} />
     </label>
   );
 }

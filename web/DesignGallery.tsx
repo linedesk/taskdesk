@@ -12,6 +12,7 @@ import { SetupRail } from "./SetupChecklist.tsx";
 import { Toast } from "./Toast.tsx";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { useT } from "./i18n.ts";
+import { ariaKeys } from "./keys.ts";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
@@ -280,7 +281,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Menu label={tr("Menus")}>
             <div className="menu-label">{tr("Show")}</div>
             <button type="button" role="menuitem"><Icon name="pin" /> {tr("Pin")}</button>
-            <button type="button" role="menuitem"><Icon name="pencil" /> {tr("Rename")} <Kbd>R</Kbd></button>
+            <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("R")}><Icon name="pencil" /> {tr("Rename")} <Kbd hint>R</Kbd></button>
             <button type="button" role="menuitem" disabled><Icon name="folder" /> {tr("Move to folder…")}</button>
             <MenuSep />
             {/* design-lint: allow a menu item's danger class is part of <Menu> */}
