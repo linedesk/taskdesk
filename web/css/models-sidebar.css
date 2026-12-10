@@ -39,7 +39,10 @@
 @media (hover: none) { .dlist:not(.auto) .drank { width: auto; display: inline-flex; gap: 3px; padding: 0 5px; } .dlist:not(.auto) .drank-grip, .dlist:not(.auto) .drank-num { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dlist-item, .dlist-item.lifted, .drank-num, .drank-grip { transition: none; } }
 
-.msplit { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 16px; align-items: start; }
+.msplit { display: grid; grid-template-columns: 212px minmax(0, 1fr); align-items: stretch; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+/* One border around the whole provider section: the list on the left, a divider, the picked vendor on the right. */
+.msplit > .mside-col { padding: 12px 8px; border-right: 1px solid var(--line); }
+.msplit > .mpane { gap: 0; }
 .mside { display: flex; flex-direction: column; gap: 2px; }
 .mside .mside-item { width: 100%; max-width: none; height: 34px; padding: 0 10px; gap: 8px; border: 0; border-radius: var(--radius-sm); background: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
 .mside .mside-item:hover:not(.on) { background: var(--sidebar-hover); color: var(--ink); }
@@ -50,12 +53,15 @@
 .mpane { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 
 /* The picked vendor's title, as big as a section title. */
-.mpane .pcards-vendor { padding: 2px 2px 4px; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.mpane .pcards-vendor { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .mpane .pcards-vendor .muted { font-weight: 500; }
-/* The picked vendor's accounts and providers: one border around them all, flat low rows with a
-   divider line between them (no border per account): the head, the plan,
+/* The picked vendor: its title with a line under it, then flat low rows with a divider line between them (no border
+   per account): the head, the plan,
    then the bars, each with one label line; the reset time is the bar's tooltip. A long label ends in …. */
-.mcards { display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.models-page .mpane > .pcards { gap: 0; }
+.mpane > .pcards > .pcards-vendor { min-height: 0; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.mpane > .pcards > .acct-note { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); }
+.mcards { display: flex; flex-direction: column; }
 .mcards > .pcard, .mcards > .pcard.current { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .mcards > .pcard + .pcard { border-top: 1px solid var(--line); }
 .mcards > .pcard.on { background: var(--surface-hover); }
@@ -73,9 +79,10 @@
    order is a small badge on the logo, a red dot marks a limit; dragging and ⌥↑ ⌥↓ work the same. The caption goes
    above both columns. */
 @container mpage (max-width: 720px) {
-  .msplit { grid-template-columns: 48px minmax(0, 1fr); grid-template-areas: "cap cap" "side pane"; gap: 10px; }
+  .msplit { grid-template-columns: 56px minmax(0, 1fr); grid-template-areas: "cap cap" "side pane"; gap: 0; }
+  .msplit .mside { align-self: stretch; padding: 8px 4px; border-right: 1px solid var(--line); }
   .mside-col { display: contents; }
-  .mside-cap { grid-area: cap; padding: 0 2px; }
+  .mside-cap { grid-area: cap; padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .mside { grid-area: side; position: sticky; top: 0; }
   .mpane { grid-area: pane; }
   .mside .mside-item { position: relative; width: 48px; height: 44px; padding: 0; gap: 0; justify-content: center; }
