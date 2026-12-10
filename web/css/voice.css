@@ -55,6 +55,7 @@
 
 /* Cloud speech key: the state and the button on the row, the dialog that checks a key before it is saved. */
 .speech-key-state { display: inline-flex; align-items: center; gap: 8px; }
-.speech-key-dialog { width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; }
+.speech-key-dialog { width: min(440px, calc(100vw - 32px)); }
+.speech-key-form { display: flex; flex-direction: column; gap: 12px; }
 .speech-key-dialog .speech-key-input { width: 100%; box-sizing: border-box; }
 .speech-key-dialog .dialog-bar { gap: 8px; }

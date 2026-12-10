@@ -8,7 +8,8 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Badge, Button, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
@@ -482,18 +483,20 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
     }
   };
   return (
-    <div className="scrim" onMouseDown={() => !busy && onClose()}>
-      <form
-        className="dialog speech-key-dialog"
-        role="dialog"
-        aria-label={tr("{name} key", { name: cloud.label })}
-        onMouseDown={(e) => e.stopPropagation()}
+    // A popup over the page: inside Settings dialogs render inline (Embedded), this one floats like any other.
+    <Embedded.Provider value={false}>
+      <Dialog
+        className="speech-key-dialog"
+        onClose={() => !busy && onClose()}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !busy) {
             e.stopPropagation();
             onClose();
           }
         }}
+      >
+      <form
+        className="speech-key-form"
         onSubmit={(e) => {
           e.preventDefault();
           if (key.trim() && !busy) void run(key.trim());
@@ -539,7 +542,8 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
           </Button>
         </div>
       </form>
-    </div>
+      </Dialog>
+    </Embedded.Provider>
   );
 }
 
