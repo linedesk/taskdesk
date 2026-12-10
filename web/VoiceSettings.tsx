@@ -35,7 +35,6 @@ type AppleOnMac = { available: boolean; why: "mac-only" | "needs-macos-26" | "no
 type DesktopVoice = { appleSpeech?: () => Promise<AppleOnMac>; setAppleSpeech?: (on: boolean) => Promise<boolean>; appleSpeechTest?: (wav: ArrayBuffer) => Promise<SpeechTestResult>; setMics?: (order: string[]) => Promise<boolean> };
 const desktop = (window as Window & { taskdeskApp?: DesktopVoice }).taskdeskApp;
 const APPLE = "Apple Speech"; // i18n-ignore (a product name)
-const isMac = /Mac/.test(navigator.platform || navigator.userAgent);
 
 export function VoicePage({ flash, server }: { flash: (text: string) => void; server: boolean }) {
   const tr = useT();
@@ -43,6 +42,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   // Apple Speech on the Mac the desktop app runs on, while Taskdesk runs on a server (a Mac's own service offers it
   // itself, `s.apple`). Its choice is this Mac's own; every other device keeps the server's.
   const [mac, setMac] = useState<AppleOnMac | null>(null);
+  const [askKey, setAskKey] = useState<SpeechCloudId | null>(null);
   const loadMac = useCallback(() => (server && desktop?.appleSpeech ? desktop.appleSpeech().then(setMac, () => setMac(null)) : Promise.resolve()), [server]);
   useEffect(() => void loadMac(), [loadMac]);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +177,10 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
     if (v.startsWith("local:")) return void useModel(v.slice(6));
     if (v.startsWith("cloud:")) {
       const provider = v.slice(6) as SpeechCloudId;
+      // A service without a key cannot transcribe: the key popup comes first, and the switch happens only once the key
+      // works (Cancel keeps the earlier choice). A custom address may need no key, so it switches at once.
+      const c = s.cloud.find((x) => x.id === provider);
+      if (c && !c.hasKey && s.keysHere && provider !== "custom") return void setAskKey(provider);
       return void save({ engine: "cloud", cloud: { provider, ...(p.cloud?.provider === provider ? { model: p.cloud.model, url: p.cloud.url } : {}) } });
     }
     void save({ engine: v as SpeechPrefs["engine"] });
@@ -184,6 +188,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   const loading = s.models.find((m) => m.active && (m.state === "downloading" || m.state === "verifying"));
   const failed = s.models.find((m) => m.active && m.error);
   const cloud = p.engine === "cloud" && p.cloud ? s.cloud.find((c) => c.id === p.cloud?.provider) : undefined;
+  const askFor = askKey ? s.cloud.find((c) => c.id === askKey) : undefined;
   const sub = mac?.on
     ? s.route.engine === "off" || s.route.engine === "none"
       ? tr("This Mac turns your speech into text; the audio stays on it. Your other devices have no speech to text.")
@@ -202,6 +207,21 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
         <Select ariaLabel={tr("Transcribe with")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
       </SetRow>
       {cloud && !mac?.on && <CloudRows s={s} p={p} cloud={cloud} save={save} reload={load} flash={flash} />}
+      {askFor && (
+        <KeyDialog
+          cloud={askFor}
+          url=""
+          picking
+          onClose={() => setAskKey(null)}
+          onDone={async (text) => {
+            setAskKey(null);
+            await save({ engine: "cloud", cloud: { provider: askFor.id } });
+            await load();
+            window.dispatchEvent(new Event(VOICE_SETTING));
+            flash(text);
+          }}
+        />
+      )}
       {(mac?.on || (s.route.engine !== "off" && s.route.engine !== "none")) && <TestRow onMac={!!mac?.on} cleanup={p.cleanup.on} />}
     </>
   );
@@ -220,34 +240,15 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       {p.cleanup.on && <CleanupModel s={s} p={p} save={save} />}
     </>
   );
-  const device = desktop?.setMics ? (isMac ? tr("This Mac") : tr("This computer")) : tr("This browser");
-
-  // On a server: what belongs to this device (the engine in the desktop app on a Mac, the microphone) apart from what
-  // the server keeps for all your devices. On your own computer everything is this computer's.
+  // One order on every device: where speech is turned into text and how, then the microphone of this device last.
   return (
     <div className="speech-page">
       <SetTitle title={tr("Voice##settings section")} />
-      {server ? (
-        <>
-          <h2 className="speech-section first">{device}</h2>
-          {mac && <SetGroup>{transcribe}</SetGroup>}
-          <Microphones />
-          <h2 className="speech-section">{tr("Taskdesk server")}</h2>
-          <p className="speech-section-sub">{tr("Kept on the server for all your devices.")}</p>
-          <SetGroup>
-            {!mac && transcribe}
-            {everywhere}
-          </SetGroup>
-        </>
-      ) : (
-        <>
-          <SetGroup>
-            {transcribe}
-            {everywhere}
-          </SetGroup>
-          <Microphones />
-        </>
-      )}
+      <SetGroup>
+        {transcribe}
+        {everywhere}
+      </SetGroup>
+      <Microphones />
       <h2 className="speech-section">{tr("Dictionary")}</h2>
       <Dictionary p={p} save={save} />
     </div>
@@ -464,7 +465,7 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
 
 /** Add, change or remove a cloud speech key. The server tries the key with one second of quiet audio before it keeps it
  *  (POST /api/speech/key answers 422 with the reason), so a key that is saved is a key that works. */
-function KeyDialog({ cloud, url, onClose, onDone }: { cloud: SpeechStatus["cloud"][number]; url: string; onClose: () => void; onDone: (text: string) => Promise<void> }) {
+function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: SpeechStatus["cloud"][number]; url: string; picking?: boolean; onClose: () => void; onDone: (text: string) => Promise<void> }) {
   const tr = useT();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState<"" | "check" | "remove">("");
@@ -474,7 +475,7 @@ function KeyDialog({ cloud, url, onClose, onDone }: { cloud: SpeechStatus["cloud
     setError("");
     try {
       await api.speechKey(cloud.id, value, cloud.id === "custom" ? url : undefined);
-      await onDone(value ? tr("{name} key works and is saved.", { name: cloud.label }) : tr("{name} key removed.", { name: cloud.label }));
+      await onDone(!value ? tr("{name} key removed.", { name: cloud.label }) : picking ? tr("{name} key works. Speech is now transcribed with {name}.", { name: cloud.label }) : tr("{name} key works and is saved.", { name: cloud.label }));
     } catch (e) {
       setError((e as Error).message);
       setBusy("");
@@ -499,7 +500,7 @@ function KeyDialog({ cloud, url, onClose, onDone }: { cloud: SpeechStatus["cloud
         }}
       >
         <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
-        <p className="dialog-lede">{tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
+        <p className="dialog-lede">{picking ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
         <input
           className="set-input speech-key-input"
           type="password"
@@ -508,7 +509,7 @@ function KeyDialog({ cloud, url, onClose, onDone }: { cloud: SpeechStatus["cloud
           autoFocus
           value={key}
           disabled={!!busy}
-          placeholder={cloud.hasKey ? tr("New key") : cloud.key}
+          placeholder={cloud.hasKey ? tr("New key") : tr("Paste your {name} key", { name: cloud.label })}
           onChange={(e) => (setKey(e.target.value), setError(""))}
           aria-label={tr("{name} key", { name: cloud.label })}
         />
@@ -533,7 +534,7 @@ function KeyDialog({ cloud, url, onClose, onDone }: { cloud: SpeechStatus["cloud
                 <Spinner size="sm" label={tr("Checking…")} /> {tr("Checking…")}
               </>
             ) : (
-              tr("Check and save")
+              picking ? tr("Check and use") : tr("Check and save")
             )}
           </Button>
         </div>

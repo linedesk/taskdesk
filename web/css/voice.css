@@ -12,8 +12,6 @@
    switch or the dropdown below it, until the row is too narrow for both. */
 .speech-page { display: contents; }
 .speech-page .set-row > .set-label-2 { flex: 1 1 14rem; }
-.speech-section.first { margin-top: 8px; }
-.speech-section-sub { margin: -8px 0 -4px; color: var(--ink-muted); font-size: var(--fs-sm); }
 .speech-mic-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .speech-mics { list-style: none; margin: 4px 14px 14px; padding: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
 .speech-mics li { position: relative; cursor: grab; touch-action: none; user-select: none; transition: transform 160ms ease; background: var(--surface); display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 12px; }

@@ -42,8 +42,6 @@ export const DE_VOICE: Record<string, string> = {
   "Recommended: a cheap, fast model of your main AI provider.": "Empfohlen: ein günstiges, schnelles Modell deines KI-Hauptanbieters.",
   "{model} (Recommended)": "{model} (Empfohlen)",
   "This browser": "Dieser Browser",
-  "Taskdesk server": "Taskdesk-Server",
-  "Kept on the server for all your devices.": "Auf dem Server gespeichert, für alle deine Geräte.",
   "Changed the microphone order": "Reihenfolge der Mikrofone geändert",
   "Voice input uses the first connected microphone in this list.": "Die Spracheingabe nutzt das erste verbundene Mikrofon dieser Liste.",
   "Look for microphones again": "Erneut nach Mikrofonen suchen",
@@ -81,4 +79,8 @@ export const DE_VOICE: Record<string, string> = {
   'Removing…': 'Wird entfernt…',
   'Remove key': 'Schlüssel entfernen',
   'Check and save': 'Prüfen und speichern',
+  '{name} key works. Speech is now transcribed with {name}.': '{name}-Schlüssel funktioniert. Sprache wird jetzt mit {name} transkribiert.',
+  '{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.': '{name} braucht deinen API-Schlüssel. Taskdesk probiert ihn mit einer Sekunde stiller Aufnahme aus und wechselt erst zu {name}, wenn {name} ihn annimmt.',
+  'Check and use': 'Prüfen und verwenden',
+  'Paste your {name} key': 'Deinen {name}-Schlüssel einfügen',
 };
