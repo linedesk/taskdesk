@@ -838,7 +838,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
                   key={o.id}
                   role="menuitemradio"
                   aria-checked={orderBy === o.id}
-                  className={orderBy === o.id ? "on" : ""}
                   data-tip={tr(o.tip)}
                   onClick={() => {
                     setOrderBy(o.id);

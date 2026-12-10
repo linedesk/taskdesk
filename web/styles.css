@@ -2565,12 +2565,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-toggle.on { background: var(--action); color: var(--on-action); border-color: var(--action); }
 .is-menu-wrap { position: relative; }
 .is-menu { top: 34px; }
-/* Order (Linear's Display › Ordering): opens to the right of its button. */
-.is-order-wrap { position: relative; }
-.is-order.on { color: var(--ink); background: var(--surface-hover); }
-.is-order-menu { left: 0; right: auto; min-width: 200px; }
-.is-order-menu > button > span:first-of-type { flex: 1; }
-.is-order-def { font-size: var(--fs-2xs); color: var(--ink-faint); }
 .is-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 18px 8px; }
 .is-tabs { display: contents; }
 .is-chip-input { height: 26px; width: 140px; padding: 0 10px; border: 1px solid var(--line-soft); border-radius: 13px; font: inherit; font-size: var(--fs-xs); background: var(--surface); color: var(--ink); outline: 0; }
@@ -3183,11 +3177,9 @@ a.ib-at:hover { text-decoration: underline; }
   .is-grow { flex-wrap: wrap; }
   .is-detail { margin: 0 12px 12px; }
   .is-prop { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
-  .is-order-menu { left: auto; right: 0; }
 }
 @container todos (max-width: 420px) {
   .is-count { display: none; }
-  .is-order-lbl { display: none; }
   .is-add-key { display: none; }
   .is-top .is-beside { display: none; }
 }
