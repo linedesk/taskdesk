@@ -60,7 +60,7 @@ export function customUrl(typed: string): string {
 }
 
 /** The request for one provider. Pure (tested): the form fields each API takes, the person's words as key terms. */
-export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language: string, words: string[]): { url: string; init: RequestInit } {
+export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean } = {}): { url: string; init: RequestInit } {
   const model = c.model || DEFAULT_MODELS[c.provider];
   const form = new FormData();
   const file = () => form.set('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
@@ -81,6 +81,9 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
       form.set('format', 'true');
     }
     for (const t of terms) form.append('keyterm', t);
+    // xAI has its own filler-word and silence handling: it follows the person's switches (Taskdesk does both itself too).
+    form.set('filler_words', String(opts.removeFillers === false));
+    if (opts.filterSilence === false) form.set('vad_threshold', '0');
   } else {
     form.set('response_format', 'json');
     if (language !== 'auto') form.set('language', language);
@@ -104,10 +107,10 @@ export async function checkCustomHost(url: string, shared = isMultiplayer(), loo
 }
 
 /** Transcribes a WAV with the person's cloud choice. */
-export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[]): Promise<string> {
+export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean } = {}): Promise<string> {
   const key = cloudKey(c.provider, person);
   if (!key && c.provider !== 'custom') throw new Error(`Add your ${CLOUD_LABELS[c.provider]} key in Settings › Voice.`);
-  const { url, init } = cloudRequest(c, key, wav, language, words);
+  const { url, init } = cloudRequest(c, key, wav, language, words, opts);
   const custom = c.provider === 'custom';
   if (custom) await checkCustomHost(url);
   // A custom address follows no redirect (it could lead to an internal one) and its answer stays out of the error.

@@ -409,7 +409,7 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
     }
   } else if (r.engine === 'cloud' && p.cloud) {
     if (p.filterSilence && !hasSpeech(wav)) return '';
-    text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words);
+    text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words, { removeFillers: p.removeFillers, filterSilence: p.filterSilence });
   } else text = await legacyTranscribe(wav, /^(de|en)$/.test(lang) ? lang : 'auto', opts);
   return finishText(text, p, lang);
 }

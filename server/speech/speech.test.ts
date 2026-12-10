@@ -70,6 +70,22 @@ test('cloud: each provider gets its own address, key header and fields', () => {
   assert.equal((oa.init.headers as Record<string, string>).authorization, 'Bearer k');
   assert.equal((oa.init.body as FormData).get('model'), 'gpt-transcribe');
   assert.equal((oa.init.body as FormData).get('language'), 'de');
+  // xAI: language with format, keyterms, its own filler and silence switches, and the file as the last part.
+  const xa = cloudRequest({ provider: 'xai' }, 'k', wav, 'de', ['Taskdesk'], { removeFillers: true, filterSilence: false });
+  const xf = xa.init.body as FormData;
+  assert.equal(xa.url, 'https://api.x.ai/v1/stt');
+  assert.equal((xa.init.headers as Record<string, string>).authorization, 'Bearer k');
+  assert.equal(xf.get('model'), 'grok-voice-transcribe-2.0');
+  assert.equal(xf.get('language'), 'de');
+  assert.equal(xf.get('format'), 'true');
+  assert.deepEqual(xf.getAll('keyterm'), ['Taskdesk']);
+  assert.equal(xf.get('filler_words'), 'false');
+  assert.equal(xf.get('vad_threshold'), '0');
+  assert.equal([...xf.keys()].at(-1), 'file');
+  const xa2 = cloudRequest({ provider: 'xai' }, 'k', wav, 'auto', [], { removeFillers: false });
+  assert.equal((xa2.init.body as FormData).get('format'), null);
+  assert.equal((xa2.init.body as FormData).get('filler_words'), 'true');
+  assert.equal((xa2.init.body as FormData).get('vad_threshold'), null);
   const el = cloudRequest({ provider: 'elevenlabs' }, 'k', wav, 'auto', ['Taskdesk', 'a very long phrase with far too many words in it']);
   assert.equal((el.init.headers as Record<string, string>)['xi-api-key'], 'k');
   assert.deepEqual((el.init.body as FormData).getAll('keyterms'), ['Taskdesk']);

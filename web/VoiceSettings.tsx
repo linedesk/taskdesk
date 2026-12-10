@@ -16,16 +16,16 @@ import { Bars, VOICE_SETTING } from "./Voice.tsx";
 import { downloadPercent, formatSize, speechLanguageChoices } from "./speech.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
-const XaiMark = () => (
-  // design-lint: allow (the brand mark of xAI, another product)
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-    <path d="M4 4l16 16M20 4l-6.5 6.5M4 20l6.5-6.5" />
+const GrokMark = () => (
+  // design-lint: allow (the Grok brand mark, from lobehub/lobe-icons, MIT)
+  <svg className="logo logo-grok" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+    <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" />
   </svg>
 );
 const CLOUD_ICON: Record<SpeechCloudId, () => React.ReactNode> = {
   openai: () => <Logo kind="codex" />,
   openrouter: () => <Logo kind="openrouter" />,
-  xai: () => <XaiMark />,
+  xai: () => <GrokMark />,
   elevenlabs: () => <img src="/connectors/elevenlabs.svg" width={16} height={16} alt="" />,
   custom: () => <I.server />,
 };
