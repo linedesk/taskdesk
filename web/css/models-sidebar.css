@@ -2,19 +2,25 @@
    then the vendors on the left and the picked vendor's accounts and providers on the right. Below 720 px of page
    width (the preview pane, settings beside the chat, a phone) the vendor list becomes a strip of chips above. */
 
-.mtop { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
-.mtop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; min-height: 48px; }
-.mtop-row + .mtop-row { border-top: 1px solid var(--line); }
-.mtop-row .seg { margin: 0; flex: 0 0 auto; }
-.mtop-label { font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; }
-.mtop-pair { display: inline-flex; align-items: center; gap: 8px; }
-.mtop-pair + .mtop-pair { margin-left: 8px; }
-.mtop-label[data-tip] { text-decoration: underline dotted var(--ink-faint); text-underline-offset: 3px; cursor: help; }
+/* One grid: the labels in one column, the controls in the next, one setting per line. Every control has the same
+   height, corner and ring (the model button, the segmented choices, the subscription chips). */
+.mtop { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 24px; padding: 0 16px; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
+.mtop-line { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: 12px 0; }
+.mtop-line + .mtop-line { border-top: 1px solid var(--line-soft); }
+.mtop-label { display: inline-flex; align-items: center; gap: 5px; min-height: var(--control-h-sm); font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; }
+.mtop-info { display: inline-flex; color: var(--ink-faint); cursor: help; }
+.mtop-info:hover { color: var(--ink-muted); }
+.mtop-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.mtop-stack { flex-direction: column; align-items: flex-start; gap: 10px; }
+.mtop .seg { margin: 0; flex: 0 0 auto; height: var(--control-h-sm); padding: 2px; box-sizing: border-box; border-radius: var(--radius-sm); }
+.mtop .seg button { height: 100%; padding: 0 12px; font-size: var(--fs-sm); border-radius: calc(var(--radius-sm) - 2px); }
+.mtop .models-select { padding: 0 10px 0 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
+.mtop .models-select:hover { background: var(--surface-hover); }
 
 /* The subscription chips (SubChips.tsx): dragged to reorder. The number turns into a grip on hover or focus; a lifted
    chip floats with a shadow while the others slide aside. "Most room left" shows the live order, slightly greyed. */
 .msubs { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.msub { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 10px 0 6px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.msub { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 12px 0 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .msub:hover { box-shadow: 0 0 0 1px var(--ink-faint); }
 .msub:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), var(--focus-ring); }
 .msub-n { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; line-height: 1; }
@@ -70,7 +76,11 @@
   .mside .mside-item.on { border-color: var(--ink); background: var(--ink); color: var(--surface); }
   .mside .mside-item.on .mside-n { color: inherit; opacity: 0.7; }
   .mside .mside-name { flex: none; }
-  .mtop-pair { width: 100%; }
-  .mtop-pair + .mtop-pair { margin-left: 0; }
-  .mtop-pair > .mtop-label { min-width: 8.5em; }
+}
+
+/* A phone or a narrow pane: each label above its control. */
+@container mpage (max-width: 480px) {
+  .mtop { grid-template-columns: minmax(0, 1fr); }
+  .mtop-line { gap: 6px; }
+  .mtop-label { min-height: 0; }
 }

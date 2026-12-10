@@ -11,6 +11,7 @@ import {
 } from "react";
 import { api, logoKey, type Fallback, type ProviderStatus } from "./api.ts";
 import { Logo } from "./Logo.tsx";
+import { I } from "./icons.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
 import { record } from "./undo.ts";
@@ -136,11 +137,14 @@ export const SubscriptionOrder = forwardRef<
       : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.");
   if (compact)
     return (
-      <div className="mtop-row msubs-row">
-        <span className="mtop-pair">
-          <span className="mtop-label" data-tip={note}>
-            {tr("Your subscriptions")}
+      <div className="mtop-line">
+        <span className="mtop-label">
+          {tr("Subscriptions")}
+          <span className="mtop-info" data-tip={note} aria-label={note} role="img">
+            <I.info />
           </span>
+        </span>
+        <span className="mtop-ctl mtop-stack">
           <Segmented
             as="span"
             label={tr("Which subscription goes next")}
@@ -148,8 +152,8 @@ export const SubscriptionOrder = forwardRef<
             onChange={pick}
             options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
           />
+          <SubChips ids={fb.by === "room" ? byRoom(ready, roomFor) : ready} auto={fb.by === "room"} providers={providers} room={roomFor} onOrder={reorder} />
         </span>
-        <SubChips ids={fb.by === "room" ? byRoom(ready, roomFor) : ready} auto={fb.by === "room"} providers={providers} room={roomFor} onOrder={reorder} />
       </div>
     );
   return (

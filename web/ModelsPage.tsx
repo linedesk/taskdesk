@@ -553,9 +553,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       </div>
 
       <div className="mtop">
-        <div className="mtop-row">
-          <span className="mtop-pair">
-            <span className="mtop-label">{tr('New tasks use')}</span>
+        <div className="mtop-line">
+          <span className="mtop-label">{tr('New tasks use')}</span>
+          <span className="mtop-ctl">
             <span className="rowmenu">
               <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('The model new tasks start on · M')} aria-haspopup="dialog">
                 {current && (() => {
@@ -572,13 +572,15 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
               )}
             </span>
           </span>
-          {isAutoPick(current) && (
-            <span className="mtop-pair">
-              <span className="mtop-label">{tr('Automatic leans to')}</span>
+        </div>
+        {isAutoPick(current) && (
+          <div className="mtop-line">
+            <span className="mtop-label">{tr('Automatic leans to')}</span>
+            <span className="mtop-ctl">
               <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
             </span>
-          )}
-        </div>
+          </div>
+        )}
         <SubscriptionOrder compact claudeRoom={claudeRoom} ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
       </div>
 
