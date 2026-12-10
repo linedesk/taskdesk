@@ -114,12 +114,12 @@ for _ in $(seq 1 60); do [ "$(running)" -ge 1 ] && break; sleep 1; done
 ok "$FROM_V runs"
 
 if [ $UPDATE = yes ]; then
-  # The app checks a minute after its start, then every 5 minutes.
-  for _ in $(seq 1 120); do
+  # The app checks a minute after its start, then every 5 minutes (a check GitHub refuses waits for the next one).
+  for _ in $(seq 1 200); do
     ls -d "$CACHE"/update.*/Taskdesk.app >/dev/null 2>&1 && grep -q 'Detected this as an install request' "$CACHE/ShipIt_stderr.log" 2>/dev/null && break
     sleep 5
   done
-  ls -d "$CACHE"/update.*/Taskdesk.app >/dev/null 2>&1 || fail "the app did not download an update within 10 min"
+  grep -q "Detected this as an install request" "$CACHE/ShipIt_stderr.log" 2>/dev/null || fail "the app did not download and stage an update within 16 min"
   ok "update downloaded"
   sleep 5
 else
