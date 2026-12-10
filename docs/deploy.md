@@ -153,7 +153,7 @@ a new server** (N) › **Create my server** (C).
    | Provider | Where | Access |
    | --- | --- | --- |
    | Hetzner | [Console](https://console.hetzner.com/) › your project › Security › API tokens | Read & Write |
-   | DigitalOcean | [API tokens](https://cloud.digitalocean.com/account/api/tokens) | Full, or custom: `droplet:create`, `droplet:read`, `ssh_key:create`, `ssh_key:read`, `regions:read`, `sizes:read`, `image:read` |
+   | DigitalOcean | [API tokens](https://cloud.digitalocean.com/account/api/tokens) | Full, or custom: `droplet:create`, `droplet:read`, `ssh_key:create`, `ssh_key:read`, `tag:create`, `regions:read`, `sizes:read`, `image:read` |
    | Vultr | [Account › API](https://my.vultr.com/settings/#settingsapi) | The API key; allow this computer's IP address under Access Control |
    | Akamai (Linode) | [API tokens](https://cloud.linode.com/profile/tokens) | Linodes: Read/Write |
    | Hostinger | [hPanel › Profile › API](https://hpanel.hostinger.com/profile/api) | The API token |
@@ -176,6 +176,17 @@ The API token stays in the desktop app's own process: it goes only to the provid
 the server exists (or you go back, or close the window), and is never written to disk, logged, or sent to a Taskdesk
 server or the setup relay. Errors come in plain words: a refused token, a token that may only read, the account's
 server limit, a size sold out in a region, a missing payment method.
+
+**One server per Create.** A server costs money, so one Create never makes two. The app runs one Create at a time:
+the button turns off at the first click, and while it runs a second click, a reload, another Create my server or the
+setup agent's request only shows the running one. Closing the window does not stop it: the server is still saved for
+the setup page. None of these providers offers an idempotency key on its create call, so every Create gets a request
+id instead. The app keeps it on disk (`create-pending.json` in the app's data folder, with the setup token, never
+the API token) until the server is handed to the setup page, and the server carries it (a Hetzner label, a
+DigitalOcean, Vultr or Akamai tag `taskdesk-req-…`, the name of Hostinger's script). When the provider's answer gets
+lost (a timeout, the app closed halfway), the next Create first looks for the server with that id and uses it. If the
+provider cannot say, nothing new is created. An unfinished try at another provider shows at the top of the page, and
+Create stays off until you create at that provider again or choose **Forget it** (F) after you checked its console.
 
 **Hostinger** sells a VPS as a plan paid for months ahead, so the app buys nothing there: buy the VPS in hPanel, leave
 it without an operating system, then pick Hostinger here. The app lists the VPS that wait for their setup and sets

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const cc = require('./cloudcreate.cjs');
-const { createFlow } = require('./createflow.cjs');
+const { createFlow, memoryStore } = require('./createflow.cjs');
 
 // Made at run time, so the secret scan does not take a made-up token for a real one.
 const TOKEN = ['dop', 'v1', 'fake' + 'x'.repeat(16) + 'SECRET'].join('_');
@@ -189,4 +189,208 @@ test('a preset from the app: the provider opens at its token step, the size is p
   flow.start();
   assert.equal(last().step, 'provider');
   assert.equal(last().soon[0].name, 'Taskdesk hosting');
+});
+
+// ---------- one server per Create (PR #650 review: overlapping Creates made two billable servers) ----------
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { fileStore } = require('./createflow.cjs');
+
+/** A DigitalOcean account that keeps its droplets: POST makes one (with its tags), GET by tag finds it. `drop` drops
+ *  the answer of the next N create calls after the droplet is made (a timeout), `hideFor` keeps a new droplet out of
+ *  the list for N lookups (the API is a moment behind). */
+function doAccount({ drop = 0, hideFor = 0, refuse = null } = {}) {
+  const droplets = [];
+  const calls = [];
+  let hidden = 0;
+  const http = async (method, p, body) => {
+    calls.push({ method, path: p, body });
+    if (p.startsWith('/regions')) return { regions: [{ slug: 'fra1', name: 'Frankfurt 1', available: true }] };
+    if (p.startsWith('/sizes')) return { sizes: [{ slug: 's-4vcpu-8gb', vcpus: 4, memory: 8192, disk: 160, price_monthly: 48, regions: ['fra1'], available: true }] };
+    if (method === 'POST' && p === '/droplets') {
+      await new Promise((r) => setTimeout(r, 5));
+      if (refuse) throw refuse;
+      const d = { id: 100 + droplets.length, name: body.name, tags: body.tags, networks: { v4: [{ type: 'public', ip_address: `192.0.2.${100 + droplets.length}` }] } };
+      droplets.push(d);
+      hidden = hideFor;
+      if (drop > 0) {
+        drop--;
+        throw new cc.ProviderError('network', 'DigitalOcean cannot be reached from this computer right now.');
+      }
+      return { droplet: { id: d.id } };
+    }
+    if (method === 'GET' && p.startsWith('/droplets?tag_name=')) {
+      if (hidden > 0) {
+        hidden--;
+        return { droplets: [] };
+      }
+      const tag = decodeURIComponent(p.split('tag_name=')[1].split('&')[0]);
+      return { droplets: droplets.filter((d) => (d.tags || []).includes(tag)) };
+    }
+    const one = /^\/droplets\/(\d+)$/.exec(p);
+    if (one) return { droplet: { status: 'new', ...droplets.find((d) => String(d.id) === one[1]) } };
+    throw new Error(`no route ${method} ${p}`);
+  };
+  return { http, calls, droplets, posts: () => calls.filter((c) => c.method === 'POST' && c.path === '/droplets').length };
+}
+
+function flowWith(account, { store, makeToken } = {}) {
+  const models = [];
+  const created = [];
+  let n = 0;
+  const flow = createFlow({
+    emit: (m) => models.push(structuredClone(m)),
+    makeToken: makeToken || (async () => `tdc1_CLAIM${++n}`),
+    userData: (claim, kind) => `${kind}:${claim}`,
+    publicKeys: () => [],
+    tz: 'Europe/Berlin',
+    http: () => account.http,
+    onCreated: (r) => created.push(r),
+    wait: async () => {},
+    ...(store ? { store } : {}),
+  });
+  return { flow, models, created, last: () => models.at(-1) };
+}
+
+async function toPlan(flow) {
+  flow.start({ provider: 'digitalocean' });
+  await flow.act('token', q(''), async () => TOKEN);
+}
+
+const tmpStore = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-create-'));
+  return { file: path.join(dir, 'create-pending.json'), dir };
+};
+
+test('a double click (makeToken still pending) makes one server', async () => {
+  const account = doAccount();
+  let release;
+  const slow = new Promise((r) => (release = r));
+  const { flow, created, last } = flowWith(account, { makeToken: async () => (await slow, 'tdc1_SLOW') });
+  await toPlan(flow);
+  const a = flow.act('create');
+  const b = flow.act('create'); // the second click, while the first waits for its setup token
+  assert.equal(last().step, 'creating', 'the page leaves the plan at once: no Create button to press again');
+  assert.equal(last().creating, true);
+  release();
+  await Promise.all([a, b]);
+  assert.equal(account.posts(), 1);
+  assert.equal(created.length, 1);
+  assert.equal(account.droplets.length, 1);
+});
+
+test('two windows at once: a second Create my server and its Create while one runs change nothing', async () => {
+  const account = doAccount();
+  const { flow, created, last } = flowWith(account);
+  await toPlan(flow);
+  const first = flow.act('create');
+  // The setup agent's POST /api/setup/create-server (or a reload) opens the page again with another preset.
+  flow.start({ provider: 'hetzner' });
+  assert.equal(last().step, 'creating', 'the running Create keeps its page');
+  assert.equal(last().provider, 'digitalocean');
+  const second = flow.act('create');
+  assert.equal(await flow.act('back'), undefined, 'no Back while it runs');
+  assert.equal(await flow.act('cancel'), undefined, 'no Cancel while it runs');
+  flow.leave(); // the window closed: the server must not get lost
+  await Promise.all([first, second]);
+  assert.equal(account.posts(), 1);
+  assert.equal(created.length, 1, 'handed over although the window closed');
+  assert.equal(created[0].server.id, '100');
+  assert.equal(flow.hasToken(), false);
+});
+
+test('a dropped answer: the server made anyway is found and used, never a second one', async () => {
+  const account = doAccount({ drop: 1 });
+  const { flow, created } = flowWith(account);
+  await toPlan(flow);
+  await flow.act('create');
+  assert.equal(account.posts(), 1);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].server.id, '100');
+  const post = account.calls.find((c) => c.method === 'POST');
+  assert.equal(post.body.tags.length, 1);
+  assert.match(post.body.tags[0], /^taskdesk-req-[0-9a-f]{16}$/);
+});
+
+test('retry after a dropped answer the provider does not list yet: the same request, the same setup token, one server', async () => {
+  const account = doAccount({ drop: 1, hideFor: 1 });
+  const { file } = tmpStore();
+  const store = fileStore(file);
+  const { flow, created, last } = flowWith(account, { store });
+  await toPlan(flow);
+  await flow.act('create');
+  assert.equal(created.length, 0);
+  assert.equal(last().step, 'plan');
+  assert.match(last().error, /may have made the server anyway/);
+  const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(rec.sent, true);
+  assert.equal(rec.provider, 'digitalocean');
+  assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(TOKEN), 'no provider token on disk');
+  assert.equal(last().pending.same, true);
+  // Create again: it looks first, finds the droplet of the first try, makes none.
+  await flow.act('create');
+  assert.equal(account.posts(), 1);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].server.id, '100');
+  assert.equal(created[0].claim, rec.claim, 'the setup token inside that server');
+  assert.equal(fs.existsSync(file), false, 'done: the record goes');
+});
+
+test('the app closed halfway: after a restart Create finds the server of the try before', async () => {
+  const account = doAccount();
+  const { file } = tmpStore();
+  // The first run: the record says the create call went out (the app quit before the answer).
+  fileStore(file).write({ id: 'ab12cd34ef567890', provider: 'digitalocean', claim: 'tdc1_EARLIER', at: 1, sent: true });
+  account.droplets.push({ id: 7, name: 'taskdesk', tags: ['taskdesk-req-ab12cd34ef567890'], networks: { v4: [{ type: 'public', ip_address: '192.0.2.7' }] } });
+  const { flow, created, last } = flowWith(account, { store: fileStore(file) });
+  await toPlan(flow);
+  assert.equal(last().pending.provider, 'digitalocean');
+  assert.equal(last().pending.sent, true);
+  await flow.act('create');
+  assert.equal(account.posts(), 0);
+  assert.equal(created[0].server.id, '7');
+  assert.equal(created[0].claim, 'tdc1_EARLIER');
+});
+
+test('an unfinished try at another provider blocks Create there until it is checked; Forget it clears it', async () => {
+  const account = doAccount();
+  const store = memoryStore();
+  store.write({ id: 'ab12cd34ef567890', provider: 'hetzner', claim: 'tdc1_X', at: 1, sent: true });
+  const { flow, created, last } = flowWith(account, { store });
+  await toPlan(flow);
+  assert.equal(last().pending.same, false);
+  await flow.act('create');
+  assert.equal(account.posts(), 0);
+  assert.match(last().error, /at Hetzner did not finish/);
+  await flow.act('forget');
+  assert.equal(last().pending, null);
+  await flow.act('create');
+  assert.equal(account.posts(), 1);
+  assert.equal(created.length, 1);
+});
+
+test('a sure refusal (422) leaves no record: the next Create is a new request', async () => {
+  const account = doAccount({ refuse: new cc.ProviderError('other', 'DigitalOcean answered with an error (422).', 422) });
+  const store = memoryStore();
+  const { flow, last } = flowWith(account, { store });
+  await toPlan(flow);
+  await flow.act('create');
+  assert.equal(store.read(), null);
+  assert.doesNotMatch(last().error, /may have made/);
+  // A lookup that cannot answer never leads to a blind create.
+  store.write({ id: 'ab12cd34ef567890', provider: 'digitalocean', claim: 'tdc1_X', at: 1, sent: true });
+  const broken = doAccount();
+  const inner = broken.http;
+  broken.http = async (m, p, b) => {
+    if (p.startsWith('/droplets?tag_name=')) throw new cc.ProviderError('network', 'down');
+    return inner(m, p, b);
+  };
+  const f2 = flowWith(broken, { store });
+  await toPlan(f2.flow);
+  await f2.flow.act('create');
+  assert.equal(broken.posts(), 0);
+  assert.ok(store.read(), 'kept for the next try');
 });

@@ -1861,6 +1861,8 @@ function openCreate(preset) {
     userData: (claim, kind) => setupClaim.userData(claim, kind),
     publicKeys,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    // One Create at a time, kept across a restart: the request id that finds the server of an unfinished try.
+    store: createFlowMod.fileStore(path.join(app.getPath('userData'), 'create-pending.json')),
     onCreated: ({ claim, server: made, dropScript }) => {
       console.log(`[create] created a server at ${made.provider}`);
       const cloud = { provider: made.provider, id: made.id, name: made.name, ip: made.ip, consoleUrl: made.consoleUrl };
@@ -1878,6 +1880,7 @@ async function createAction({ action, params }) {
   if (action === 'opentoken') return void shell.openExternal(p.tokenUrl);
   if (action === 'buy' && p.buyUrl) return void shell.openExternal(p.buyUrl);
   if (action === 'other') {
+    if (createFlow.creating()) return;
     createFlow.leave();
     createShown = false;
     return openSetup(await setupClaim.makeToken(), { trusted: true, fresh: true });

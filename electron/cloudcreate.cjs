@@ -22,6 +22,28 @@ const crypto = require('node:crypto');
 /** The server's name at the provider (Hetzner adds -2, -3 when the project has one already). */
 const NAME = 'taskdesk';
 
+// ---------- one server per Create: the request id ----------
+//
+// None of these providers takes an idempotency key or client token on its create call (checked 2026-12: Hetzner,
+// DigitalOcean, Vultr, Akamai and Hostinger document none). So every Create gets a request id (createflow.cjs keeps it
+// on disk until the server exists), the new server carries it (a Hetzner label, a DigitalOcean/Vultr/Akamai tag, the
+// name of Hostinger's post-install script), and a retry after a create call that may have reached the provider looks
+// for that server first (`find`) and takes it instead of making a second, billable one.
+
+/** A new request id: 16 hex characters (fits every provider's label and tag rules). */
+const newRequestId = (random = (n) => crypto.randomBytes(n)) => random(8).toString('hex');
+/** The tag (DigitalOcean, Vultr, Akamai) or label value (Hetzner) that marks the server of one request. */
+const requestTag = (id) => `taskdesk-req-${id}`;
+const validRequestId = (id) => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id);
+const hasTag = (tags, id) => Array.isArray(tags) && tags.map(String).includes(requestTag(id));
+
+/** An error after which the create call may still have reached the provider (no answer, a timeout, a 5xx). */
+function mayHaveMade(err) {
+  if (!(err instanceof ProviderError)) return true;
+  if (err.kind === 'network') return true;
+  return !err.status || err.status >= 500 || err.status === 408 || err.status === 429;
+}
+
 // ---------- sizes: what Taskdesk needs ----------
 
 /** The three sizes the page offers; `rec` is the default (docs/deploy.md: 4 vCPU / 8 GB, 2 / 4 the least). */
@@ -268,11 +290,11 @@ const hetzner = {
       throw err;
     }
   },
-  async create(http, { region, size, userData, keyId }) {
+  async create(http, { region, size, userData, keyId, requestId }) {
     for (let n = 1; ; n++) {
       const name = n === 1 ? NAME : `${NAME}-${n}`;
       try {
-        const r = await http('POST', '/servers', { name, server_type: size, image: 'ubuntu-24.04', location: region, user_data: userData, start_after_create: true, labels: { taskdesk: 'server' }, ...(keyId != null ? { ssh_keys: [keyId] } : {}) });
+        const r = await http('POST', '/servers', { name, server_type: size, image: 'ubuntu-24.04', location: region, user_data: userData, start_after_create: true, labels: { taskdesk: 'server', ...(requestId ? { 'taskdesk-request': requestId } : {}) }, ...(keyId != null ? { ssh_keys: [keyId] } : {}) });
         return { id: String(r.server.id), name, ip: r.server.public_net?.ipv4?.ip || '' };
       } catch (err) {
         // A server of this name in the project already (uniqueness_error on the name): the next name.
@@ -284,6 +306,12 @@ const hetzner = {
   async server(http, id) {
     const s = (await http('GET', `/servers/${encodeURIComponent(id)}`)).server;
     return { status: s.status, ip: s.public_net?.ipv4?.ip || '' };
+  },
+  /** The server of one request (its label), or null. */
+  async find(http, { requestId }) {
+    const r = await http('GET', `/servers?label_selector=${encodeURIComponent(`taskdesk-request=${requestId}`)}`);
+    const s = (r.servers || []).find((x) => x.labels && x.labels['taskdesk-request'] === requestId);
+    return s ? { id: String(s.id), name: s.name || NAME, ip: s.public_net?.ipv4?.ip || '' } : null;
   },
 };
 
@@ -308,8 +336,8 @@ const digitalocean = {
   kind: 'create',
   currency: 'USD',
   tokenUrl: 'https://cloud.digitalocean.com/account/api/tokens',
-  tokenHelp: 'Generate New Token. Full access, or custom scopes: droplet create and read, ssh_key create and read, regions, sizes and image read.',
-  scopes: 'droplet:create, droplet:read, ssh_key:create, ssh_key:read, regions:read, sizes:read, image:read',
+  tokenHelp: 'Generate New Token. Full access, or custom scopes: droplet create and read, ssh_key create and read, tag create (marks the new droplet), regions, sizes and image read.',
+  scopes: 'droplet:create, droplet:read, ssh_key:create, ssh_key:read, tag:create, regions:read, sizes:read, image:read',
   consoleUrl: (id) => `https://cloud.digitalocean.com/droplets/${encodeURIComponent(id)}`,
   async catalog(http) {
     const [reg, siz] = await Promise.all([http('GET', '/regions?per_page=200'), http('GET', '/sizes?per_page=200')]);
@@ -327,13 +355,18 @@ const digitalocean = {
       return (await http('GET', `/account/keys/${encodeURIComponent(key.md5)}`)).ssh_key.id;
     }
   },
-  async create(http, { region, size, userData, keyId }) {
-    const r = await http('POST', '/droplets', { name: NAME, region, size, image: 'ubuntu-24-04-x64', user_data: userData, monitoring: true, ipv6: true, tags: [], ...(keyId != null ? { ssh_keys: [keyId] } : {}) });
+  async create(http, { region, size, userData, keyId, requestId }) {
+    const r = await http('POST', '/droplets', { name: NAME, region, size, image: 'ubuntu-24-04-x64', user_data: userData, monitoring: true, ipv6: true, tags: requestId ? [requestTag(requestId)] : [], ...(keyId != null ? { ssh_keys: [keyId] } : {}) });
     return { id: String(r.droplet.id), name: NAME, ip: '' };
   },
   async server(http, id) {
     const d = (await http('GET', `/droplets/${encodeURIComponent(id)}`)).droplet;
     return { status: d.status, ip: (d.networks?.v4 || []).find((n) => n.type === 'public')?.ip_address || '' };
+  },
+  async find(http, { requestId }) {
+    const r = await http('GET', `/droplets?tag_name=${encodeURIComponent(requestTag(requestId))}&per_page=200`);
+    const d = (r.droplets || []).find((x) => hasTag(x.tags, requestId));
+    return d ? { id: String(d.id), name: d.name || NAME, ip: (d.networks?.v4 || []).find((n) => n.type === 'public')?.ip_address || '' } : null;
   },
 };
 
@@ -360,16 +393,21 @@ const vultr = {
     if (have) return have.id;
     return (await http('POST', '/ssh-keys', { name: `taskdesk ${key.md5.slice(0, 11)}`, ssh_key: key.publicKey })).ssh_key.id;
   },
-  async create(http, { region, size, userData, keyId }) {
+  async create(http, { region, size, userData, keyId, requestId }) {
     const os = await http('GET', '/os?per_page=500');
     const ubuntu = (os.os || []).find((o) => /^Ubuntu 24\.04( LTS)? x64$/i.test(o.name));
     if (!ubuntu) throw new ProviderError('other', 'Vultr does not list Ubuntu 24.04 right now. Try again later or pick another provider.');
-    const r = await http('POST', '/instances', { region, plan: size, os_id: ubuntu.id, label: NAME, hostname: NAME, user_data: b64(userData), enable_ipv6: true, backups: 'disabled', ...(keyId != null ? { sshkey_id: [keyId] } : {}) });
+    const r = await http('POST', '/instances', { region, plan: size, os_id: ubuntu.id, label: NAME, hostname: NAME, user_data: b64(userData), enable_ipv6: true, backups: 'disabled', ...(requestId ? { tags: [requestTag(requestId)] } : {}), ...(keyId != null ? { sshkey_id: [keyId] } : {}) });
     return { id: String(r.instance.id), name: NAME, ip: realIp(r.instance.main_ip) };
   },
   async server(http, id) {
     const i = (await http('GET', `/instances/${encodeURIComponent(id)}`)).instance;
     return { status: i.status, ip: realIp(i.main_ip) };
+  },
+  async find(http, { requestId }) {
+    const r = await http('GET', `/instances?tag=${encodeURIComponent(requestTag(requestId))}&per_page=500`);
+    const i = (r.instances || []).find((x) => hasTag(x.tags, requestId));
+    return i ? { id: String(i.id), name: i.label || NAME, ip: realIp(i.main_ip) } : null;
   },
 };
 const realIp = (ip) => (ip && ip !== '0.0.0.0' ? String(ip) : '');
@@ -402,11 +440,11 @@ const linode = {
   async addKey() {
     return null; // Linode takes the public key itself (authorized_keys), no key object.
   },
-  async create(http, { region, size, userData, key }) {
+  async create(http, { region, size, userData, key, requestId }) {
     for (let n = 1; ; n++) {
       const name = n === 1 ? NAME : `${NAME}-${n}`;
       try {
-        const r = await http('POST', '/linode/instances', { region, type: size, image: 'linode/ubuntu24.04', label: name, root_pass: randomPassword(), booted: true, metadata: { user_data: b64(userData) }, ...(key ? { authorized_keys: [key.publicKey] } : {}) });
+        const r = await http('POST', '/linode/instances', { region, type: size, image: 'linode/ubuntu24.04', label: name, root_pass: randomPassword(), booted: true, metadata: { user_data: b64(userData) }, ...(requestId ? { tags: [requestTag(requestId)] } : {}), ...(key ? { authorized_keys: [key.publicKey] } : {}) });
         return { id: String(r.id), name, ip: (r.ipv4 || [])[0] || '' };
       } catch (err) {
         // A Linode of this label already: the next label.
@@ -418,6 +456,11 @@ const linode = {
   async server(http, id) {
     const l = await http('GET', `/linode/instances/${encodeURIComponent(id)}`);
     return { status: l.status, ip: (l.ipv4 || [])[0] || '' };
+  },
+  async find(http, { requestId }) {
+    const r = await http('GET', '/linode/instances?page_size=500');
+    const l = (r.data || []).find((x) => hasTag(x.tags, requestId));
+    return l ? { id: String(l.id), name: l.label || NAME, ip: (l.ipv4 || [])[0] || '' } : null;
   },
 };
 
@@ -444,17 +487,19 @@ const hostinger = {
       .filter((v) => v.state === 'initial')
       .map((v) => ({ id: String(v.id), hostname: v.hostname || '', plan: v.plan || '', vcpus: v.cpus, memGb: Math.round((v.memory || 0) / 1024), diskGb: Math.round((v.disk || 0) / 1024), dataCenter: v.data_center_id, ip: (v.ipv4 || [])[0]?.address || '' }));
   },
-  async setup(http, { vps, userData, key }) {
+  async setup(http, { vps, userData, key, requestId, retry = false }) {
     const templates = await http('GET', '/api/vps/v1/templates');
     const ubuntu = (Array.isArray(templates) ? templates : templates.data || []).find((t) => /^Ubuntu 24\.04( LTS)?$/i.test(String(t.name).trim()));
     if (!ubuntu) throw new ProviderError('other', 'Hostinger does not offer plain Ubuntu 24.04 for this VPS right now. Set it up in hPanel instead, with the user data from the setup page.');
     let dc = vps.dataCenter;
     if (!dc) dc = ((await http('GET', '/api/vps/v1/data-centers')) || [])[0]?.id;
-    const script = await http('POST', '/api/vps/v1/post-install-scripts', { name: 'Taskdesk setup', content: userData });
+    // A retry of the same request takes the script of the try before (same name) instead of a second one.
+    const script = (retry && requestId && (await hostingerScript(http, requestId))) || (await http('POST', '/api/vps/v1/post-install-scripts', { name: scriptName(requestId), content: userData }));
     try {
       await http('POST', `/api/vps/v1/virtual-machines/${encodeURIComponent(vps.id)}/setup`, { template_id: ubuntu.id, data_center_id: dc, post_install_script_id: script.id, hostname: NAME, install_monarx: false, enable_backups: false, ...(key ? { ssh_keys: [key.publicKey] } : {}) });
     } catch (err) {
-      await http('DELETE', `/api/vps/v1/post-install-scripts/${encodeURIComponent(script.id)}`).catch(() => {});
+      // The script goes only when Hostinger surely refused; after no answer the setup may run with it.
+      if (!mayHaveMade(err)) await http('DELETE', `/api/vps/v1/post-install-scripts/${encodeURIComponent(script.id)}`).catch(() => {});
       throw err;
     }
     return { id: vps.id, name: NAME, ip: vps.ip, scriptId: String(script.id) };
@@ -467,7 +512,22 @@ const hostinger = {
     const v = await http('GET', `/api/vps/v1/virtual-machines/${encodeURIComponent(id)}`);
     return { status: v.state, ip: (v.ipv4 || [])[0]?.address || '' };
   },
+  /** The VPS of one request: set up already (no longer "initial"), with the request's script when it is still there. */
+  async find(http, { requestId, vps }) {
+    if (!vps) return null;
+    const v = await http('GET', `/api/vps/v1/virtual-machines/${encodeURIComponent(vps.id)}`);
+    if (!v || v.state === 'initial') return null;
+    const script = await hostingerScript(http, requestId).catch(() => null);
+    return { id: String(vps.id), name: NAME, ip: (v.ipv4 || [])[0]?.address || vps.ip || '', ...(script ? { scriptId: String(script.id) } : {}) };
+  },
 };
+
+const scriptName = (requestId) => (requestId ? `Taskdesk setup ${requestId}` : 'Taskdesk setup');
+/** Hostinger's post-install script of one request, or null. */
+async function hostingerScript(http, requestId) {
+  const r = await http('GET', '/api/vps/v1/post-install-scripts');
+  return (Array.isArray(r) ? r : r.data || []).find((x) => x && x.name === scriptName(requestId)) || null;
+}
 
 const PROVIDERS = { hetzner, digitalocean, vultr, linode, hostinger };
 
@@ -498,23 +558,55 @@ function maskToken(token) {
  * Create (or, Hostinger, set up) the server: the SSH key first when asked, then the machine, then its public IPv4
  * (polled: some providers give it only a few seconds later). onStep(text) tells the page what happens. Returns
  * {provider, id, name, ip, consoleUrl, scriptId?}.
+ *
+ * requestId (newRequestId) marks the server. `retry`: a create call of this request may have reached the provider
+ * before (a dropped answer, the app closed halfway): look for its server first and take it. onSent() runs right before
+ * the create call goes out, onMade(made) as soon as the provider gave the server's id (createflow.cjs keeps both on
+ * disk). A create call without an answer is followed by one more look; an error after which a server may exist anyway
+ * carries `maybeMade: true`.
  */
-async function createServer({ provider, http, region, size, vps, userData, key, onStep = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), ipTries = 40 }) {
+async function createServer({ provider, http, region, size, vps, userData, key, requestId = '', retry = false, onStep = () => {}, onSent = () => {}, onMade = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), ipTries = 40 }) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider ${provider}`);
-  let made;
-  if (p.kind === 'setup') {
-    onStep(`Setting up ${vps.hostname || 'your VPS'} with Ubuntu 24.04`);
-    made = await p.setup(http, { vps, userData, key });
-  } else {
-    let keyId = null;
-    if (key) {
-      onStep('Adding your SSH key');
-      keyId = await p.addKey(http, key);
-    }
-    onStep(`Creating the server at ${p.name}`);
-    made = await p.create(http, { region, size, userData, key, keyId });
+  if (requestId && !validRequestId(requestId)) throw new Error('Bad request id');
+  const lookup = async () => (requestId && p.find ? p.find(http, { requestId, vps }) : null);
+  let made = null;
+  if (retry && requestId) {
+    onStep('Checking for the server of the try before');
+    // Fails closed: when the provider cannot say, nothing new is created.
+    made = await lookup();
+    if (made) onStep(`Found it at ${p.name}: no second server`);
   }
+  if (!made) {
+    try {
+      if (p.kind === 'setup') {
+        onStep(`Setting up ${vps.hostname || 'your VPS'} with Ubuntu 24.04`);
+        await onSent();
+        made = await p.setup(http, { vps, userData, key, requestId, retry });
+      } else {
+        let keyId = null;
+        if (key) {
+          onStep('Adding your SSH key');
+          keyId = await p.addKey(http, key);
+        }
+        onStep(`Creating the server at ${p.name}`);
+        await onSent();
+        made = await p.create(http, { region, size, userData, key, keyId, requestId });
+      }
+    } catch (err) {
+      if (!requestId || !mayHaveMade(err)) throw err;
+      // No answer: the provider may have made it anyway. Look once more before saying it failed.
+      await wait(3000);
+      const found = await lookup().catch(() => null);
+      if (!found) {
+        err.maybeMade = true;
+        throw err;
+      }
+      onStep(`Found it at ${p.name}: no second server`);
+      made = found;
+    }
+  }
+  await onMade(made);
   let ip = made.ip;
   for (let i = 0; !ip && i < ipTries; i++) {
     onStep('Waiting for its IP address');
@@ -530,6 +622,10 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
 
 module.exports = {
   NAME,
+  newRequestId,
+  requestTag,
+  validRequestId,
+  mayHaveMade,
   TIERS,
   PROVIDERS,
   ORDER,

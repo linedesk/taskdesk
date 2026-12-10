@@ -243,3 +243,59 @@ test('a bad token stops the IP polling at once', async () => {
   });
   await assert.rejects(cc.createServer({ provider: 'digitalocean', http, region: 'fra1', size: 's', userData: 'u', wait: async () => {} }), (e) => e.kind === 'token');
 });
+
+test('every create carries the request id, and find takes back only the server of that request', async () => {
+  const id = 'ab12cd34ef567890';
+  const tag = `taskdesk-req-${id}`;
+  assert.equal(cc.requestTag(id), tag);
+  assert.ok(cc.validRequestId(cc.newRequestId()));
+  assert.ok(!cc.validRequestId('../x'));
+  const cases = {
+    hetzner: { create: { 'POST /servers': { server: { id: 1, public_net: { ipv4: { ip: '192.0.2.1' } } } } }, mark: (b) => b.labels['taskdesk-request'] === id, list: { servers: [{ id: 9, name: 'other', labels: { 'taskdesk-request': 'ffffffffffffffff' } }, { id: 1, name: 'taskdesk', labels: { 'taskdesk-request': id }, public_net: { ipv4: { ip: '192.0.2.1' } } }] } },
+    digitalocean: { create: { 'POST /droplets': { droplet: { id: 2 } } }, mark: (b) => b.tags[0] === tag, list: { droplets: [{ id: 2, name: 'taskdesk', tags: [tag], networks: { v4: [{ type: 'public', ip_address: '192.0.2.2' }] } }] } },
+    vultr: { create: { 'GET /os': { os: [{ id: 2284, name: 'Ubuntu 24.04 LTS x64' }] }, 'POST /instances': { instance: { id: 'v-3', main_ip: '192.0.2.3' } } }, mark: (b) => b.tags[0] === tag, list: { instances: [{ id: 'v-x', label: 'x', tags: [] }, { id: 'v-3', label: 'taskdesk', tags: [tag], main_ip: '192.0.2.3' }] } },
+    linode: { create: { 'POST /linode/instances': { id: 4, ipv4: ['192.0.2.4'] } }, mark: (b) => b.tags[0] === tag, list: { data: [{ id: 4, label: 'taskdesk', tags: [tag], ipv4: ['192.0.2.4'] }] } },
+  };
+  for (const [provider, c] of Object.entries(cases)) {
+    let posted = null;
+    const http = async (method, p, body) => {
+      if (method === 'POST') posted = body;
+      const key = `${method} ${p.split('?')[0]}`;
+      if (c.create[key]) return c.create[key];
+      if (method === 'GET') return c.list;
+      throw new Error(`no route ${key}`);
+    };
+    const made = await cc.createServer({ provider, http, region: 'r', size: 's', userData: 'UD', requestId: id, wait: async () => {} });
+    assert.ok(c.mark(posted), `${provider}: the create call is marked`);
+    const found = await cc.PROVIDERS[provider].find(http, { requestId: id });
+    assert.equal(found.id, made.id, `${provider}: find returns the same server`);
+    const none = await cc.PROVIDERS[provider].find(http, { requestId: 'ffffffffffffffee' });
+    assert.equal(none, null, `${provider}: never another request's server`);
+  }
+});
+
+test('Hostinger: a retry of a VPS already being set up takes it and its script, a refused setup removes the script', async () => {
+  const id = 'ab12cd34ef567890';
+  const calls = [];
+  let state = 'installing';
+  const http = async (method, p, body) => {
+    calls.push({ method, path: p, body });
+    if (p === '/api/vps/v1/virtual-machines/2') return { state, ipv4: [{ address: '192.0.2.50' }] };
+    if (method === 'GET' && p === '/api/vps/v1/post-install-scripts') return { data: [{ id: 555, name: `Taskdesk setup ${id}` }] };
+    if (p === '/api/vps/v1/templates') return [{ id: 7, name: 'Ubuntu 24.04' }];
+    if (method === 'POST' && p.endsWith('/setup')) throw new cc.ProviderError('other', 'refused', 422);
+    if (method === 'DELETE') return {};
+    throw new Error(`no route ${method} ${p}`);
+  };
+  const vps = { id: '2', hostname: 'srv', ip: '192.0.2.50', dataCenter: 9 };
+  const r = await cc.createServer({ provider: 'hostinger', http, vps, userData: 'UD', requestId: id, retry: true, wait: async () => {} });
+  assert.equal(r.id, '2');
+  assert.equal(r.scriptId, '555');
+  assert.ok(!calls.some((c) => c.method === 'POST'), 'no second setup');
+  // Still "initial": the retry sets it up with the script of the first try (no second script), and a sure refusal removes it.
+  state = 'initial';
+  calls.length = 0;
+  await assert.rejects(cc.createServer({ provider: 'hostinger', http, vps, userData: 'UD', requestId: id, retry: true, wait: async () => {} }));
+  assert.ok(!calls.some((c) => c.method === 'POST' && c.path === '/api/vps/v1/post-install-scripts'));
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.path === '/api/vps/v1/post-install-scripts/555'));
+});

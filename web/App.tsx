@@ -2031,7 +2031,7 @@ export function App() {
           // The setup agent opens "Create my server" (routes/setup.ts): only the desktop app has that page.
           const open = (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.openCreateServer;
           if (open) void open(msg.preset ?? {}).catch(() => {});
-          else if (inElectron) flashRef.current("Create my server needs a newer desktop app: update it (⇧U)");
+          else if (inElectron) flashRef.current(tr("Create my server needs a newer desktop app: update it (⇧U)"));
         } else if (msg.type === "chromebridge") {
           // My Chrome extension connected, disconnected, or tab claims changed (server/chromebridge.ts).
           window.dispatchEvent(new Event(CHROME_BRIDGE_EVENT));

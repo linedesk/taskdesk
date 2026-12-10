@@ -55,6 +55,8 @@ function createPage(model) {
 </style></head><body>
 <div class="drag"></div>
 <main role="main" aria-live="polite">
+  <div class="sum" id="pend" hidden><p id="pendt" style="margin:0"></p>
+    <div class="row" style="margin:10px 0 0"><button id="pforget" type="button" class="alt" title="I checked the provider’s console: forget the earlier try (F)">Forget it<kbd>F</kbd></button></div></div>
   <section id="s-provider" hidden>
     <h1>Create my server</h1>
     <p>Taskdesk creates the machine in your own cloud account and sets itself up on it, no SSH. You pay the provider; you see the exact monthly price before anything is created.</p>
@@ -113,7 +115,7 @@ function createPage(model) {
   const KEYS = {
     provider: [['1–5, ↑ ↓', 'Pick a provider'], ['↵', 'Continue'], ['O', 'Make a setup token instead'], ['Esc', 'Back'], ['?', 'These keys']],
     token: [['O', 'Open the page to make a token'], ['↵', 'Continue (in the field)'], ['Esc', 'Back']],
-    plan: [['R', 'Region'], ['1–3', 'Size (or the VPS)'], ['K', 'Add my SSH key or not'], ['Tab, ↵', 'Create (only on the button)'], ['G', 'Check again (Hostinger)'], ['Esc', 'Back']],
+    plan: [['R', 'Region'], ['1–3', 'Size (or the VPS)'], ['K', 'Add my SSH key or not'], ['Tab, ↵', 'Create (only on the button)'], ['G', 'Check again (Hostinger)'], ['F', 'Forget an unfinished earlier try'], ['Esc', 'Back']],
     creating: [],
   };
   function row(i, sel, title, note, right, strong, onpick, off) {
@@ -127,6 +129,14 @@ function createPage(model) {
   }
   function render() {
     for (const s of ['provider', 'token', 'plan', 'creating']) $('s-' + s).hidden = m.step !== s && !(s === 'creating' && m.step === 'done');
+    // An earlier Create that may have made a server (createflow.cjs pending record): said on every step before Create.
+    const pd = m.pending && !m.creating && m.step !== 'creating' && m.step !== 'done' ? m.pending : null;
+    $('pend').hidden = !pd;
+    if (pd) {
+      const when = new Date(pd.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      $('pendt').textContent = 'A server creation at ' + pd.providerName + ' from ' + when + ' did not finish' + (pd.sent ? ' and may have made a server' + (pd.server ? ' (' + (pd.server.name || 'id ' + pd.server.id) + ')' : '') : '') + '. ' +
+        (pd.same ? 'Create looks for that server first and uses it: no second server.' : 'Create it at ' + pd.providerName + ' again to pick that server up, or check your ' + pd.providerName + ' console and choose Forget it.');
+    }
     if (m.step === 'provider') {
       $('plist').innerHTML = '';
       m.providers.forEach((p, i) => $('plist').append(row(i, p.id === m.provider, p.name, p.note, p.kind === 'setup' ? 'your VPS' : 'new server', p.kind === 'setup' ? 'Sets up' : 'Creates', () => go('provider?id=' + p.id))));
@@ -168,7 +178,7 @@ function createPage(model) {
       $('sum').hidden = !$('sum').textContent;
       const ok = setup ? !!vps : !!(tier && tier.available);
       $('create').textContent = setup ? 'Set up ' + (vps ? vps.hostname || 'this VPS' : 'the VPS') : ok ? 'Create server for ' + m.price + '/month' : 'Create server';
-      $('create').disabled = !ok || !!m.busy;
+      $('create').disabled = !ok || !!m.busy || !!m.creating || !!(m.pending && !m.pending.same);
       $('create').title = 'Creates it now at ' + m.providerName + ' (focus it with Tab, then ↵)';
       $('perr').hidden = !m.error; $('perr').textContent = m.error || '';
     }
@@ -198,7 +208,9 @@ function createPage(model) {
   $('tback').onclick = () => go('back');
   $('reg').onchange = () => go('region?id=' + encodeURIComponent($('reg').value));
   $('key').onchange = () => go('key?on=' + ($('key').checked ? '1' : '0'));
-  $('create').onclick = () => go('create');
+  // Once per click: the button is off at once (createflow.cjs refuses an overlapping Create too).
+  $('create').onclick = () => { if ($('create').disabled) return; $('create').disabled = true; go('create'); };
+  $('pforget').onclick = () => go('forget');
   $('plback').onclick = () => go('back');
   $('buy').onclick = () => go('buy');
   $('reload').onclick = () => go('reload');
@@ -209,6 +221,7 @@ function createPage(model) {
     const typing = e.target.tagName === 'INPUT' && e.target.type === 'password';
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '?') return help(true);
+    if (e.key === 'f' && !$('pend').hidden) return go('forget');
     if (m.step === 'provider') {
       const i = m.providers.findIndex((p) => p.id === m.provider);
       const to = (j) => { const p = m.providers[(j + m.providers.length) % m.providers.length]; go('provider?id=' + p.id); };

@@ -227,6 +227,8 @@ test('the prompt for an agent: self-contained, the user data whole, no token ask
     if (p.id !== 'other') assert.ok(text.includes(p.name), p.id);
   }
   assert.match(c.agentPrompt('lightsail', 'x'), /3478/);
+});
+
 test('tracker: an IP known before the first report (Create my server) is pinned from the start', () => {
   const s = (seq, ip) => ({ v: 1, id: 'x', seq, steps: [], server: { meshHost: 'h.example.com', ip } });
   const good = c.createTracker({ ip: '192.0.2.10' });

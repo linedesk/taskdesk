@@ -4,7 +4,45 @@
 // Tested in createflow.test.cjs with a fake provider.
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const cc = require('./cloudcreate.cjs');
+
+// One create at a time, never two billable servers for one click (PR #650 review): a Create runs once (`running`, set
+// before the first await, so a double click, a second window or the setup agent's call cannot start another), and its
+// pending record ({id, provider, claim, at, sent, vpsId?, server?}) stays on disk from the click until the server is
+// handed to the setup watcher. The record's request id marks the server at the provider (cloudcreate.cjs `find`), so a
+// Create after a dropped answer or an app restart finds the server of the try before instead of making a second one.
+// The record holds no provider token; the claim (the setup token) is what setup.json keeps anyway.
+
+/** The pending record on disk (main.cjs: create-pending.json in the app's user data, mode 600). */
+function fileStore(file) {
+  return {
+    read() {
+      try {
+        const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+        return r && cc.validRequestId(r.id) && cc.PROVIDERS[r.provider] && typeof r.claim === 'string' ? r : null;
+      } catch {
+        return null;
+      }
+    },
+    write(rec) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+    },
+    clear() {
+      fs.rmSync(file, { force: true });
+    },
+  };
+}
+
+/** In memory only (tests, and a flow without a file). */
+function memoryStore() {
+  let rec = null;
+  return { read: () => (rec ? structuredClone(rec) : null), write: (r) => void (rec = structuredClone(r)), clear: () => void (rec = null) };
+}
 
 /** One line per provider on the picker: what it does here, and what to know first. */
 const NOTES = {
@@ -31,9 +69,14 @@ function presetOf(raw) {
 
 /**
  * deps: {emit(model), makeToken(), userData(claim, kind), publicKeys() → [{name,text}], tz, fetchImpl?, http?
- * (provider, token) → http (tests), onCreated({claim, server}), wait?}
+ * (provider, token) → http (tests), onCreated({claim, server}), wait?, store? (fileStore; memoryStore by default),
+ * newRequestId?, now?}
  */
 function createFlow(deps) {
+  const store = deps.store || memoryStore();
+  const newId = deps.newRequestId || (() => cc.newRequestId());
+  const now = deps.now || (() => Date.now());
+  let running = false; // a Create is under way: nothing resets, leaves or starts another until it ends
   const makeHttp = deps.http || ((provider, token) => cc.makeHttp(provider, token, { fetchImpl: deps.fetchImpl }));
   let secret = ''; // the provider token: memory only, dropped on leave() and after the creation
   let http = null;
@@ -60,10 +103,17 @@ function createFlow(deps) {
   };
   const p = () => cc.PROVIDERS[m.provider];
 
+  /** The pending record as the page shows it (no claim), or null. */
+  function pendingView() {
+    const rec = running ? null : store.read();
+    if (!rec) return null;
+    return { provider: rec.provider, providerName: cc.PROVIDERS[rec.provider].name, at: rec.at, sent: !!rec.sent, server: rec.server ? { id: rec.server.id, name: rec.server.name } : null, same: rec.provider === m.provider, consoleUrl: cc.PROVIDERS[rec.provider].consoleUrl(rec.server?.id || '') };
+  }
+
   /** The model the page draws (no token: only its masked form). */
   function view() {
     const prov = p();
-    const out = { ...m, providerName: prov.name, kind: prov.kind, tokenUrl: prov.tokenUrl, tokenHelp: prov.tokenHelp, buyUrl: prov.buyUrl || '' };
+    const out = { ...m, providerName: prov.name, kind: prov.kind, tokenUrl: prov.tokenUrl, tokenHelp: prov.tokenHelp, buyUrl: prov.buyUrl || '', creating: running, pending: pendingView() };
     if (m.step === 'plan' && catalog) {
       out.regions = catalog.regions.map((r) => ({ id: r.id, label: r.label }));
       out.tiers = cc.tiersIn(catalog.sizes, m.region).map((t) => ({ id: t.id, label: t.label, note: t.note, available: !!t.size, price: t.price == null ? '' : cc.formatPrice(t.price, catalog.currency), size: t.size ? t.size.id : '' }));
@@ -112,8 +162,9 @@ function createFlow(deps) {
     }
   }
 
+  /** Once per click and per app: `running` is set before the first await, so an overlapping Create returns at once. */
   async function create() {
-    if (m.busy || m.step !== 'plan') return;
+    if (running || m.busy || m.step !== 'plan') return;
     const v = view();
     let vps = null;
     if (p().kind === 'setup') {
@@ -122,38 +173,63 @@ function createFlow(deps) {
     } else if (!v.size) {
       return set({ error: 'This size is not sold in this region. Pick another one.' });
     }
-    const my = ++gen;
-    const claim = await deps.makeToken();
-    const key = m.useKey ? sshKey() : null;
+    let rec = store.read();
+    if (rec && rec.provider !== m.provider) {
+      const other = cc.PROVIDERS[rec.provider].name;
+      return set({ error: `A server creation at ${other} did not finish, and it may have made a server. Check your ${other} console, then choose Forget it, or go back and create it at ${other}: Taskdesk finds that server instead of making a second one.` });
+    }
+    if (rec && vps && rec.vpsId && rec.vpsId !== vps.id) {
+      return set({ error: 'The setup of another VPS did not finish. Pick that VPS again, or check hPanel and choose Forget it.' });
+    }
+    running = true;
+    const provider = m.provider;
+    const myHttp = http;
     set({ step: 'creating', busy: 'Starting', progress: [], error: '' });
+    let ok = false;
     try {
+      const retry = !!(rec && rec.sent);
+      if (!rec) {
+        rec = { id: newId(), provider, claim: await deps.makeToken(), at: now(), sent: false, ...(vps ? { vpsId: vps.id } : {}) };
+        store.write(rec);
+      }
+      const key = m.useKey ? sshKey() : null;
       const server = await cc.createServer({
-        provider: m.provider,
-        http,
+        provider,
+        http: myHttp,
         region: m.region,
         size: v.size,
         vps,
         // Hostinger runs a post-install script (a shell script); the others take cloud-config.
-        userData: deps.userData(claim, p().kind === 'setup' ? 'bash' : 'cloud'),
+        userData: deps.userData(rec.claim, p().kind === 'setup' ? 'bash' : 'cloud'),
         key,
-        onStep: (s) => my === gen && set({ busy: s, progress: [...new Set([...(m.progress || []), s])] }),
+        requestId: rec.id,
+        retry,
+        onSent: () => store.write((rec = { ...rec, sent: true })),
+        onMade: (made) => store.write((rec = { ...rec, sent: true, server: { id: String(made.id), name: made.name || '' } })),
+        onStep: (s) => set({ busy: s, progress: [...new Set([...(m.progress || []), s])] }),
         wait: deps.wait,
       });
-      if (my !== gen) return;
-      const keepHttp = http; // Hostinger: the script with the setup token goes once the server reported (dropScript)
-      const keepProvider = m.provider;
+      ok = true;
+      const keepHttp = myHttp; // Hostinger: the script with the setup token goes once the server reported (dropScript)
       secret = '';
       http = null;
+      running = false;
       set({ step: 'done', busy: '' });
-      deps.onCreated({ claim, server: { ...server, price: v.price || '', region: m.region || '', size: v.size || '' }, dropScript: server.scriptId ? () => cc.PROVIDERS[keepProvider].dropScript(keepHttp, server.scriptId) : null });
+      deps.onCreated({ claim: rec.claim, server: { ...server, price: v.price || '', region: m.region || '', size: v.size || '' }, dropScript: server.scriptId ? () => cc.PROVIDERS[provider].dropScript(keepHttp, server.scriptId) : null });
+      // Handed over: setup.json has the server now.
+      store.clear();
     } catch (err) {
-      if (my !== gen) return;
-      set({ step: 'plan', busy: '', error: err?.message || String(err) });
+      if (ok) throw err;
+      running = false;
+      // Surely nothing made (the provider refused, or the call never went out): the next Create starts fresh.
+      if (rec && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
+      const maybe = err && err.maybeMade ? ` It may have made the server anyway: Create again checks for it first and never makes a second one.` : '';
+      set({ step: 'plan', busy: '', error: (err?.message || String(err)) + maybe });
     }
   }
 
-
   function back() {
+    if (running) return;
     gen++;
     if (m.step === 'plan' || m.step === 'token') {
       secret = '';
@@ -168,6 +244,8 @@ function createFlow(deps) {
     view,
     /** Opens the picker; with a preset provider (presetOf) it goes straight to its token step (Back returns to the list). */
     start(raw) {
+      // A Create under way keeps its page (a reload, a second Create my server, the setup agent's call).
+      if (running) return emit();
       preset = presetOf(raw);
       m = base();
       if (preset.provider) m = { ...m, provider: preset.provider, step: 'token', tokenMasked: '' };
@@ -189,8 +267,13 @@ function createFlow(deps) {
       if (action === 'key' && m.step === 'plan' && m.sshKey) return set({ useKey: params.get('on') === '1' });
       if (action === 'reload' && m.step === 'plan' && p().kind === 'setup' && secret) return useToken(secret);
       if (action === 'create') return create();
+      if (action === 'forget' && !running) {
+        store.clear();
+        return set({ error: '' });
+      }
       if (action === 'back') return back();
       if (action === 'cancel') {
+        if (running) return;
         gen++;
         secret = '';
         http = null;
@@ -200,6 +283,9 @@ function createFlow(deps) {
     },
     /** Drop everything (the window closed, or the person left the flow). */
     leave() {
+      // The window closed or the page left while a Create runs: it goes on (the server and its id must not get lost);
+      // onCreated saves it, and the token goes when it ends.
+      if (running) return;
       gen++;
       secret = '';
       http = null;
@@ -209,7 +295,9 @@ function createFlow(deps) {
       m = base();
     },
     hasToken: () => Boolean(secret),
+    /** A Create is under way (main.cjs: no other setup page takes the window meanwhile). */
+    creating: () => running,
   };
 }
 
-module.exports = { createFlow, NOTES, SOON, presetOf };
+module.exports = { createFlow, NOTES, SOON, presetOf, fileStore, memoryStore };
