@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { signinHost, signinResultPage } from './routes/connectors.ts';
-import { callbackUrl, finishCallback, rememberSignin, takeSignin } from './oauthcallback.ts';
+import { callbackUrl, finishCallback, loopbackCallback, loopbackRedirect, rememberSignin, takeSignin } from './oauthcallback.ts';
 
 test('only http://localhost callbacks on a free port are opened', () => {
   assert.ok('url' in callbackUrl('http://localhost:54123/callback?code=abc&state=x'));
@@ -107,4 +107,36 @@ test('a connector sign-in never comes back to the mesh name the system browser c
   // No mesh: unchanged.
   assert.equal(signinHost('a.example.com', ['b.example.com', 'a.example.com'], null), 'a.example.com');
   assert.equal(signinHost('other', ['b.example.com'], null), 'b.example.com');
+});
+
+test('the desktop app\'s loopback listener: only http://127.0.0.1:<its port>/oauth/cb', () => {
+  assert.equal(loopbackRedirect('http://127.0.0.1:43210/oauth/cb'), 'http://127.0.0.1:43210/oauth/cb');
+  assert.equal(loopbackRedirect(' http://127.0.0.1:43210/oauth/cb '), 'http://127.0.0.1:43210/oauth/cb');
+  for (const bad of [
+    'https://127.0.0.1:43210/oauth/cb',
+    'http://localhost:43210/oauth/cb',
+    'http://[::1]:43210/oauth/cb',
+    'http://td.example.com:43210/oauth/cb',
+    'http://127.0.0.1:5270/oauth/cb',
+    'http://127.0.0.1:5272/oauth/cb',
+    'http://127.0.0.1:80/oauth/cb',
+    'http://127.0.0.1/oauth/cb',
+    'http://127.0.0.1:43210/oauth/cb/alice/notion',
+    'http://127.0.0.1:43210/oauth/cb?x=1',
+    'http://127.0.0.1:43210/oauth/cb#x',
+    'http://u:p@127.0.0.1:43210/oauth/cb',
+    'not an address',
+    '',
+  ])
+    assert.equal(loopbackRedirect(bad), null, bad);
+  assert.equal(loopbackCallback('http://127.0.0.1:43210/oauth/cb?code=abc&state=s1'), 'http://127.0.0.1:43210/oauth/cb?code=abc&state=s1');
+  assert.equal(loopbackCallback('http://127.0.0.1:43210/oauth/cb?error=access_denied&state=s1'), 'http://127.0.0.1:43210/oauth/cb?error=access_denied&state=s1');
+  for (const bad of [
+    'http://127.0.0.1:43210/oauth/cb?code=abc',
+    'http://127.0.0.1:43210/oauth/cb?state=s1',
+    'http://127.0.0.1:5270/oauth/cb?code=abc&state=s1',
+    'https://td.example.com/oauth/cb?code=abc&state=s1',
+    `http://127.0.0.1:43210/oauth/cb?code=${'a'.repeat(9000)}&state=s1`,
+  ])
+    assert.equal(loopbackCallback(bad), null, bad.slice(0, 80));
 });
