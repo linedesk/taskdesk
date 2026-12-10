@@ -646,10 +646,22 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       log('fn helper missing', helperPath);
       return;
     }
-    helper = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = (helper = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] }));
+    let restarted = false;
+    const restart = () => {
+      if (restarted) return;
+      restarted = true;
+      if (helper === child) helper = null;
+      setTimeout(startHelper, 3000);
+    };
+    child.stdin.on('error', () => {});
+    child.on('error', (e) => {
+      log('fn helper error', e.message);
+      restart();
+    });
     sendKeys();
     let buf = '';
-    helper.stdout.on('data', (d) => {
+    child.stdout.on('data', (d) => {
       buf += d;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -657,10 +669,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         buf = buf.slice(i + 1);
       }
     });
-    helper.on('exit', () => {
-      helper = null;
-      setTimeout(startHelper, 3000);
-    });
+    child.on('exit', restart);
   }
 
   /** Which input dictation records from: 'auto', 'system' or an input's name. `builtIn: false` is the switch of
