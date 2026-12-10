@@ -11,7 +11,7 @@ import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechM
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { mainCleanupModel, providerCleanup } from './speech/llm.ts';
-import { DEFAULT_CLEANUP_PROMPT, speechPrefs, type SpeechPrefs } from './speech/prefs.ts';
+import { DEFAULT_CLEANUP_PROMPT, allWords, speechPrefs, type SpeechPrefs } from './speech/prefs.ts';
 import { download, ensureSilero, installedPath, isReady, sileroPath } from './speech/store.ts';
 import { makeSpeechTextCorrector, removeSpeechFillerWords } from './speech/words.ts';
 
@@ -383,7 +383,7 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   const p = speechPrefs(opts.person);
   const lang = language !== 'auto' ? language : p.language;
   const r = speechRoute(opts.person);
-  const words = p.words.map((w) => w.term);
+  const words = allWords(p).map((w) => w.term);
   let text: string;
   if (r.engine === 'off') throw new Error('Speech to text is off (Settings › Voice).');
   if (r.engine === 'none') throw new Error(`Speech to text is not set up: ${r.label}.`);
@@ -419,7 +419,8 @@ export function localLanguage(m: SpeechModel, lang: string, p: Pick<SpeechPrefs,
 export function finishText(raw: string, p: SpeechPrefs, language: string): string {
   let text = raw.replace(/\s+/g, ' ').trim();
   if (HALLUCINATIONS.test(text)) return '';
-  if (p.words.length) text = makeSpeechTextCorrector(p.words.map((w) => w.term), p.words)(text);
+  const all = allWords(p);
+  text = makeSpeechTextCorrector(all.map((w) => w.term), all)(text);
   if (p.removeFillers) text = removeSpeechFillerWords(text, language === 'auto' ? (guessLanguage(text) ?? undefined) : language);
   return text;
 }

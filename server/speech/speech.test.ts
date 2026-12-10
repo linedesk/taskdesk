@@ -123,3 +123,12 @@ test('clean-up without a pick: a cheap model of the main provider', async () => 
   assert.deepEqual(mainCleanupModel(null, [prov('ol', 'ollama', ['qwen3'])]), { provider: 'ol', model: 'qwen3' });
   assert.equal(mainCleanupModel(null, [prov('cx', 'codex')]), null);
 });
+
+test('Taskdesk is always in the dictionary but never listed', async () => {
+  const { prefsOf, allWords } = await import('./prefs.ts');
+  const p = prefsOf({ words: [{ term: 'Taskdesk', aliases: [] }, { term: 'Linedesk', aliases: [] }] });
+  assert.deepEqual(p.words.map((w) => w.term), ['Linedesk']);
+  assert.deepEqual(allWords(p).map((w) => w.term), ['Linedesk', 'Taskdesk']);
+  const { finishText } = await import('../dictate.ts');
+  assert.equal(finishText('open task desk please', prefsOf({ removeFillers: false }), 'en'), 'open Taskdesk please');
+});
