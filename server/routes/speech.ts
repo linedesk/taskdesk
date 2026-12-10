@@ -12,7 +12,7 @@ import { setLocalKey } from '../providers.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { cleanup, dictationStatus, speechRoute, transcribe } from '../dictate.ts';
 import { SPEECH_MODELS, recommend, speechModel } from '../speech/catalog.ts';
-import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
+import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, checkCloudKey, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
 import { cleanupChoices, mainCleanupModel } from '../speech/llm.ts';
 import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
@@ -121,6 +121,12 @@ export function register(router: Router) {
       const provider = body.provider as CloudProvider;
       if (!CLOUD_PROVIDERS.includes(provider)) return json(res, 400, { error: 'Unknown provider' });
       const value = typeof body.value === 'string' ? body.value.trim() : '';
+      // A new key is saved only when the service takes it (one second of quiet audio); removing one needs no check.
+      if (value) {
+        const prefs = speechPrefs(person);
+        const check = await checkCloudKey({ provider, ...(provider === 'custom' ? { url: typeof body.url === 'string' ? body.url : prefs.cloud?.url } : {}) }, value);
+        if (!check.ok) return json(res, 422, { error: check.message, reason: check.reason });
+      }
       try {
         if (isMultiplayer()) {
           if (!person) return json(res, 403, { error: 'Sign in first.' });

@@ -173,3 +173,22 @@ test('Apple speech with several languages: the most confident text wins, the fir
   assert.equal(bestScore([scoreOf('0.3531\tHello Velt', 'en-US'), scoreOf('0.9973\tHallo Welt', 'de-DE')])?.locale, 'de-DE');
   assert.equal(bestScore([scoreOf('0.5\ta', 'en-US'), scoreOf('0.5\tb', 'de-DE')])?.locale, 'en-US');
 });
+
+test('keyCheckOf: a refused, limited, unpaid or working key from the services\' real answers', async () => {
+  const { keyCheckOf } = await import('./cloud.ts');
+  assert.equal(keyCheckOf('openai', 200, '{"text":""}').ok, true);
+  assert.equal(keyCheckOf('openai', 400, '{"error":"audio too short"}').ok, true);
+  assert.deepEqual(keyCheckOf('openrouter', 401, '{"error":{"message":"User not found."}}'), { ok: false, reason: 'refused', message: 'OpenRouter refused this key.' });
+  assert.equal((keyCheckOf('elevenlabs', 401, 'The API key you used is missing the permission speech_to_text') as { reason: string }).reason, 'permission');
+  assert.equal((keyCheckOf('xai', 400, '{"error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}') as { reason: string }).reason, 'refused');
+  assert.equal((keyCheckOf('openrouter', 402, 'credits') as { reason: string }).reason, 'credit');
+  assert.equal((keyCheckOf('openai', 503, '') as { reason: string }).reason, 'unreachable');
+});
+
+test('checkWav: one second of 16 kHz mono 16-bit audio', async () => {
+  const { checkWav } = await import('./cloud.ts');
+  const w = checkWav();
+  assert.equal(w.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(w.readUInt32LE(24), 16000);
+  assert.equal(w.length, 44 + 32000);
+});

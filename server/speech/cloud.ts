@@ -117,6 +117,57 @@ export async function cloudTranscribe(c: Cloud, person: string | null | undefine
   return (body.text ?? '').replace(/\s+/g, ' ').trim();
 }
 
+/** One second of quiet noise as a 16 kHz mono WAV: the smallest real request a key check can send. */
+export function checkWav(): Buffer {
+  const n = 16_000;
+  const wav = Buffer.alloc(44 + n * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + n * 2, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16_000, 24);
+  wav.writeUInt32LE(32_000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(Math.sin(i * 0.37) * 40 + Math.sin(i * 1.7) * 25), 44 + i * 2);
+  return wav;
+}
+
+export type KeyCheck = { ok: true } | { ok: false; reason: 'refused' | 'permission' | 'credit' | 'unreachable'; message: string };
+
+/** What a provider's answer to the check says about the key. Pure (tested): any answer past the sign-in (also one that
+ *  refuses the quiet audio) means the key works. */
+export function keyCheckOf(provider: CloudProvider, status: number, body: string): KeyCheck {
+  const name = CLOUD_LABELS[provider];
+  if (status === 402 || (status === 429 && /insufficient|credit|balance|quota|billing/i.test(body))) return { ok: false, reason: 'credit', message: `${name} accepted the key, but the account has no credit left.` };
+  if (status === 401 || status === 403) {
+    if (/permission|scope|not allowed|speech_to_text/i.test(body)) return { ok: false, reason: 'permission', message: `${name} accepted the key, but it may not use speech to text. Give the key that permission.` };
+    if (/credit|balance|billing|payment/i.test(body)) return { ok: false, reason: 'credit', message: `${name} accepted the key, but the account has no credit.` };
+    return { ok: false, reason: 'refused', message: `${name} refused this key.` };
+  }
+  // Some services answer a wrong key with 400 and say so in words (xAI: "Incorrect API key provided").
+  if (status === 400 && /(incorrect|invalid|wrong|unknown)[^."]{0,20}(api[ _-]?)?key/i.test(body)) return { ok: false, reason: 'refused', message: `${name} refused this key.` };
+  if (status >= 500 || status === 0) return { ok: false, reason: 'unreachable', message: `${name} did not answer (${status || 'no connection'}). Try again in a moment.` };
+  return { ok: true };
+}
+
+/** Sends one second of quiet audio with `key`: does the key work for speech to text? Nothing is saved. */
+export async function checkCloudKey(c: Cloud, key: string): Promise<KeyCheck> {
+  const { url, init } = cloudRequest(c, key || null, checkWav(), 'auto', []);
+  const custom = c.provider === 'custom';
+  try {
+    if (custom) await checkCustomHost(url);
+    const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: AbortSignal.timeout(20_000) });
+    return keyCheckOf(c.provider, res.status, custom ? '' : (await res.text()).slice(0, 500));
+  } catch (e) {
+    return { ok: false, reason: 'unreachable', message: custom ? (e as Error).message : `${CLOUD_LABELS[c.provider]} did not answer. Try again in a moment.` };
+  }
+}
+
 /** OpenRouter's speech-to-text models that keep no data (the model picker for OpenRouter). Cached for 12 h. */
 let orModels: { at: number; list: { id: string; name: string }[] } | null = null;
 export async function openRouterSpeechModels(): Promise<{ id: string; name: string }[]> {

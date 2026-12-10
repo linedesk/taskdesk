@@ -54,3 +54,9 @@
 .speech-page .speech-test-rec { display: flex; align-items: center; gap: 8px; width: min(300px, 55vw); }
 .speech-page .speech-test-rec .voice-wave { height: 22px; }
 .speech-page .speech-test-clock { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ink-muted); min-width: 26px; }
+
+/* Cloud speech key: the state and the button on the row, the dialog that checks a key before it is saved. */
+.speech-key-state { display: inline-flex; align-items: center; gap: 8px; }
+.speech-key-dialog { width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; }
+.speech-key-dialog .speech-key-input { width: 100%; box-sizing: border-box; }
+.speech-key-dialog .dialog-bar { gap: 8px; }

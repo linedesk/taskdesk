@@ -423,19 +423,9 @@ function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange:
 
 function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: SpeechPrefs; cloud: SpeechStatus["cloud"][number]; save: (patch: Partial<SpeechPrefs>) => Promise<void>; reload: () => Promise<unknown>; flash: (t: string) => void }) {
   const tr = useT();
-  const [key, setKey] = useState("");
   const [url, setUrl] = useState(p.cloud?.url ?? "");
-  const saveKey = async () => {
-    try {
-      await api.speechKey(cloud.id, key);
-      setKey("");
-      await reload();
-      window.dispatchEvent(new Event(VOICE_SETTING));
-      flash(key.trim() ? tr("Key saved") : tr("Key removed"));
-    } catch (e) {
-      flash((e as Error).message);
-    }
-  };
+  const [open, setOpen] = useState(false);
+  const label = tr("{name} key", { name: cloud.label });
   return (
     <>
       {cloud.id === "custom" && (
@@ -444,24 +434,111 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
         </SetRow>
       )}
       {s.keysHere ? (
-        <SetRow label={tr("{name} key", { name: cloud.label })} sub={cloud.hasKey ? tr("Saved. Type a new one to replace it.") : cloud.id === "custom" ? tr("Only if your server needs one.") : tr("Needed to transcribe with {name}.", { name: cloud.label })}>
-          <form
-            className="row-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveKey();
-            }}
-          >
-            <input className="set-input" type="password" autoComplete="off" value={key} placeholder={cloud.hasKey ? "••••••••" : cloud.key} onChange={(e) => setKey(e.target.value)} aria-label={tr("{name} key", { name: cloud.label })} />
-            <Button type="submit" size="sm" disabled={!key.trim()}>
-              {tr("Save")}
+        <SetRow label={label} sub={cloud.hasKey ? tr("Saved and checked.") : cloud.id === "custom" ? tr("Only if your server needs one.") : tr("Needed to transcribe with {name}.", { name: cloud.label })}>
+          <span className="speech-key-state">
+            {cloud.hasKey ? <Badge tone="ok" size="sm">{tr("Saved")}</Badge> : <Badge size="sm">{tr("Not set")}</Badge>}
+            <Button size="sm" onClick={() => setOpen(true)}>
+              {cloud.hasKey ? tr("Change key…") : tr("Add key…")}
             </Button>
-          </form>
+          </span>
         </SetRow>
       ) : (
-        <SetRow label={tr("{name} key", { name: cloud.label })} sub={cloud.hasKey ? tr("Saved") : tr("On this server the key goes into /etc/taskdesk/env as TASKDESK_SECRET_{name}", { name: cloud.key })} />
+        <SetRow label={label} sub={cloud.hasKey ? tr("Saved") : tr("On this server the key goes into /etc/taskdesk/env as TASKDESK_SECRET_{name}", { name: cloud.key })} />
+      )}
+      {open && (
+        <KeyDialog
+          cloud={cloud}
+          url={url}
+          onClose={() => setOpen(false)}
+          onDone={async (text) => {
+            setOpen(false);
+            await reload();
+            window.dispatchEvent(new Event(VOICE_SETTING));
+            flash(text);
+          }}
+        />
       )}
     </>
+  );
+}
+
+/** Add, change or remove a cloud speech key. The server tries the key with one second of quiet audio before it keeps it
+ *  (POST /api/speech/key answers 422 with the reason), so a key that is saved is a key that works. */
+function KeyDialog({ cloud, url, onClose, onDone }: { cloud: SpeechStatus["cloud"][number]; url: string; onClose: () => void; onDone: (text: string) => Promise<void> }) {
+  const tr = useT();
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState<"" | "check" | "remove">("");
+  const [error, setError] = useState("");
+  const run = async (value: string) => {
+    setBusy(value ? "check" : "remove");
+    setError("");
+    try {
+      await api.speechKey(cloud.id, value, cloud.id === "custom" ? url : undefined);
+      await onDone(value ? tr("{name} key works and is saved.", { name: cloud.label }) : tr("{name} key removed.", { name: cloud.label }));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy("");
+    }
+  };
+  return (
+    <div className="scrim" onMouseDown={() => !busy && onClose()}>
+      <form
+        className="dialog speech-key-dialog"
+        role="dialog"
+        aria-label={tr("{name} key", { name: cloud.label })}
+        onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (key.trim() && !busy) void run(key.trim());
+        }}
+      >
+        <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
+        <p className="dialog-lede">{tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
+        <input
+          className="set-input speech-key-input"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus
+          value={key}
+          disabled={!!busy}
+          placeholder={cloud.hasKey ? tr("New key") : cloud.key}
+          onChange={(e) => (setKey(e.target.value), setError(""))}
+          aria-label={tr("{name} key", { name: cloud.label })}
+        />
+        {error && (
+          <Notice tone="danger" inline>
+            {error}
+          </Notice>
+        )}
+        <div className="dialog-bar">
+          {cloud.hasKey && (
+            <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
+              {busy === "remove" ? tr("Removing…") : tr("Remove key")}
+            </Button>
+          )}
+          <span style={{ flex: 1 }} />
+          <Button size="sm" variant="ghost" disabled={!!busy} onClick={onClose} kbd="esc">
+            {tr("Cancel")}
+          </Button>
+          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || !!busy} kbd="↵">
+            {busy === "check" ? (
+              <>
+                <Spinner size="sm" label={tr("Checking…")} /> {tr("Checking…")}
+              </>
+            ) : (
+              tr("Check and save")
+            )}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
