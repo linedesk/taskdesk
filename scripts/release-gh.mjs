@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import {
   betaVersion, buildTags, ciState, compareVersions, hoursSince, isGreen, newestBeta, newestStable, nextBetaNumber,
-  desktopProblem, notesFromCommits, parseVersion, pickBuild, releaseTags, unreleasedEntries,
+  desktopProblem, notesFromCommits, parseVersion, pickBuild, pickNightly, pickStableBeta, releaseTags, unreleasedEntries,
 } from './release-lib.mjs'
 
 export const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
@@ -137,6 +137,62 @@ export function findCandidate(tags, { limit = 60, desktopOnly = false } = {}) {
 
 const pkgVersionAt = (sha) => JSON.parse(fileAt('package.json', sha) ?? '{}').version
 
+/** Open issues with a label (pull requests left out): { number, title, url, createdAt }. */
+export const openIssues = (label) => gh(`repos/${REPO}/issues?labels=${label}&state=open&per_page=100`, { paginate: true, jq: '.[] | select(.pull_request == null) | {number, title, url: .html_url, createdAt: .created_at}' }) ?? []
+
+/**
+ * The desktop build of a commit itself (release-lib pickNightly): 'complete' (a desktop-v* release on it with its macOS
+ * files), 'incomplete' (one without them), else what desktop-release.yml did on it: 'running', 'failed' or 'none'.
+ */
+export function desktopStateOf(sha, tags) {
+  const tag = buildTags(tags).desktop.find((d) => d.sha === sha)
+  if (tag) return hasMacFiles(tag.name) ? 'complete' : 'incomplete'
+  const runs = gh(`repos/${REPO}/actions/workflows/desktop-release.yml/runs?head_sha=${sha}&per_page=5`, { jq: '.workflow_runs[] | {status, conclusion}' }) ?? []
+  if (runs.some((r) => r.status !== 'completed')) return 'running'
+  if (runs.some((r) => ['failure', 'timed_out', 'cancelled', 'startup_failure'].includes(r.conclusion))) return 'failed'
+  return 'none'
+}
+
+/** The changed file names between two commits (GitHub lists up to 300; enough to tell a user-visible change). */
+export const filesBetween = (base, head) => base ? (gh(`repos/${REPO}/compare/${base}...${head}`, { jq: '.files[]?.filename' }) ?? []) : ['(no earlier release)']
+
+/**
+ * The nightly beta (promote.yml on schedule): the plan of planBeta for the commit pickNightly chooses, or
+ * { to: 'beta', skip: <reason>, ios } when nothing qualifies tonight; `ios` is then the current beta's iPhone build, so
+ * the iPhone job submits it to Apple's review again when an earlier night found another build in review.
+ * `releaseToken`: whether the workflow has RELEASE_TOKEN (without it GitHub refuses a tag on a commit whose workflow
+ * files differ from master's).
+ */
+export async function planNightly({ releaseToken = true } = {}) {
+  const tags = allTags()
+  const names = tags.map((t) => t.name)
+  const last = newestBeta(names)
+  const lastSha = last ? tags.find((t) => t.name === last.tag).sha : newestStableSha(tags, names)
+  const head = commitOf(BRANCH)
+  const skip = async (reason) => ({ to: 'beta', skip: reason, since: last?.tag ?? null, ios: lastSha ? (await buildsOn(lastSha, tags)).ios : null })
+  const commits = []
+  for (const c of branchCommits(100)) {
+    if (c.sha === lastSha) break
+    commits.push(c)
+  }
+  const regressions = openIssues('regression')
+  // Lazy: pickNightly stops at the first commit with a desktop build, so older commits cost no API calls.
+  const lazy = { length: commits.length, *[Symbol.iterator]() { for (const c of commits) { const desktop = desktopStateOf(c.sha, tags); yield { ...c, desktop, ci: desktop === 'complete' ? ciOf(c.sha) : undefined } } } }
+  const r = pickNightly({
+    commits: lazy,
+    regressions,
+    filesSince: (sha) => filesBetween(lastSha, sha),
+  })
+  if (r.skip) return skip(r.skip)
+  if (!releaseToken) {
+    const differs = (gh(`repos/${REPO}/compare/${r.pick.sha}...${head.sha}`, { jq: '.files[]?.filename' }) ?? []).some((f) => f.startsWith('.github/workflows/'))
+    if (differs) return skip(`${r.pick.sha.slice(0, 8)} has other workflow files than ${BRANCH}, and without the secret RELEASE_TOKEN GitHub refuses its tag`)
+  }
+  const p = await planBeta({ commit: r.pick.sha })
+  if (r.passed.length) p.warnings.unshift(`Newer commits passed over (no complete desktop build of their own yet): ${r.passed.map((x) => `${x.sha.slice(0, 8)} ${x.desktop}`).join(', ')}.`)
+  return { ...p, nightly: true }
+}
+
 /** The plan of a beta promotion (promote.yml): commit, tag, notes and the builds that go to the beta. */
 export async function planBeta({ commit, olderDesktop = false } = {}) {
   const tags = allTags()
@@ -191,8 +247,15 @@ export async function planStable({ commit, olderDesktop = false } = {}) {
     if (!on.length) throw new Error(`${c.sha.slice(0, 8)} was never a beta: promote it to beta first.`)
     beta = on[0]
   } else {
-    beta = newestBeta(names)
-    if (!beta) throw new Error('There is no beta yet: promote to beta first.')
+    // The newest beta that is 72 h old with no open regression filed since it (docs/RELEASING.md, the release train):
+    // with a beta every night, the newest beta is never 72 h old.
+    const stable = newestStable(names)
+    const betas = releaseTags(names).filter((t) => t.beta !== null && (!stable || compareVersions(t.version, stable.version) > 0))
+      .map((t) => ({ ...t, date: releaseDate(t.tag, tags.find((x) => x.name === t.tag).sha) }))
+    if (!betas.length) throw new Error('There is no beta newer than the stable release: promote to beta first.')
+    const pick = pickStableBeta({ betas, stable, regressions: openIssues('regression') })
+    if (!pick.beta) throw new Error(`No beta may become stable: ${pick.reason} Name one with commit=<sha> to promote it anyway.`)
+    beta = pick.beta
   }
   const sha = tags.find((t) => t.name === beta.tag).sha
   const tag = `v${beta.version}`
@@ -217,7 +280,11 @@ export async function planStable({ commit, olderDesktop = false } = {}) {
 
 /** Plan as text for the job summary and the log. */
 export function planText(p, dryRun) {
-  const out = [`${dryRun ? 'Dry run: nothing changes.' : 'Promotion'} to ${p.to}: ${p.tag} on ${p.sha.slice(0, 8)} "${p.subject ?? ''}"${p.ci ? ` (checks: ${p.ci})` : ''}`]
+  if (p.skip) {
+    return [`No beta tonight: ${p.skip}.`, p.since ? `The beta stays ${p.since}.` : '',
+      p.ios ? `iPhone: build ${p.ios.build} of that beta goes to Apple's beta review again, in case an earlier night found another build in review${dryRun ? ' (not in a dry run)' : ''}.` : ''].filter(Boolean).join('\n')
+  }
+  const out = [`${dryRun ? 'Dry run: nothing changes.' : 'Promotion'}${p.nightly ? ' (nightly)' : ''} to ${p.to}: ${p.tag} on ${p.sha.slice(0, 8)} "${p.subject ?? ''}"${p.ci ? ` (checks: ${p.ci})` : ''}`]
   if (p.beta) out.push(`From the beta ${p.beta}.`)
   out.push(`Service installs on the ${p.to} channel: tag ${p.tag}${p.prerelease ? ' (GitHub pre-release)' : ' (GitHub release, Latest)'}.`)
   out.push(p.ios ? `iPhone: build ${p.ios.build} (${p.ios.tag}) → ${p.to === 'beta' ? 'TestFlight group "Public Beta" + beta review' : 'the App Store (skipped while the app is not on the App Store yet)'}`
@@ -226,6 +293,7 @@ export function planText(p, dryRun) {
     : 'Android: no build on this commit, skipped.')
   out.push(p.desktop ? `Desktop app: ${p.desktop.tag} → the ${p.to} channel (desktop-${p.to})${p.to === 'stable' ? ', the download links and the apt/dnf repositories' : ''}`
     : 'Desktop app: no build on this commit, skipped.')
+  if (p.to === 'stable') out.push('Check first (not visible to GitHub): the iPhone build passed Apple\'s beta review for "Public Beta" and the Android build is live on open testing.')
   if (p.to === 'stable') out.push(`Then a branch with CHANGELOG "Unreleased" → "${p.version}" and package.json → the next patch version, for a pull request.`)
   for (const w of p.warnings ?? []) out.push(`Warning: ${w}`)
   out.push('', `Notes (${p.commits.length} commit(s) since ${p.since ?? 'the start'}):`, p.notes)

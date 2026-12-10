@@ -5,12 +5,14 @@
 // promoted commit; by hand: `BUILD=2052 node scripts/testflight-public.mjs` or `node scripts/testflight-public.mjs 2052`.
 // Every upload (testflight.yml) goes only to the internal group "Team" (the edge channel). This waits until App Store
 // Connect has processed the build (up to 40 min), copies "What to Test" from the build before (or a default), adds
-// the build to the group and submits it. Fails when the group does not exist (make the external group with its public
+// the build to the group and submits it (a build submitted before is only reported; another build in Apple's review is a
+// warning, retried by the next nightly run). Fails when the group does not exist (make the external group with its public
 // link in App Store Connect).
 // Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE (the .p8), ASC_BUNDLE_ID (the app's bundle id), BUILD (the build
 //      number, or the first argument), ASC_PUBLIC_GROUP (default Public Beta).
 import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { reviewOutcome } from './release-lib.mjs';
 
 const { ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE } = process.env;
 const BUILD = process.argv[2] || process.env.BUILD;
@@ -60,12 +62,19 @@ const mine = locs.find((l) => l.attributes.locale === 'en-US');
 if (mine) { if (!mine.attributes.whatsNew) await api('PATCH', `/v1/betaBuildLocalizations/${mine.id}`, { data: { type: 'betaBuildLocalizations', id: mine.id, attributes: { whatsNew } } }); }
 else await api('POST', '/v1/betaBuildLocalizations', { data: { type: 'betaBuildLocalizations', attributes: { locale: 'en-US', whatsNew }, relationships: { build: { data: { type: 'builds', id: build.id } } } } });
 
+// Submitted already (an earlier promotion, or the nightly run that retries a build Apple did not take yet)? Then only say
+// where it stands.
+const had = (await api('GET', `/v1/builds/${build.id}/betaAppReviewSubmission`).catch((e) => { if (e.status === 404) return null; throw e; }))?.data;
+if (had) { console.log(`Build ${BUILD} was submitted to Apple's beta review before: ${had.attributes.betaReviewState}.`); process.exit(0); }
 await api('POST', `/v1/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] });
 try {
   const s = await api('POST', '/v1/betaAppReviewSubmissions', { data: { type: 'betaAppReviewSubmissions', relationships: { build: { data: { type: 'builds', id: build.id } } } } });
   console.log(`Build ${BUILD} is in ${GROUP} and submitted to Apple's beta review (${s.data.attributes.betaReviewState}).`);
 } catch (e) {
-  // Already submitted, or Apple passes builds of an approved version by itself.
-  if (e.status !== 409 && e.status !== 422) throw e;
-  console.log(`Build ${BUILD} is in ${GROUP}; beta review: ${e.message.slice(0, 200)}`);
+  const outcome = reviewOutcome(e.status, e.message);
+  if (outcome === 'error') throw e;
+  // Apple reviews one build of an app at a time: this one waits in the group, and the next nightly promotion
+  // (promote.yml) submits it again. Not a failure of the run.
+  if (outcome === 'waiting') console.log(`::warning::Build ${BUILD} is in ${GROUP}, but Apple is reviewing another build of the app: the next nightly promotion submits it again.`);
+  else console.log(`Build ${BUILD} is in ${GROUP}; beta review: ${e.message.slice(0, 200)}`);
 }
