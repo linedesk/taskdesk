@@ -64,7 +64,8 @@
         { "package": "pi-acp", "version": "0.0.35", "integrity": "sha512-JZAhYG9PRJ5HTyfQnkKHDTtzqnuPFMPWoANttrkByN+6l/j8wLSqzE/vUCkGWOdpLzLkFIE1VEyox91zyQinTQ==" },
         { "package": "@earendil-works/pi-coding-agent", "version": "1.8.0", "integrity": "sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ+27uKT6SdWRsNjORQgcOz+dBILLep5g==" }
       ],
-      "cmd": "node_modules/.bin/pi-acp"
+      "cmd": "node_modules/.bin/pi-acp",
+      "pathBins": ["pi"]
     },
     "qwen-code": {
       "version": "0.29.5",

@@ -54,7 +54,7 @@ export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, 
 }
 
 export const notInstalled = (spec: AcpAgentSpec) =>
-  perPerson() ? `${spec.label} is not installed on this server (sudo scripts/install-acp-agent.sh ${spec.id})` : `${spec.label} is not installed on this computer (install its CLI, \`${spec.bin}\`)`;
+  perPerson() ? `${spec.label} is not installed on this server (sudo /opt/taskdesk-deploy/scripts/install-acp-agent.sh ${spec.id})` : `${spec.label} is not installed on this computer (install its CLI, \`${spec.bin}\`)`;
 
 /** The sign-in command for the person's terminal. */
 export function acpLoginCommand(spec: AcpAgentSpec): string | undefined {

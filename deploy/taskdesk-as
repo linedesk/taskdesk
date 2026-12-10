@@ -171,17 +171,29 @@ agent_env=() agent_path=
 case "$mode" in
   acp-muse-code) agent_env=(-E MUSE_EXPERIMENTAL_ACP=on -E MUSE_NO_AUTO_UPDATE=1) ;;
   acp-goose)     agent_env=(-E GOOSE_MODE=auto) ;;
-  acp-pi-acp)    agent_env=(-E PI_SKIP_VERSION_CHECK=1); agent_path=$AGENTS/pi-acp/node_modules/.bin: ;;
+  acp-pi-acp)    agent_env=(-E PI_SKIP_VERSION_CHECK=1); agent_path=$AGENTS/pi-acp/path: ;;
 esac
 if [[ $mode == acp-* ]]; then
   # The file (after links) and its agent folder belong to root and nobody else may write them: a person must not be
   # able to put another program in the place of an agent that other people's tasks start.
-  agent_dir=$AGENTS/${mode#acp-}
+  # $AGENTS/<id> is a root-owned link into $AGENTS/.store (install-acp-agent.sh swaps it), or a plain folder.
+  link=$AGENTS/${mode#acp-}
+  [ "$(stat -c %u -- "$link")" = 0 ] || die "$mode: $link must be root-owned"
+  agent_dir=$(readlink -f -- "$link") || die "$mode: cannot resolve $link"
+  [ "$agent_dir" = "$link" ] || [[ $agent_dir == "$AGENTS"/.store/* && $agent_dir != "$AGENTS"/.store/*/* ]] || die "$mode: $link points outside $AGENTS/.store"
   real=$(readlink -f -- "$exe") || die "$mode: cannot resolve $exe"
   [[ $real == "$agent_dir"/* ]] || die "$mode: $exe points outside $agent_dir"
-  for f in "$AGENTS" "$agent_dir" "$real"; do
+  # Every folder from $AGENTS down to the file, and the file.
+  f=$real
+  while :; do
     [ "$(stat -c %u -- "$f")" = 0 ] && [ $(( 0$(stat -c %a -- "$f") & 022 )) = 0 ] || die "$mode: $f must be root-owned and not writable by group or others"
+    [ "$f" = "$AGENTS" ] && break
+    f=${f%/*}
+    [[ $f == "$AGENTS" || $f == "$AGENTS"/* ]] || die "$mode: $real is not under $AGENTS"
   done
+  # Nothing in the agent's folder that another user owns or may write (links themselves are always 0777: skipped).
+  bad=$(find "$agent_dir" \( \( ! -type l -perm /022 \) -o ! -user 0 \) -print -quit 2>/dev/null) || die "$mode: cannot check $agent_dir"
+  [ -z "$bad" ] || die "$mode: $bad in $agent_dir must be root-owned and not writable by group or others"
 fi
 incognito=0
 case "$mode" in incognito|incognito-put) incognito=1 ;; esac

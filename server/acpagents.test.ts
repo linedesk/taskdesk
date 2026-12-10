@@ -17,7 +17,7 @@ import { reasoningOf } from '../web/modeloptions.ts';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pins = JSON.parse(fs.readFileSync(path.join(root, 'deploy/acp-agents.json'), 'utf8')) as {
   checked: string;
-  agents: Record<string, { version: string; published: string | null; cmd: string; binary?: Record<string, { archive: string; sha256: string }>; npm?: { package: string; version: string; integrity: string }[] }>;
+  agents: Record<string, { version: string; published: string | null; cmd: string; binary?: Record<string, { archive: string; sha256: string }>; npm?: { package: string; version: string; integrity: string }[]; pathBins?: string[] }>;
 };
 const wrapper = fs.readFileSync(path.join(root, 'deploy/taskdesk-as'), 'utf8');
 
@@ -78,6 +78,17 @@ test('the wrapper has one mode per agent with exactly its file and env, and no o
     const env = Object.fromEntries([...(line?.[1] ?? '').matchAll(/-E (\w+)=(\S+)/g)].map((m) => [m[1], m[2]]));
     assert.deepEqual(env, a.env ?? {}, `${a.id}: env`);
   }
+  // Each agent's PATH folders in the wrapper are the table's: only a folder the installer makes from the pin's
+  // pathBins, never a whole node_modules/.bin.
+  for (const a of AGENTS) {
+    const line = wrapper.match(new RegExp(`^\\s*acp-${a.id}\\)\\s+agent_env=.*agent_path=(\\S+): ;;$`, 'm'));
+    assert.deepEqual(line ? line[1].split(':').map((d) => d.replace('$AGENTS', AGENTS_ROOT)) : [], a.path ?? [], `${a.id}: path`);
+    for (const d of a.path ?? []) {
+      assert.doesNotMatch(d, /node_modules/, a.id);
+      assert.equal(d, `${AGENTS_ROOT}/${a.id}/path`, a.id);
+      assert.ok(pins.agents[a.id].pathBins?.length, `${a.id}: pathBins`);
+    }
+  }
   // No mode takes a path from the caller.
   assert.doesNotMatch(wrapper, /exe=\$\{?[0-9@*]/);
 });
@@ -98,7 +109,7 @@ test('the acp engine: runs as the owner on a shared server, no rewind, fork, man
 
 test('agentEnv: fixed env and PATH folders first', () => {
   const pi = agentSpec('pi-acp')!;
-  assert.deepEqual(agentEnv(pi, '/usr/bin'), { PI_SKIP_VERSION_CHECK: '1', PATH: `${AGENTS_ROOT}/pi-acp/node_modules/.bin:/usr/bin` });
+  assert.deepEqual(agentEnv(pi, '/usr/bin'), { PI_SKIP_VERSION_CHECK: '1', PATH: `${AGENTS_ROOT}/pi-acp/path:/usr/bin` });
   assert.deepEqual(agentEnv(agentSpec('opencode')!, '/usr/bin'), {});
 });
 

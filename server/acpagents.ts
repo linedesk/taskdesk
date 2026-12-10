@@ -120,7 +120,8 @@ export const AGENTS: AcpAgentSpec[] = [
     args: [],
     // pi-acp starts `pi` itself; the pinned one sits next to it. No update check on every new session.
     env: { PI_SKIP_VERSION_CHECK: '1' },
-    path: [`${AGENTS_ROOT}/pi-acp/node_modules/.bin`],
+    // Only `pi` (install-acp-agent.sh makes this folder from the pin's pathBins), never all of node_modules/.bin.
+    path: [`${AGENTS_ROOT}/pi-acp/path`],
     login: [],
     hint: 'The Pi coding agent through its ACP adapter (start pi and type /login).',
   },
