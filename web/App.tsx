@@ -31,6 +31,7 @@ import {
 import { here, setMode } from "./mode.ts";
 import { VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { ServerDictation, dictationInstall } from "./ServerDictation.tsx";
+import { OutgoingApproval } from "./OutgoingApproval.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { chime, SOUND_OFF_KEY } from "./sound.ts";
@@ -5115,6 +5116,7 @@ export function App() {
                 </SetRow>
               )}
             </SetGroup>
+            <OutgoingApproval flash={flash} />
             {server && <ServerDictation flash={flash} />}
           </>
         );
