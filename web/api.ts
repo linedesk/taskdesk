@@ -1,4 +1,5 @@
 import type { Reaction } from './reactions.ts';
+import type { Effort } from './effort.ts';
 import { serverText, t as tr } from './i18n.ts';
 // Client side of the Taskdesk service.
 import type { FeatureSettings } from './features.ts';
@@ -51,6 +52,8 @@ export type Task = {
   place?: string;
   /** The task's own context window (tokens); missing = the default 400k (server/env.ts). */
   contextWindow?: number;
+  /** How hard Claude thinks (web/effort.ts); missing = Auto. */
+  effort?: Effort;
   /** A priority task (web/priority.ts): pinned at the top, its cards pop up over other tasks (Peek.tsx). */
   priority?: Priority | null;
   /** Smart order (server/rank.ts): 1 = most important in Needs you. */
@@ -502,6 +505,8 @@ const rawApi = {
   setSeen: (id: string, unread = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/seen`, { unread }),
   setPinned: (id: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/pin`, { on }),
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
+  // `was`: the level before, only for Undo (undoapi.ts); the service does not read it.
+  setEffort: (id: string, effort: Effort | 'auto', _was?: Effort | 'auto') => call<{ ok: boolean; effort: Effort | null }>('POST', `/api/tasks/${id}/effort`, { effort }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
   compact: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/compact`, {}),

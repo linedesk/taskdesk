@@ -45,6 +45,7 @@ import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
+import { EffortPicker } from "./Effort.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
@@ -1819,6 +1820,7 @@ export function Chat(props: {
   );
   const steps = useMemo(() => planOf(events ?? []), [events]);
   // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
+  const models = useModels();
   const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
   useEffect(() => {
@@ -2914,10 +2916,6 @@ export function Chat(props: {
                   <I.clip />
                 </button>
                 <VoiceMic voice={voice} />
-                {/* Model names are Developer detail (features.ts): hidden with it off, `dev-only` in styles.css. */}
-                <span className="dev-only">
-                  <ModelLabel task={task} button />
-                </span>{" "}
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">
@@ -2981,6 +2979,11 @@ export function Chat(props: {
             </button>
           </div>
         )}
+        {/* Like Claude Code desktop: the model and its effort under the reply box, open or folded. */}
+        <div className="model-line">
+          <ModelLabel task={task} button />
+          {(models.providerKind(task.provider) ?? "claude") === "claude" && <EffortPicker task={task} />}
+        </div>
       </div>
       </div>
       </div>

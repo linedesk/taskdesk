@@ -39,6 +39,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
     inverse: (api, a) => () => api.setContext(...([a[0], a[1] === "full" ? "default" : "full"] as never[])),
   },
+  setEffort: {
+    what: () => t("Changed the effort"),
+    inverse: (api, a) => () => api.setEffort(...([a[0], a[2] ?? "auto", a[1]] as never[])),
+  },
   todo: {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),

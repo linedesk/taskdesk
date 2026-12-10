@@ -64,6 +64,8 @@ import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
 import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
+import { EFFORT_LABEL } from "./effort.ts";
+import { OPEN_EFFORT } from "./Effort.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
@@ -3538,6 +3540,16 @@ export function App() {
         when: !!task,
         hint: task ? models.taskLabel(task) : undefined,
         run: () => !denied(task, "model") && setTaskModel(true),
+      },
+      {
+        id: "effort",
+        label: tr("Effort…"),
+        group: "This task",
+        keys: "⌥ E",
+        hint: task ? tr(EFFORT_LABEL[task.effort ?? "auto"]) : undefined,
+        // Claude only: other models behind Taskdesk do not take Claude Code's effort.
+        when: !!task && (models.providerKind(task.provider) ?? "claude") === "claude",
+        run: () => !denied(task, "model") && window.dispatchEvent(new Event(OPEN_EFFORT)),
       },
       {
         id: "place",

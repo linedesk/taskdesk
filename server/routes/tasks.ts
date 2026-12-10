@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { EFFORTS, EFFORT_LABEL, isEffort } from '../../web/effort.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
@@ -259,6 +260,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
+    case 'effort': // how hard Claude thinks: like a model change
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
@@ -1126,6 +1128,16 @@ export function register(router: Router) {
           const seen = { ...(task.seen ?? {}), [ctx.person ?? '']: body.unread === true ? -1 : Date.now() };
           updateTask(task.id, { seen });
           return json(res, 200, { ok: true, seen });
+        }
+        if (action === 'effort') {
+          // A level (web/effort.ts) or `auto`: back to Claude Code's default (or the routing mode's).
+          const want = isEffort(body.effort) ? body.effort : body.effort === 'auto' ? undefined : null;
+          if (want === null) return json(res, 400, { error: `effort: auto, ${EFFORTS.join(', ')}` });
+          if (want === task.effort) return json(res, 200, { ok: true, effort: want ?? null });
+          updateTask(task.id, { effort: want });
+          const when = isRunning(task.id) ? ' from the next message' : '';
+          activity(task.id, 'provider', `Effort: ${EFFORT_LABEL[want ?? 'auto']}${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, effort: want ?? null });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.

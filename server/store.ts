@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import type { Effort } from '../web/effort.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
@@ -63,6 +64,9 @@ export type Task = {
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the
    *  default (COMPACT_WINDOW in env.ts, 400k). Set with the `context` action (⇧K); applies from the next turn. */
   contextWindow?: number;
+  /** How hard Claude thinks (Claude Code's effort; web/effort.ts). Missing = Auto (Claude Code's default or the routing
+   *  mode's). Set with the `effort` action; applies from the next turn, Claude only. */
+  effort?: Effort;
   /** A priority task (`priority` action, ⇧X): pinned at the top of its list, its cards drop in as a pop-up over other
    *  tasks (web/Peek.tsx) and push as time-sensitive. `until` ends it by itself (null: until turned off); see
    *  `isPriority` in web/priority.ts. */
