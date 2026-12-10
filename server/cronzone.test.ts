@@ -124,3 +124,35 @@ test('Repeat: the first run is now, so Scheduled shows it as the last run', () =
   addJob(t.id, { cron: '0 9 * * *', prompt: 'x', tz: LA, ranNow: true });
   assert.ok(Math.abs((store.getTask(t.id)!.workflow!.jobs[0].lastRunAt ?? 0) - Date.now()) < 5000);
 });
+
+// #1183: the two ways a job is made, with the server in UTC and the person in Los Angeles; Scheduled's "Next" must say
+// the time its label says.
+const { cronWords } = await import('../web/repeat.ts');
+const laTime = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(t);
+
+test('New task Repeat with the app in Los Angeles: next run 9:00 there, as its label says (#1183)', async () => {
+  saveSettings({ timeZone: null }); // only the request's zone counts here
+  const r = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { prompt: 'Morning summary', cwd: dir, provider: 'claude', model: 'opus', repeat: { cron: '0 9 * * *' }, tz: LA });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const id = (r.body as { id: string }).id;
+  const job = store.getTask(id)!.workflow!.jobs[0];
+  assert.equal(job.tz, LA);
+  assert.match(cronWords(job.cron), /9:00/);
+  assert.equal(laTime(job.nextRunAt), '09:00');
+  assert.notEqual(new Date(job.nextRunAt).getUTCHours(), 9, 'not 9:00 on the server (UTC)');
+  assert.ok(job.lastRunAt, 'the first run is now: Scheduled does not say "not run yet"');
+});
+
+test("the agent's schedule tool: next run 9:00 in the person's zone (#1183)", async () => {
+  saveSettings({ timeZone: LA }); // the person's app reported Los Angeles
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+  const outcome = { ask: null, done: null };
+  const { taskdeskTools } = await import('./tools.ts');
+  const schedule = taskdeskTools(t.id, () => outcome as never).find((x) => x.name === 'schedule')!;
+  const out = (await schedule.handler({ cron: '0 9 * * *', prompt: 'Daily check', title: 'Daily check' })) as { content: { text: string }[] };
+  assert.match(out.content[0].text, /^Scheduled\. .*09:00 in America\/Los_Angeles/);
+  const job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.tz, LA);
+  assert.match(cronWords(job.cron), /9:00/);
+  assert.equal(laTime(job.nextRunAt), '09:00');
+});
