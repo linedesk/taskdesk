@@ -936,7 +936,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .rowact:disabled { opacity: .3; cursor: default; }
 .rowact.danger:hover:not(:disabled), .rowact.armed { color: var(--danger); }
 .rowact.armed { border-color: var(--danger); }
-.mpicker { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; width: 360px; }
+.mpicker { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; width: 360px; }
 .models-select { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); }
 .models-select:hover { background: var(--surface-strong); }
 .models-edit { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
