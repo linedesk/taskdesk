@@ -56,13 +56,22 @@ test('levelBlock: a Bot below level 2 may not merge, below 3 may not deploy', ()
   assert.equal(levelBlock(bash('vercel deploy'), '1'), null)
 })
 
+const PR = { base: 'master', head: 'fix-x', fork: false, trunk: 'master' }
+
 test('a merge in a repository with a merge queue is refused: label it queue instead', () => {
-  assert.match(queueBlock({ target: '12', repo: null }, ['bug', 'queue', 'queue:hotfix']), /--add-label queue`.*merge-queue\.mjs wait 12/)
-  assert.match(queueBlock({ target: 'https://github.com/o/r/pull/7', repo: null }, ['queue']), /wait 7/)
-  assert.match(queueBlock({ target: '', repo: null }, ['queue']), /wait <n>/)
-  assert.equal(queueBlock({ target: '12', repo: null }, ['queue:blocked', 'enqueue']), null)
-  assert.equal(queueBlock({ target: '12', repo: null }, []), null)
-  assert.equal(queueBlock({ target: '12', repo: null }, null), null) // gh failed: never blocks on its own error
+  assert.match(queueBlock({ target: '12', repo: null }, ['bug', 'queue', 'queue:hotfix'], PR), /--add-label queue`.*merge-queue\.mjs wait 12/)
+  assert.match(queueBlock({ target: 'https://github.com/o/r/pull/7', repo: null }, ['queue'], PR), /wait 7/)
+  assert.match(queueBlock({ target: '', repo: null }, ['queue'], PR), /wait <n>/)
+  assert.equal(queueBlock({ target: '12', repo: null }, ['queue:blocked', 'enqueue'], PR), null)
+  assert.equal(queueBlock({ target: '12', repo: null }, [], PR), null)
+  assert.equal(queueBlock({ target: '12', repo: null }, null, PR), null) // gh failed: never blocks on its own error
+  // forks, stacked PRs, a back-merge, an unknown PR and an emergency may still merge by hand
+  assert.equal(queueBlock({ target: '12' }, ['queue'], { ...PR, fork: true }), null)
+  assert.equal(queueBlock({ target: '12' }, ['queue'], { ...PR, base: 'fix-y' }), null)
+  assert.equal(queueBlock({ target: '12' }, ['queue'], { ...PR, head: 'master' }), null)
+  assert.equal(queueBlock({ target: '12' }, ['queue'], null), null)
+  assert.equal(queueBlock({ target: '12' }, ['queue'], PR, 'TASKDESK_EMERGENCY=1 gh pr merge 12 --squash  # queue service down, prod broken'), null)
+  assert.match(queueBlock({ target: '12' }, ['queue'], PR, 'TASKDESK_EMERGENCY=1 gh pr merge 12 --squash'), /merge queue/)
   assert.equal(repoOf({ target: 'https://github.com/o/r/pull/7', repo: null }), 'o/r')
   assert.equal(repoOf({ target: '7', repo: 'a/b' }), 'a/b')
   assert.equal(repoOf({ target: '7', repo: null }), null)
@@ -84,5 +93,10 @@ test('cancelling a run is refused unless it is a named emergency', () => {
   assert.equal(cancelBlock(bash('gh run rerun 123 --failed')), null)
   assert.equal(cancelBlock(bash('grep -n "gh run cancel" docs/x.md')), null)
   assert.equal(cancelBlock(bash('gh api repos/o/r/actions/runs/123')), null)
+  assert.match(cancelBlock(bash('gh run list --json databaseId -q .[].databaseId | xargs -n1 gh run cancel')), no)
+  assert.match(cancelBlock(bash('bash -c "gh run cancel 5"')), no)
+  assert.match(cancelBlock(bash('TASKDESK_EMERGENCY=1 gh run cancel 5 -R o/r#x')), no) // a # inside a word is no reason
+  assert.match(cancelBlock({ tool_name: 'mcp__github__actions_run_trigger', tool_input: { method: 'cancel_workflow_run', run_id: 1 } }), no)
+  assert.equal(cancelBlock({ tool_name: 'mcp__github__actions_run_trigger', tool_input: { method: 'rerun_workflow_run', run_id: 1 } }), null)
   assert.equal(cancelBlock({ tool_name: 'Read', tool_input: {} }), null)
 })

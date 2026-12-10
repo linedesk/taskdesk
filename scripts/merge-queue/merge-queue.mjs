@@ -45,13 +45,15 @@ const PROTECTED = new Set([TRUNK]); // never a PR head the queue updates or merg
 // pure parts (tested)
 
 /** 'green' | 'pending' | 'red' (with the failing names), from a commit's check contexts (GraphQL CheckRun / StatusContext).
- * Several runs of one check (a re-run, a PR edit that re-ran the private scan) count by the newest. */
+ * Several runs of one check (a re-run, a PR edit that re-ran the private scan) count by the newest; a queued run
+ * (not started yet) is newer than every finished one. */
+const when = (c) => c.startedAt || (c.status !== 'COMPLETED' ? '~' : c.completedAt || '');
 export function checkState(contexts, names = CORE_CHECKS) {
   const runs = new Map();
   for (const c of contexts || []) {
     if (c.__typename !== 'CheckRun' || !names.includes(c.name)) continue;
     const had = runs.get(c.name);
-    if (!had || (c.startedAt || '') >= (had.startedAt || '')) runs.set(c.name, c);
+    if (!had || when(c) >= when(had)) runs.set(c.name, c);
   }
   const failed = [];
   let pending = false;
@@ -135,9 +137,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function loadState() {
   try {
-    return { reran: [], blocked: {}, ...JSON.parse(readFileSync(STATE_FILE, 'utf8')) };
+    return { reran: [], blocked: {}, errors: {}, ...JSON.parse(readFileSync(STATE_FILE, 'utf8')) };
   } catch {
-    return { reran: [], blocked: {}, statusIssue: null, lastStatus: '' };
+    return { reran: [], blocked: {}, errors: {}, statusIssue: null, lastStatus: '' };
   }
 }
 function saveState(s) {
@@ -154,12 +156,13 @@ const PR_FIELDS = `
   labels(first: 30) { nodes { name } }
   timelineItems(itemTypes: [LABELED_EVENT], last: 30) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
-    __typename ... on CheckRun { name status conclusion startedAt } ... on StatusContext { context state } } } } } } }`;
+    __typename ... on CheckRun { name status conclusion startedAt completedAt } ... on StatusContext { context state } } } } } } }`;
 
+// The open PRs with a queue label (only those matter; a search, so a repository with many open PRs loses none).
 function openPrs() {
-  const q = `query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){
-    pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: ASC}) { nodes { ${PR_FIELDS} } } } }`;
-  return graphql(q, { owner: OWNER, name: NAME }).repository.pullRequests.nodes.map(shapePr);
+  const q = `query($q:String!){ search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { ${PR_FIELDS} } } } }`;
+  const search = `repo:${REPO} is:pr is:open label:"${L.queue}","${L.hotfix}"`;
+  return graphql(q, { q: search }).search.nodes.filter((n) => n.number).map(shapePr);
 }
 function onePr(number) {
   const q = `query($owner:String!,$name:String!,$n:Int!){ repository(owner:$owner,name:$name){ pullRequest(number:$n){
@@ -248,7 +251,7 @@ function control() {
   try {
     v = JSON.parse(gh(['api', `repos/${REPO}/actions/variables/MERGE_QUEUE`])).value.trim();
   } catch (err) {
-    if (!/HTTP 40[34]/.test(err.message)) throw err;
+    if (!/HTTP 404|Resource not accessible by integration/.test(err.message)) throw err;
   }
   if (v.startsWith('pause')) return v; // a pause always wins
   const labels = (statusIssue()?.labels || []).map((l) => l.name);
@@ -331,51 +334,75 @@ async function pass(state, { dryRun = false } = {}) {
       .map((p) => ({ ...p, hotfix: p.labels.includes(L.hotfix) })),
   );
 
-  let merged = 0;
-  for (const pr of queued) {
-    const entry = { pr: pr.number, title: pr.title, hotfix: pr.hotfix, step: '' };
-    status.queue.push(entry);
-    if (pr.labels.includes(L.blocked)) { entry.step = 'blocked'; continue; }
-    if (pr.fork || PROTECTED.has(pr.head)) { entry.step = 'not handled (fork or protected branch): merge by hand'; continue; }
-    if (paused) { entry.step = 'paused'; continue; }
-    if (status.hold && !pr.hotfix) { entry.step = 'held'; continue; }
-    if (merged >= MAX_MERGES_PER_PASS) { entry.step = 'next pass'; continue; }
-    if (pr.mergeable === 'CONFLICTING') {
-      entry.step = `conflict: merging ${TRUNK} into the branch`;
-      if (!dryRun) updateBranch(pr, `It conflicts with \`${TRUNK}\`.`, state);
-      continue;
+  // One PR's error (a fetch, a refused merge, a failed label call) never stops the PRs behind it: it is noted, and
+  // after MAX_ERRORS passes in a row on the same head commit the PR is taken out with the error.
+  const merged = { n: 0 };
+  try {
+    for (const pr of queued) {
+      const entry = { pr: pr.number, title: pr.title, hotfix: pr.hotfix, step: '' };
+      status.queue.push(entry);
+      try {
+        step(pr, entry, { state, status, paused, dryRun, merged });
+        delete state.errors[pr.number];
+      } catch (err) {
+        const why = err.message.split('\n')[0].slice(0, 300);
+        const e = state.errors[pr.number]?.sha === pr.sha ? state.errors[pr.number] : { sha: pr.sha, n: 0 };
+        e.n++;
+        state.errors[pr.number] = e;
+        entry.step = `error (${e.n}/${MAX_ERRORS}): ${why}`;
+        log(`#${pr.number}: ${entry.step}`);
+        if (e.n >= MAX_ERRORS && !dryRun) {
+          delete state.errors[pr.number];
+          try { block(pr, `The queue failed ${MAX_ERRORS} times on ${pr.sha.slice(0, 8)}: ${why}`, state); } catch {}
+        }
+      }
     }
-    if (pr.mergeable !== 'MERGEABLE') { entry.step = 'GitHub still computing mergeability'; continue; }
-    if (pr.checks.state === 'red') {
-      entry.step = `checks red: ${pr.checks.failed.join(', ')}`;
-      if (!dryRun) block(pr, `Checks failed on ${pr.sha.slice(0, 8)}: ${pr.checks.failed.join(', ')}.`, state);
-      continue;
-    }
-    if (pr.checks.state === 'pending') { entry.step = 'waiting for checks'; continue; }
-
-    const { behind, overlap } = overlapWithTrunk(pr);
-    if (overlap.length) {
-      entry.step = `updating with ${TRUNK} (overlaps: ${overlap.slice(0, 3).join(', ')}${overlap.length > 3 ? ', …' : ''})`;
-      if (!dryRun) updateBranch(pr, `\`${TRUNK}\` changed files this PR changes too (${overlap.slice(0, 5).join(', ')}).`, state);
-      continue;
-    }
-    entry.step = behind ? `merging (${behind} behind, no shared files)` : 'merging';
-    if (dryRun) continue;
-    const sha = mergePr(pr);
-    if (sha) {
-      merged++;
-      entry.step = `merged as ${sha.slice(0, 8)}`;
-    }
+  } finally {
+    if (!dryRun) updateStatusIssue(state, status);
   }
-  if (!dryRun) updateStatusIssue(state, status);
   return status;
 }
 
+const MAX_ERRORS = 3;
+
+function step(pr, entry, { state, status, paused, dryRun, merged }) {
+  if (pr.labels.includes(L.blocked)) return (entry.step = 'blocked');
+  if (pr.fork || PROTECTED.has(pr.head)) return (entry.step = 'not handled (fork or protected branch): merge by hand');
+  if (paused) return (entry.step = 'paused');
+  if (status.hold && !pr.hotfix) return (entry.step = 'held');
+  if (merged.n >= MAX_MERGES_PER_PASS) return (entry.step = 'next pass');
+  if (pr.mergeable === 'CONFLICTING') {
+    entry.step = `conflict: merging ${TRUNK} into the branch`;
+    if (!dryRun) updateBranch(pr, `It conflicts with \`${TRUNK}\`.`, state);
+    return;
+  }
+  if (pr.mergeable !== 'MERGEABLE') return (entry.step = 'GitHub still computing mergeability');
+  if (pr.checks.state === 'red') {
+    entry.step = `checks red: ${pr.checks.failed.join(', ')}`;
+    if (!dryRun) block(pr, `Checks failed on ${pr.sha.slice(0, 8)}: ${pr.checks.failed.join(', ')}.`, state);
+    return;
+  }
+  if (pr.checks.state === 'pending') return (entry.step = 'waiting for checks');
+
+  const { behind, overlap } = overlapWithTrunk(pr);
+  if (overlap.length) {
+    entry.step = `updating with ${TRUNK} (overlaps: ${overlap.slice(0, 3).join(', ')}${overlap.length > 3 ? ', …' : ''})`;
+    if (!dryRun) updateBranch(pr, `\`${TRUNK}\` changed files this PR changes too (${overlap.slice(0, 5).join(', ')}).`, state);
+    return;
+  }
+  entry.step = behind ? `merging (${behind} behind, no shared files)` : 'merging';
+  if (dryRun) return;
+  const sha = mergePr(pr); // throws when GitHub refuses: counted as an error of this PR
+  merged.n++;
+  entry.step = `merged as ${sha.slice(0, 8)}`;
+  delete state.errors[pr.number];
+}
+
 function mergePr(pr) {
-  const out = gh(['pr', 'merge', String(pr.number), '--squash', '--match-head-commit', pr.sha, '-R', REPO], { allowFail: true });
-  if (out === null) {
-    log(`#${pr.number}: merge refused (head moved or GitHub said no); next pass`);
-    return null;
+  try {
+    gh(['pr', 'merge', String(pr.number), '--squash', '--match-head-commit', pr.sha, '-R', REPO]);
+  } catch (err) {
+    throw new Error(`merge refused: ${err.message.replace(/^gh pr merge \S+: /, '')}`);
   }
   const sha = api(`repos/${REPO}/pulls/${pr.number}`).merge_commit_sha;
   log(`#${pr.number} merged as ${sha}: ${pr.title}`);
@@ -479,9 +506,9 @@ async function wait(number) {
     if (pr.state === 'MERGED') return console.log(`#${number} merged`), 0;
     if (pr.state === 'CLOSED') return console.log(`#${number} was closed`), 1;
     if (pr.labels.includes(L.blocked) && !queued) {
-      const comments = api(`repos/${REPO}/issues/${number}/comments?per_page=100`);
-      const why = comments.reverse().find((c) => c.body.startsWith('**Merge queue: taken out'));
-      console.log(`#${number} blocked by the merge queue:\n${why?.body || '(no reason found)'}`);
+      const out = gh(['api', '--paginate', `repos/${REPO}/issues/${number}/comments?per_page=100`, '--jq', '.[].body | select(startswith("**Merge queue: taken out")) | @json'], { allowFail: true }) || '';
+      const why = out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).pop();
+      console.log(`#${number} blocked by the merge queue:\n${why || '(no reason found)'}`);
       return 1;
     }
     if (!queued && !pr.labels.includes(L.blocked)) {

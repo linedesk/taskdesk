@@ -59,6 +59,13 @@ test('trunk health: the newest run whose core jobs decided', () => {
   assert.equal(trunkHealthOf([], () => []).state, 'unknown')
 })
 
+test('a queued re-run (not started yet) counts over an older cancelled one', () => {
+  const cancelled = run('Private data scan', 'COMPLETED', 'CANCELLED', '2026-12-10T09:00:00Z')
+  const queued = { ...run('Private data scan', 'QUEUED', null), startedAt: null }
+  assert.equal(checkState([...core().slice(0, 3), cancelled, queued]).state, 'pending')
+  assert.equal(checkState([...core().slice(0, 3), queued, cancelled]).state, 'pending')
+})
+
 test('order: hotfixes first, then by the time the label was added', () => {
   const prs = [
     { number: 1, hotfix: false, queuedAt: '2026-12-10T10:00:00Z' },

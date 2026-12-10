@@ -8,7 +8,7 @@ Agents and people do not merge into `master` themselves. They label a ready PR `
 2. Wait for it with `node scripts/merge-queue/merge-queue.mjs wait <n>`. Exit 0: merged. Exit 1: the queue took it out (`queue:blocked`) and printed the reason; fix the branch, push, add `queue` again. Exit 2: not labelled. Exit 3: GitHub did not answer for 5 minutes.
 3. After the merge, put it live as usual (servers also update themselves from `master`).
 
-The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and the GitHub MCP merge) in a repository that has the `queue` label, and refuses `gh run cancel` and the REST cancel calls unless the command starts with `TASKDESK_EMERGENCY=1` (kit/docs/profiles.md).
+The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and the GitHub MCP merge) of a same-repo PR into `master` in a repository that has the `queue` label (forks and stacked PRs may still be merged by hand), and refuses `gh run cancel` and the REST cancel calls unless the command starts with `TASKDESK_EMERGENCY=1` (kit/docs/profiles.md).
 
 ## What the bot does (every 20 s)
 
@@ -51,4 +51,4 @@ The user needs lingering (`loginctl enable-linger <user>`) so the service runs w
 
 State (its clone, runs already re-run, blocked PRs, the status issue) is in `~/.local/state/taskdesk-merge-queue/state.json`. Deleting it is safe. Only one merging process runs at a time (a lock file there).
 
-Limits: the queue is a rule, not a lock: an admin who merges by hand outside an agent session goes around it.
+Limits: a PR that is behind but shares no files with `master` is merged without CI on the merged result (the trade-off for speed); a clash between the two turns `master` red, which holds the queue until a `queue:hotfix` fixes it. An error on one PR (a refused merge, a failed fetch or push) is shown in its row and, after 3 passes on the same commit, takes it out with the error; a push that carries workflow changes from `master` needs a `gh` login that may write workflows. The queue is a rule, not a lock: an admin who merges by hand outside an agent session goes around it.
