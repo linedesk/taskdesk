@@ -2,7 +2,7 @@
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mergeTarget, verdict, levelBlock, cancelBlock, queueBlock, repoOf } from '../hooks/merge-needs-green.mjs'
+import { mergeTarget, verdict, levelBlock, cancelBlock, queueBlock, repoOf, watchBlock } from '../hooks/merge-needs-green.mjs'
 
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
 
@@ -76,6 +76,22 @@ test('a merge in a repository with a merge queue is refused: label it queue inst
   assert.equal(repoOf({ target: '7', repo: 'a/b' }), 'a/b')
   assert.equal(repoOf({ target: '7', repo: null }), null)
   assert.deepEqual(mergeTarget(bash('GH_REPO=o/r gh pr merge 3 --squash')), { target: '3', repo: null })
+})
+
+test('watching runs or checks needs an interval of 60 s or more', () => {
+  const slow = /--interval 60/
+  assert.match(watchBlock(bash('gh run watch 123')), slow)
+  assert.match(watchBlock(bash('gh run watch 123 --interval 10')), slow)
+  assert.match(watchBlock(bash('gh run watch -i 30 123 --exit-status')), slow)
+  assert.match(watchBlock(bash('cd x && gh pr checks 5 --watch')), slow)
+  assert.match(watchBlock(bash('timeout 600 gh pr checks 5 --watch --required --interval 30 >/dev/null')), slow)
+  assert.equal(watchBlock(bash('gh run watch 123 --interval 60')), null)
+  assert.equal(watchBlock(bash('gh run watch --interval=120 123')), null)
+  assert.equal(watchBlock(bash('gh pr checks 5 --watch -i 90')), null)
+  assert.equal(watchBlock(bash('gh pr checks 5 --required')), null)
+  assert.equal(watchBlock(bash('gh run list -w ci.yml; echo --watch')), null)
+  assert.equal(watchBlock(bash('node scripts/merge-queue/merge-queue.mjs wait 5')), null)
+  assert.equal(watchBlock({ tool_name: 'Read', tool_input: {} }), null)
 })
 
 test('cancelling a run is refused unless it is a named emergency', () => {

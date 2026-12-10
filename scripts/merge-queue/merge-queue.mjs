@@ -24,7 +24,9 @@ const REPO = process.env.MERGE_QUEUE_REPO || 'taskdeskdev/taskdesk';
 const [OWNER, NAME] = REPO.split('/');
 const TRUNK = process.env.MERGE_QUEUE_TRUNK || 'master';
 export const L = { queue: 'queue', hotfix: 'queue:hotfix', blocked: 'queue:blocked' };
-const TICK_MS = Number(process.env.MERGE_QUEUE_TICK_MS || 20000);
+// 30 s: about 2 REST calls per pass (the variable, the trunk's runs) and 1 GraphQL call, well under the hourly quota
+// that every session of the same gh login shares.
+const TICK_MS = Number(process.env.MERGE_QUEUE_TICK_MS || 30000);
 const MAX_MERGES_PER_PASS = 5; // PRs without shared files merged back to back before the trunk CI catches up
 const STATUS_TITLE = 'Merge queue';
 const STATE_DIR = process.env.MERGE_QUEUE_STATE_DIR || join(homedir(), '.local/state/taskdesk-merge-queue');
@@ -158,11 +160,20 @@ const PR_FIELDS = `
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
     __typename ... on CheckRun { name status conclusion startedAt completedAt } ... on StatusContext { context state } } } } } } }`;
 
-// The open PRs with a queue label (only those matter; a search, so a repository with many open PRs loses none).
-function openPrs() {
-  const q = `query($q:String!){ search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { ${PR_FIELDS} } } } }`;
+// One GraphQL call per pass: the open PRs with a queue label (only those matter; a search, so a repository with many
+// open PRs loses none) and the status issue with its labels (the control labels).
+function snapshot() {
+  const q = `query($q:String!,$owner:String!,$name:String!){
+    search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { ${PR_FIELDS} } } }
+    repository(owner:$owner,name:$name){ issues(labels: ["merge-queue-status"], states: OPEN, first: 1) {
+      nodes { number labels(first: 20) { nodes { name } } } } } }`;
   const search = `repo:${REPO} is:pr is:open label:"${L.queue}","${L.hotfix}"`;
-  return graphql(q, { q: search }).search.nodes.filter((n) => n.number).map(shapePr);
+  const d = graphql(q, { q: search, owner: OWNER, name: NAME });
+  const issue = d.repository.issues.nodes[0];
+  return {
+    prs: d.search.nodes.filter((n) => n.number).map(shapePr),
+    issue: issue ? { number: issue.number, labels: issue.labels.nodes.map((l) => l.name) } : null,
+  };
 }
 function onePr(number) {
   const q = `query($owner:String!,$name:String!,$n:Int!){ repository(owner:$owner,name:$name){ pullRequest(number:$n){
@@ -194,9 +205,18 @@ function shapePr(pr) {
   };
 }
 
+// REST budget: one runs list per pass; a run's jobs are read again only when the run changed (updated_at, attempt).
+const jobCache = new Map();
 function trunkHealth() {
   const runs = api(`repos/${REPO}/actions/workflows/${TRUNK_CI}/runs?branch=${TRUNK}&event=push&per_page=15`).workflow_runs;
-  return trunkHealthOf(runs, (r) => api(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs);
+  return trunkHealthOf(runs, (r) => {
+    const key = `${r.id}:${r.run_attempt}:${r.updated_at}`;
+    if (!jobCache.has(key)) {
+      jobCache.set(key, api(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs);
+      while (jobCache.size > 60) jobCache.delete(jobCache.keys().next().value);
+    }
+    return jobCache.get(key);
+  });
 }
 
 // Files the PR changes, and whether the trunk changed any of them since the PR branched off (then the PR gets
@@ -246,15 +266,18 @@ const CTL = { pause: 'merge-queue:pause', force: 'merge-queue:force' };
 function statusIssue() {
   return api(`repos/${REPO}/issues?state=open&labels=merge-queue-status&per_page=5`)[0] || null;
 }
-function control() {
+let varReadable = true; // false once the login was refused: no REST call per pass for it after that
+function control(labels) {
   let v = '';
-  try {
-    v = JSON.parse(gh(['api', `repos/${REPO}/actions/variables/MERGE_QUEUE`])).value.trim();
-  } catch (err) {
-    if (!/HTTP 404|Resource not accessible by integration/.test(err.message)) throw err;
+  if (varReadable) {
+    try {
+      v = JSON.parse(gh(['api', `repos/${REPO}/actions/variables/MERGE_QUEUE`])).value.trim();
+    } catch (err) {
+      if (/Resource not accessible by integration/.test(err.message)) varReadable = false;
+      else if (!/HTTP 404/.test(err.message)) throw err;
+    }
   }
   if (v.startsWith('pause')) return v; // a pause always wins
-  const labels = (statusIssue()?.labels || []).map((l) => l.name);
   if (labels.includes(CTL.pause)) return `pause (label ${CTL.pause} on the status issue)`;
   return v || (labels.includes(CTL.force) ? 'force' : '');
 }
@@ -291,8 +314,10 @@ function block(pr, why, state) {
 // one pass
 
 async function pass(state, { dryRun = false } = {}) {
-  const ctl = control(); // '' | 'pause …' | 'force'
-  const prs = openPrs();
+  const snap = snapshot();
+  const ctl = control(snap.issue?.labels || []); // '' | 'pause …' | 'force'
+  const prs = snap.prs;
+  if (snap.issue && !state.statusIssue) state.statusIssue = snap.issue.number;
   const status = { at: new Date().toISOString(), hold: null, queue: [], notes: [] };
 
   // A label `queue` added again after a block (later than the block) clears the block.
@@ -499,7 +524,7 @@ async function wait(number) {
     } catch (err) {
       errorsSince ??= Date.now();
       if (Date.now() - errorsSince > 300e3) return console.log(`GitHub did not answer: ${err.message}`), 3;
-      await sleep(20000);
+      await sleep(30000); // GraphQL every 30 s: the REST quota is shared
       continue;
     }
     const queued = pr.labels.includes(L.queue) || pr.labels.includes(L.hotfix);
@@ -517,7 +542,7 @@ async function wait(number) {
     }
     const now = `checks ${pr.checks.state}, ${pr.mergeable.toLowerCase()}`;
     if (now !== last) console.log(`#${number} queued: ${now}`), (last = now);
-    await sleep(20000);
+    await sleep(30000); // GraphQL every 30 s: the REST quota is shared
   }
 }
 

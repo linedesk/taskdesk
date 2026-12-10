@@ -5,12 +5,12 @@ Agents and people do not merge into `master` themselves. They label a ready PR `
 ## How a PR gets in
 
 1. The core checks are green and the review is done (and the independent review where the team rules ask for one). Then: `gh pr edit <n> --add-label queue`. A fix that must go first, also while `master` is red: `queue:hotfix`.
-2. Wait for it with `node scripts/merge-queue/merge-queue.mjs wait <n>`. Exit 0: merged. Exit 1: the queue took it out (`queue:blocked`) and printed the reason; fix the branch, push, add `queue` again. Exit 2: not labelled. Exit 3: GitHub did not answer for 5 minutes.
+2. Wait for it with `node scripts/merge-queue/merge-queue.mjs wait <n>`. Exit 0: merged. Exit 1: the queue took it out (`queue:blocked`) and printed the reason; fix the branch, push, add `queue` again. Exit 2: not labelled. Exit 3: GitHub did not answer for 5 minutes. It asks GraphQL every 30 s; never wait with `gh run watch` or `gh pr checks --watch` at their default intervals (every session shares one REST quota; the hook wants `--interval 60` or more).
 3. After the merge, put it live as usual (servers also update themselves from `master`).
 
 The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and the GitHub MCP merge) of a same-repo PR into `master` in a repository that has the `queue` label (forks and stacked PRs may still be merged by hand), and refuses `gh run cancel` and the REST cancel calls unless the command starts with `TASKDESK_EMERGENCY=1` (kit/docs/profiles.md).
 
-## What the bot does (every 20 s)
+## What the bot does (every 30 s)
 
 - **Order**: `queue:hotfix` first, then by the time the label was added.
 - **Checks that decide**: the required checks, the CI core: `Typecheck, test, build`, `Server mode (Linux)`, `Secret scan` and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native) never blocks.

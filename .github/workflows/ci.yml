@@ -112,7 +112,8 @@ jobs:
     # public repository).
     name: Swift helpers (macOS)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    # Only on master, after the merge, like the desktop jobs: macOS runners are few and PRs wait only for the core.
+    if: github.event_name == 'push' && needs.changes.outputs.native == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     steps:

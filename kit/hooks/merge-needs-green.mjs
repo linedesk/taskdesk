@@ -5,7 +5,7 @@
 // `mcp__github*__merge_pull_request` (owner, repo, pullNumber). It asks `gh pr checks --json name,bucket`, only the
 // required checks when the branch has any (`--required`; in taskdeskdev/taskdesk the CI core, while iOS, Android,
 // the design audit and the desktop builds run after the merge), else all of them:
-// a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch --required`).
+// a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch --required --interval 60`).
 // No checks, or gh cannot answer: the merge may run (the hook never blocks on its own error).
 // A Mac build stands in for a slow macOS CI check that still runs: after the agent built and tested the PR's head commit
 // on the person's Mac, it sets a commit status `mac-build/<check name>` = success on that commit (`MAC_BUILD` below).
@@ -19,6 +19,8 @@
 // Cancelled runs: `gh run cancel`, the REST cancel and force-cancel calls (`gh api`/`curl` …/actions/runs/<id>/cancel)
 // and the GitHub MCP `cancel_workflow_run` (or `actions_run_trigger` with a cancel method) are refused everywhere: builds and deploys run to the end. Only in an
 // emergency: a command that starts with `TASKDESK_EMERGENCY=1` and names its reason in a `# comment` (CANCEL below).
+// GitHub quota: `gh run watch` and `gh pr checks --watch` need `--interval 60` or more (watchBlock): every session of
+// a gh login shares one REST quota.
 // Turned on by a profile that lists "merge-needs-green" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -72,6 +74,20 @@ export function cancelBlock(call) {
   return `no cancelling of workflow runs. ${how}`
 }
 
+/** Watching a run or a PR's checks: `gh run watch` (polls every 3 s by default), `gh pr checks --watch` (10 s). */
+const WATCH = new RegExp(AT + String.raw`gh\s+(?:run\s+watch\b|pr\s+checks\b(?=[^;&|\n]*\s--watch\b))([^;&|\n]*)`)
+export const MIN_INTERVAL = 60
+
+/** Why this call may not watch at that pace, or null: every session of a gh login shares one REST quota (5000/h). */
+export function watchBlock(call) {
+  if (call?.tool_name !== 'Bash') return null
+  const m = WATCH.exec(String(call?.tool_input?.command ?? ''))
+  if (!m) return null
+  const i = /(?:^|\s)(?:-i|--interval)(?:\s+|=)(\d+)\b/.exec(m[1])
+  if (i && Number(i[1]) >= MIN_INTERVAL) return null
+  return `watching GitHub that often uses up the REST quota every session of this gh login shares (5000 calls an hour). Add \`--interval ${MIN_INTERVAL}\` (or more), or in a repository with a merge queue wait with its \`wait\` command.`
+}
+
 /** The repository a merge target names: its -R, else the owner/repo of a PR URL, else null (the cwd's). */
 export function repoOf(t) {
   if (t.repo) return t.repo
@@ -112,7 +128,7 @@ export function verdict(checks) {
   if (bad.length) return `checks failed: ${bad.map((c) => c.name).join(', ')}. Fix them first; never merge red.`
   const onMac = new Set(checks.filter((c) => c.bucket === 'pass' && c.name.startsWith(MAC_BUILD)).map((c) => c.name.slice(MAC_BUILD.length)))
   const wait = checks.filter((c) => c.bucket === 'pending' && !onMac.has(c.name))
-  if (wait.length) return `checks still run: ${wait.map((c) => c.name).join(', ')}. Wait with \`gh pr checks <n> --watch\`, then merge.`
+  if (wait.length) return `checks still run: ${wait.map((c) => c.name).join(', ')}. Wait with \`gh pr checks <n> --watch --interval 60\`, then merge.`
   return null
 }
 
@@ -125,7 +141,7 @@ if (isMain) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${lv}\n`)
     process.exit(2)
   }
-  const cancel = cancelBlock(call)
+  const cancel = cancelBlock(call) || watchBlock(call)
   if (cancel) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${cancel}\n`)
     process.exit(2)
