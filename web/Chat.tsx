@@ -612,7 +612,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // Artifacts get their own card above.
   const links = all.filter((l) => !isArtifact(l.url));
   if (!links.length) return null;
-  // Server mode: a click asks where to open the link (the server browser or Chrome on this device), unless the
+  // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
   // person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
@@ -810,7 +810,7 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   // A written answer stays a message of its own, right below the card.
-  return <div className="fold-answer muted">{tr("Answered in your message below")}</div>;
+  return <div className="fold-answer muted">{tr("You replied below")}</div>;
 }
 
 /** A question card that is no longer open (answered or closed): it stays in the chat, folded to the question and what

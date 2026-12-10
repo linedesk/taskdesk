@@ -80,6 +80,7 @@ import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
+import { ProviderWizard } from "./ProviderWizard.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -105,12 +106,12 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { ORDERINGS, WHO } from "./issues.ts";
+import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
+import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -400,6 +401,8 @@ export function App() {
   const [help, setHelp] = useState(false);
   // Report a bug (web/BugReport.tsx): open with its picture, taken before the dialog shows.
   const [report, setReport] = useState<ReportOpen | null>(null);
+  // The add-provider wizard (ProviderWizard.tsx), from ⌘K and the model picker's +.
+  const [addingProvider, setAddingProvider] = useState(false);
   const openReport = useCallback(async (o: { task?: string | null; offer?: string | null; kind?: "bug" | "idea" } = {}) => {
     const desktopShot = !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture;
     // The desktop app pictures the whole window, so the dialog waits for it; the web draws the page without the dialog.
@@ -544,7 +547,7 @@ export function App() {
   const [keepAwake, setKeepAwake] = useState(true);
   // Below keep awake: also for the server's sessions here, and for computer use (a lease, server/awakelease.ts).
   const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
-  // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Chrome next to the app, no Electron menu.
+  // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Electron menu.
   const [server, setServer] = useState(false);
   // Private sessions (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
   const [privateSide, setPrivateSide] = useState(false);
@@ -3216,14 +3219,39 @@ export function App() {
           showTodos();
         },
       })),
-      // The To-dos page's ordering (web/issues.ts `ORDERINGS`; O on the page opens the menu): saved, sent to the page.
-      ...ORDERINGS.map((o) => ({
+      // The To-dos page's Display (web/issues.ts; D on the page opens it): ordering by one field (more keys in the
+      // popover) and the grouping of the layout on screen, saved and sent to the page.
+      {
+        id: "todos-display",
+        label: tr("To-dos: display options (layout, grouping, ordering)"),
+        group: "Tasks",
+        keys: "D",
+        hint: tr("On the To-dos page"),
+        run: () => {
+          showTodos();
+          setTimeout(() => window.dispatchEvent(new Event(TODOS_DISPLAY)), 0);
+        },
+      },
+      ...ORDER_FIELDS.map((o) => ({
         id: `todos-order-${o.id}`,
         label: tr("To-dos: order by {name}", { name: tr(o.name).toLowerCase() }),
         group: "Tasks",
         run: () => {
           store.set("issues:orderBy", o.id);
+          store.set("issues:orderDir", "asc");
           window.dispatchEvent(new CustomEvent(TODOS_ORDER, { detail: o.id }));
+          showTodos();
+        },
+      })),
+      ...GROUPINGS.map((g) => ({
+        id: `todos-group-${g.id}`,
+        label: g.id === "none" ? tr("To-dos: no grouping") : tr("To-dos: group by {name}", { name: tr(g.name).toLowerCase() }),
+        group: "Tasks",
+        run: () => {
+          // The layout on screen takes it (the board has no "no grouping": the list shows then).
+          if (store.get("issues:view") === "board" && g.id !== "none") store.set("issues:boardBy", g.id);
+          else (store.set("issues:listBy", g.id), store.set("issues:view", "list"));
+          window.dispatchEvent(new CustomEvent(TODOS_GROUP, { detail: g.id }));
           showTodos();
         },
       })),
@@ -3869,11 +3897,11 @@ export function App() {
       {
         id: "add-provider",
         label: tr("Add a provider…"),
-        hint: tr("Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio"),
+        hint: tr("Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI and other coding agents"),
         group: "Taskdesk",
-        // Multiplayer: ⇧A shows the team's Claude accounts; P opens the providers, where A adds one.
-        keys: mp ? "⇧ A, P, A" : "⇧ A, A",
-        run: () => (mp ? setProviders(true) : setAccounts(true)),
+        // The wizard at once; in Settings › Models (⇧A) A opens the same.
+        keys: "⇧ A, A",
+        run: () => setAddingProvider(true),
       },
       {
         id: "update",
@@ -4603,6 +4631,9 @@ export function App() {
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
           (document.activeElement as HTMLElement).blur();
+        // An inbox conversation opened as a task (task list, Next task): Esc goes back to the Inbox, like its Inbox button
+        // says. InboxThreadPane leaves Esc to this chain then, so the reply box, a quote and dialogs close first.
+        else if (taskThread && !inboxThread && !document.querySelector(".scrim")) go({ page: "inbox" }, true);
         return;
       }
       // Z undoes in Settings too (a switch, a pick there), as long as no dialog is open over it.
@@ -4757,6 +4788,9 @@ export function App() {
     devOn,
     toggleSide,
     navGo,
+    taskThread,
+    inboxThread,
+    go,
     phone,
     togglePreview,
     showSide,
@@ -6248,6 +6282,7 @@ export function App() {
         </SidePane>
       )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
+      {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
       {report && (
         <BugReport
           open={report}
