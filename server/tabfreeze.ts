@@ -7,9 +7,8 @@
 // cdpmux.ts). Never frozen: a visible page (the window's front tab: a frozen page stays hidden after the thaw, with no
 // animation frames, even when activated again), the tab someone watches, a tab with a call still running, a page
 // still loading, a page playing sound, a page with an open dialog, a download's tab (also one started in an iframe). A
-// tab that never painted, frozen and thawed in the background, makes no animation frames when it is brought to the front
-// until a frame is forced (a screenshot, or showing another tab and it again; seen on loaded CI runners): the live view
-// takes a still of every tab it shows, so it draws there. Freezing adds nothing to
+// tab thawed in the background is shown once more before a client first brings it to the front (redraw in cdpmux.ts):
+// one that never painted could otherwise stay without frames there. Freezing adds nothing to
 // the page: no Runtime.enable, no script in its world (the check runs in an isolated world of its own); the page only
 // sees the standard freeze and resume events, as in any Chrome that freezes background tabs itself.
 import { randomBytes } from 'node:crypto';
