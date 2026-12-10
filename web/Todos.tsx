@@ -6,6 +6,7 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { DatePick, TimePick } from "./DatePick.tsx";
+import { inOverlay } from "./typing.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
@@ -424,7 +425,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
-      if (e.target instanceof Element && e.target.closest(".select.open")) return;
+      if (inOverlay(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         ref.current.onClose();

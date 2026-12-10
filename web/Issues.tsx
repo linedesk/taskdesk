@@ -19,7 +19,7 @@ import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./to
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
 import { serverText, t, useT } from "./i18n.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, inOverlay } from "./typing.ts";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -511,7 +511,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     const on = (e: KeyboardEvent) => {
       // Display's own keys while it is open (each shows in its row's tooltip): G grouping, O ordering, R direction, 0 back
       // to the defaults; V, F, D and Esc as on the page.
-      if (orderOpen && !e.metaKey && !e.ctrlKey && !e.altKey && !typing() && !(e.target instanceof Element && e.target.closest(".select.open"))) {
+      if (orderOpen && !e.metaKey && !e.ctrlKey && !e.altKey && !typing() && !inOverlay(e)) {
         const take = () => (e.preventDefault(), e.stopImmediatePropagation());
         const k = e.key;
         const step = <T,>(list: { id: T }[], cur: T) => list[(list.findIndex((x) => x.id === cur) + 1) % list.length].id;
@@ -522,7 +522,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         if (k === "d") return take(), setOrderOpen(false);
       }
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
-      if (e.target instanceof Element && e.target.closest(".select.open")) return; // an open dropdown or calendar has its own keys
+      if (inOverlay(e)) return; // an open dropdown or calendar has its own keys
       if (!active.current && !rootRef.current?.contains(document.activeElement)) return;
       const s = keyState.current;
       const take = () => {

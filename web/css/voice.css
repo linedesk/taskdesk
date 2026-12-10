@@ -1,7 +1,6 @@
 /* Settings › Voice (web/VoiceSettings.tsx): rows with a description line, one grouped
    "Transcribe with" dropdown, a dictionary card. */
 .row-form { display: inline-flex; align-items: center; gap: 6px; }
-.select-list li.select-heading { padding: 8px 10px 4px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: default; background: none; }
 .speech-engine .select-btn { min-width: 180px; }
 .speech-engine .select-list { min-width: 260px; right: 0; left: auto; max-height: 420px; }
 .speech-opt { display: inline-flex; flex-direction: column; align-items: flex-start; text-align: left; line-height: 1.25; }

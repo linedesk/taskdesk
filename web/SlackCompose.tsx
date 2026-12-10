@@ -156,7 +156,7 @@ export function SlackCompose(props: {
       )}
       {props.thread && (
         <label className="sl-broadcast">
-          <Switch checked={props.broadcast} onChange={(e) => props.setBroadcast(e.target.checked)} />
+          <Switch checked={props.broadcast} onCheckedChange={props.setBroadcast} />
           <span>{where}</span>
         </label>
       )}

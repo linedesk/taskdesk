@@ -2,7 +2,7 @@
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useT } from "./i18n.ts";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
@@ -11,7 +11,7 @@ import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, Switch, shortNote } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 
@@ -372,14 +372,15 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
 export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
   const tr = useT();
+  const id = useId();
   return (
-    <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
+    <label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
       <span className="set-label">
-        {tr(label)}
+        <span id={`${id}l`}>{tr(label)}</span>
         {tip && <RowInfo tip={tip} />}
         {keys && <kbd>{keys}</kbd>}
       </span>
-      <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <Switch id={id} aria-labelledby={`${id}l`} checked={on} disabled={disabled} onCheckedChange={onChange} />
     </label>
   );
 }

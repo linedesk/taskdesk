@@ -12,7 +12,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented } from "./ui.tsx";
+import { Badge, Dot, Notice, Segmented, Switch } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 
@@ -753,7 +753,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                 <span className="set-label">
                   {tr("Run on my {cw} without asking", { cw: cwT })} <kbd>A</kbd>
                 </span>
-                <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
+                <Switch checked={auto.on} onCheckedChange={setAuto} />
               </label>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}

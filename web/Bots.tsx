@@ -5,6 +5,7 @@
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { inOverlay } from "./typing.ts";
 import { uiLocale, t, useT, useTN, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
@@ -550,7 +551,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
 function useEsc(onClose: () => void) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !inOverlay(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose();

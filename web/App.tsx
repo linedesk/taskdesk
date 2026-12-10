@@ -191,7 +191,7 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerName } from "./device.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
@@ -4669,6 +4669,8 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (tourRef.current) return;
+      // An open dropdown, menu or popover (a Radix part in a portal) owns its keys, Esc included (typing.ts).
+      if (inOverlay(e)) return;
       if (e.key === "`" && e.ctrlKey && devOn) {
         e.preventDefault();
         if (term) setTerm(null);

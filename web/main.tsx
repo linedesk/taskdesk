@@ -7,6 +7,7 @@ import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
 import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/500.css';
+import './tailwind.css';
 import './tokens.css';
 import './styles.css';
 import './featurestyles.ts';

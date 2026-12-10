@@ -3,6 +3,7 @@
 // (scripts/design-audit.mjs) and the screenshot check run on first, and the place to look before building new UI:
 // docs/design-system.md.
 import { useEffect, useState } from "react";
+import { inOverlay } from "./typing.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
 import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
@@ -79,9 +80,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
   // Esc goes back (Page.tsx), unless the example dialog or a field has it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || inOverlay(e)) return;
       if (dialog) return setDialog(false);
-      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, .select.open")) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea")) return;
       onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -336,7 +337,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         </div>
         <div className="dg-line">
           <label className="dg-check">
-            <Switch checked={on} onChange={(e) => setOn(e.target.checked)} /> {tr("Switch")}
+            <Switch checked={on} onCheckedChange={setOn} /> {tr("Switch")}
           </label>
           <label className="dg-check">
             <input type="checkbox" defaultChecked /> {tr("Checkbox")}

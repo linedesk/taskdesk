@@ -34,7 +34,7 @@ import {
   type InboxThread,
   type InboxView,
 } from "./inbox-rules.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, inOverlay } from "./typing.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
@@ -512,6 +512,7 @@ export function InboxList(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (inOverlay(e)) return; // an open dropdown or menu has its own keys
       if (typing() || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
       const take = () => {
         e.preventDefault();
@@ -1475,6 +1476,7 @@ export function InboxThreadPane(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (inOverlay(e)) return; // an open dropdown or menu has its own keys
       if (document.querySelector(".scrim")) return;
       const take = () => {
         e.preventDefault();

@@ -3,6 +3,7 @@
 // ⌘↵ sends it in code (POST /api/inbox/compose, the person's own click only), Esc closes and keeps the draft on this
 // device (`inbox:compose`). The rules are in mailcompose.ts; App.tsx mounts it while the Inbox shows.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { inOverlay } from "./typing.ts";
 import { api } from "./api.ts";
 import { Button, CloseX, IconButton, Select } from "./ui.tsx";
 import { I } from "./icons.tsx";
@@ -173,7 +174,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   useEffect(() => {
     if (!draft) return;
     const on = (e: KeyboardEvent) => {
-      if (!panel.current?.contains(document.activeElement)) return;
+      if (!panel.current?.contains(document.activeElement) || inOverlay(e)) return;
       if (e.key === "Escape" && !document.activeElement?.closest(".mc-field")) (e.preventDefault(), e.stopImmediatePropagation(), close());
     };
     window.addEventListener("keydown", on, true);

@@ -2,6 +2,7 @@
 // schedule (S) use it. A small popover: how often (↑/↓ or 1-6), then the time, the weekday or the day of the month,
 // or a cron of the person's own. ↵ or Done takes it, esc closes.
 import { useEffect, useRef, useState } from "react";
+import { inOverlay } from "./typing.ts";
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
 import { TimePick } from "./DatePick.tsx";
@@ -30,7 +31,7 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
       aria-label={tr("Repeat")}
       onKeyDown={(e) => {
         // An open dropdown (ui.tsx Select) handles its own keys.
-        if (e.target instanceof Element && e.target.closest(".select")) return void e.stopPropagation();
+        if (inOverlay(e.nativeEvent)) return void e.stopPropagation();
         const typing = e.target instanceof HTMLInputElement;
         if (e.key === "Escape") {
           e.preventDefault();
@@ -81,21 +82,21 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
           ) : (
             <>
               {r.kind === "week" && (
-                <label className="rp-field">
+                <div className="rp-field">
                   <span>{tr("Day")}</span>
                   <Select value={String(r.weekday)} options={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: tr(WEEKDAYS[d]) }))} onChange={(v) => set({ weekday: Number(v) })} ariaLabel={tr("Day")} />
-                </label>
+                </div>
               )}
               {r.kind === "month" && (
-                <label className="rp-field">
+                <div className="rp-field">
                   <span>{tr("Day of the month")}</span>
                   <Select value={String(r.date)} options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))} onChange={(v) => set({ date: Number(v) })} ariaLabel={tr("Day of the month")} />
-                </label>
+                </div>
               )}
-              <label className="rp-field">
+              <div className="rp-field">
                 <span>{tr("Time")}</span>
                 <TimePick value={r.time} empty="9:00" onChange={(v) => set({ time: v || "09:00" })} ariaLabel={tr("Time")} />
-              </label>
+              </div>
             </>
           )}
         </div>

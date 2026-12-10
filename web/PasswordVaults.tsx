@@ -11,7 +11,7 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { Select, Notice, Segmented, Badge, Button } from "./ui.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
-import { isTyping } from "./typing.ts";
+import { isTyping, inOverlay } from "./typing.ts";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
@@ -462,7 +462,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [drop, setDrop] = useState(false);
   const free = vault.level === "free";
   useEffect(() => {
-    const k = (e: KeyboardEvent) => !keyAway() && e.key === "Escape" && onClose(false);
+    const k = (e: KeyboardEvent) => !keyAway() && !inOverlay(e) && e.key === "Escape" && onClose(false);
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
