@@ -879,7 +879,7 @@ async function sendSlack(s, c, { fetcher }) {
 
 /** At most this many recipients in To, Cc and Bcc together. */
 export const MAX_RECIPIENTS = 100
-const EMAIL = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/
+const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/
 
 /** The recipients the person typed in one field: each a plain address or "Name <address>", never the same address
  *  twice across the fields (`seen`). Throws on one that is not an address. Pure. */

@@ -231,6 +231,15 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
 /** The person's New mail (C), sent as a new Gmail thread with their own connector, in code: no agent, no model call.
  *  Only the recipients, subject and text the person typed; the route refuses agents. */
 export type ComposeFields = { to?: unknown; cc?: unknown; bcc?: unknown; subject?: unknown; text?: unknown };
+/** Fields longer than this are refused, never cut: a cut address could be another real address. */
+export const COMPOSE_MAX = { line: 4000, subject: 500, text: 50_000 };
+export function composeTooLong(f: ComposeFields): string | null {
+  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+  if (len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line) return 'Too many recipients in one field.';
+  if (len(f.subject) > COMPOSE_MAX.subject) return 'The subject is too long.';
+  if (len(f.text) > COMPOSE_MAX.text) return 'The text is too long for one mail.';
+  return null;
+}
 export function composeInput(s: InboxSource, f: ComposeFields): ComposeInput {
   const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
   return {

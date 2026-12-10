@@ -12,6 +12,7 @@ import { emailsIn, emptyDraft, isBlank, lastPart, mailSources, matchContacts, pi
 import { channelName, type InboxSource } from "./inbox-rules.ts";
 
 const KEY = "inbox:compose";
+const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
 const readDraft = (): MailDraft | null => {
   try {
     const raw = localStorage.getItem(KEY);
@@ -93,6 +94,10 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const [draft, setDraft] = useState<MailDraft | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [posting, setPosting] = useState(false);
+  // One key per send attempt: the service answers a repeat with the first answer and never sends twice. After a send
+  // that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
+  const attempt = useRef(newKey());
+  const [unsure, setUnsure] = useState<string | null>(null);
   const refs = { to: useRef<HTMLInputElement>(null), cc: useRef<HTMLInputElement>(null), bcc: useRef<HTMLInputElement>(null) };
   const subject = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
@@ -127,10 +132,12 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   }, [draft]);
 
   const set = (f: Partial<MailDraft>) => setDraft((d) => (d ? { ...d, ...f } : d));
-  const close = useCallback(() => setDraft(null), []);
+  const close = useCallback(() => (setDraft(null), setUnsure(null)), []);
   const discard = () => (keepDraft(null), setDraft(null), flash(tr("Draft discarded")));
-  const send = () => {
+  const send = (anyway = false) => {
     if (!draft || posting) return;
+    if (unsure && !anyway) return flash(tr("Check your Sent mail first: it may have gone out. Send anyway sends it again."));
+    if (anyway) (attempt.current = newKey(), setUnsure(null));
     if (!draft.source) return flash(tr("Add a Gmail channel under Channels and style to send mail."));
     const bad = recipientsProblem(draft);
     if (bad) {
@@ -141,15 +148,21 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     if (!draft.text.trim() && !draft.subject.trim()) return flash(tr("Nothing to send: write a subject or a text.")), body.current?.focus();
     setPosting(true);
     const clean = (v: string) => v.trim().replace(/,\s*$/, "");
-    api.inboxCompose({ source: draft.source, to: clean(draft.to), cc: clean(draft.cc), bcc: clean(draft.bcc), subject: draft.subject, text: draft.text }).then(
+    api.inboxCompose({ key: attempt.current, source: draft.source, to: clean(draft.to), cc: clean(draft.cc), bcc: clean(draft.bcc), subject: draft.subject, text: draft.text }).then(
       (r) => {
         setPosting(false);
+        attempt.current = newKey();
         keepDraft(null);
         setDraft(null);
         flash(tr("Sent to {who}", { who: (r.to ?? []).join(", ") || clean(draft.to) }));
         onSent?.(r.thread?.id ?? null);
       },
-      (e: Error) => (setPosting(false), flash(tr("Not sent: {error}", { error: e.message }))),
+      (e: Error) => {
+        setPosting(false);
+        if (/^Not sure it went out/.test(e.message)) return setUnsure(e.message);
+        attempt.current = newKey();
+        flash(tr("Not sent: {error}", { error: e.message }));
+      },
     );
   };
   const onKey = (e: React.KeyboardEvent) => {
@@ -210,10 +223,21 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       </div>
       <textarea ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
       <footer className="mc-foot">
-        <Button variant="primary" size="sm" kbd="⌘↵" disabled={posting || !draft.source} onClick={send}>
-          {posting ? tr("Sending…") : tr("Send")}
-        </Button>
-        <span className="mc-note muted">{tr("Esc closes, the draft stays.")}</span>
+        {unsure ? (
+          <>
+            <span className="mc-unsure">{tr("Not sure it went out. Check your Sent mail before you send again.")}</span>
+            <Button variant="outline" size="sm" disabled={posting} onClick={() => send(true)}>
+              {tr("Send anyway")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="primary" size="sm" kbd="⌘↵" disabled={posting || !draft.source} onClick={() => send()}>
+              {posting ? tr("Sending…") : tr("Send")}
+            </Button>
+            <span className="mc-note muted">{tr("Esc closes, the draft stays.")}</span>
+          </>
+        )}
       </footer>
     </div>
   );

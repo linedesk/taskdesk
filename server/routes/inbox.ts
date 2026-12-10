@@ -36,7 +36,7 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { composeInCode, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
@@ -226,12 +226,28 @@ export async function openResult(person: string | null, body: Record<string, unk
 
 /** The person's New mail: sent in code through the channel's Gmail connector, then the new thread is read in (to the
  *  Archive: it is not in the Gmail inbox; a reply brings it back), so it shows at once. Agents never get here. */
+// One send per draft attempt (`key`, made by the page per attempt): a second request with the same key (a double click,
+// a retry after a lost answer) gets the first one's answer and never sends again. Kept 10 minutes.
+const composing = new Map<string, { at: number; p: Promise<{ status: number; body: Record<string, unknown> }> }>();
 export async function compose(person: string | null, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const key = typeof body.key === 'string' && /^[\w-]{8,80}$/.test(body.key) ? `${person ?? ''}|${body.key}` : null;
+  const now = Date.now();
+  for (const [k, v] of composing) if (now - v.at > 10 * 60_000) composing.delete(k);
+  const had = key ? composing.get(key) : undefined;
+  if (had) return had.p;
+  const p = composeOnce(person, body);
+  if (key) composing.set(key, { at: now, p });
+  return p;
+}
+async function composeOnce(person: string | null, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const long = composeTooLong(body);
+  if (long) return { status: 400, body: { error: long } };
   const s = readInbox(person).sources.find((x) => x.id === body.source);
   if (!s) return { status: 404, body: { error: 'No such channel' } };
   if (s.channel !== 'email' || !sendsInCode(s)) return { status: 400, body: { error: 'New mail goes out through a Gmail connector.' } };
   const r = await composeInCode(person, s, body);
-  if (!r.ok) return { status: 400, body: { error: r.error ?? 'Could not send' } };
+  // A send that may have left: 502 with `unsure`, so the page asks before a second send.
+  if (!r.ok) return /^Not sure it went out/.test(r.error ?? '') ? { status: 502, body: { error: r.error, unsure: true } } : { status: 400, body: { error: r.error ?? 'Could not send' } };
   let thread: InboxThread | undefined;
   if (r.threadId) {
     const o = await openResult(person, { source: s.id, ext: r.threadId }).catch(() => null);

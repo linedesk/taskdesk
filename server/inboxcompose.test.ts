@@ -22,6 +22,7 @@ fs.writeFileSync(path.join(dir, 'kit', 'google', 'me@example.com.json'), JSON.st
 
 const enc = (t: string) => Buffer.from(t).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
 const sent: { raw: string; threadId?: string }[] = [];
+let down = false;
 const real = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const u = new URL(String(input instanceof Request ? input.url : input));
@@ -30,6 +31,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '1' });
   if (u.pathname.endsWith('/messages/send')) {
     sent.push(JSON.parse(String(init?.body)));
+    if (down) return new Response('bad gateway', { status: 502 });
     return ok({ id: 'm-new', threadId: 't-new' });
   }
   if (u.pathname.endsWith('/threads/t-new'))
@@ -75,4 +77,24 @@ test('compose: the person sends a new mail in code, it shows in the Inbox at onc
   assert.deepEqual(c.map((x) => x.email).slice(0, 3), ['bob@example.com', 'jane@example.com', 'carla@example.com']);
   assert.equal(c[0].name, 'Bob Stone');
   assert.ok(!c.some((x) => x.email === 'me@example.com'));
+
+  // One send per attempt key: a repeat (double click, retry after a lost answer) gets the first answer, no second mail.
+  const n = sent.length;
+  const k1 = await api('POST', '/api/inbox/compose', { key: 'attempt-0001', source: src.id, to: 'jane@example.com', text: 'once' });
+  const k2 = await api('POST', '/api/inbox/compose', { key: 'attempt-0001', source: src.id, to: 'jane@example.com', text: 'once' });
+  assert.deepEqual([k1.status, k2.status, sent.length], [200, 200, n + 1]);
+  // A send that may have left: 502 + unsure, and the same key never sends again.
+  down = true;
+  const u = await api('POST', '/api/inbox/compose', { key: 'attempt-0002', source: src.id, to: 'jane@example.com', text: 'maybe' });
+  assert.deepEqual([u.status, u.body.unsure], [502, true]);
+  assert.match(u.body.error, /^Not sure it went out/);
+  assert.equal((await api('POST', '/api/inbox/compose', { key: 'attempt-0002', source: src.id, to: 'jane@example.com', text: 'maybe' })).status, 502);
+  assert.equal(sent.length, n + 2);
+  down = false;
+  // Too long is refused, never cut (a cut address could be someone else's).
+  const before = sent.length;
+  assert.match((await api('POST', '/api/inbox/compose', { source: src.id, to: 'a@example.com,' + 'b'.repeat(4000) + '@example.com', text: 'x' })).body.error, /Too many recipients/);
+  assert.match((await api('POST', '/api/inbox/compose', { source: src.id, to: 'a@example.com', text: 'x'.repeat(50_001) })).body.error, /too long/);
+  assert.match((await api('POST', '/api/inbox/compose', { source: src.id, to: 'a(b@example.com', text: 'x' })).body.error, /not a mail address/);
+  assert.equal(sent.length, before);
 });
