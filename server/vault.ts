@@ -49,7 +49,7 @@ export const SCOPES: Record<ProviderId, Record<Mode, string[]>> = {
       'https://www.googleapis.com/auth/presentations',
       'https://www.googleapis.com/auth/contacts',
       'https://www.googleapis.com/auth/tasks',
-      // Apps Script (read, change and run a project through the API) and Gmail settings (signatures, filters, send-as).
+      // Apps Script (read, change and run a project through the API) and Gmail settings (workspace-mcp: filters).
       // Only with writing: the phone apps check a read-only token against their own read list, so new read scopes
       // there would need an app update first.
       'https://www.googleapis.com/auth/script.projects',

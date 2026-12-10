@@ -242,3 +242,14 @@ test('a failed approval on the phone ends the request with why (not denied); Try
   v.deny('', id);
   assert.equal((await phonePost(['api', 'vault', 'grants', id, 'retry'], {})).status, 400);
 });
+
+test('toolMode: Apps Script and Gmail filter tools of Google need writing, also the read-only ones', async () => {
+  const { toolMode } = await import('./vaultmcp.ts');
+  const g = { provider: 'google' as const };
+  assert.equal(toolMode(g, 'search_gmail_messages', true), 'read');
+  assert.equal(toolMode(g, 'get_script_project', true), 'write');
+  assert.equal(toolMode(g, 'list_script_deployments', true), 'write');
+  assert.equal(toolMode(g, 'list_gmail_filters', true), 'write');
+  assert.equal(toolMode(g, 'send_gmail_message', false), 'write');
+  assert.equal(toolMode({ provider: 'microsoft' }, 'list-mail-rules', true), 'read');
+});
