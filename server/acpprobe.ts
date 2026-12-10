@@ -12,11 +12,12 @@ import { cleanEnv } from './env.ts';
 import { isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { runAs, type RunAsChild } from './runas.ts';
-import { Acp, allowPermission, type AcpChild } from './antigravity.ts';
+import { Acp, rejectPermission, type AcpChild } from './antigravity.ts';
 import { ACP_SIGNED_OUT, agentEnv, learn, wrapperMode, type AcpAgentSpec, type AcpSession, type Learned } from './acpagents.ts';
 import type { OptionDescriptor } from '../web/modeloptions.ts';
 
-const perPerson = () => isServer() && isMultiplayer();
+// Fails closed: wherever several people share the machine, only the wrapper starts an agent (like agy and acpFlavor).
+const perPerson = () => isMultiplayer();
 
 /** The agent's CLI here: on a shared server the pinned one (the wrapper runs only that); else a person's own install
  *  first (~/.local/bin, Homebrew, the PATH), then the pinned one. TASKDESK_ACP_<ID>_BIN points a test at a stand-in. */
@@ -146,7 +147,7 @@ export async function probe(spec: AcpAgentSpec, person: string | null | undefine
   } catch (e) {
     return { ok: false, error: (e as Error).message, models: [] };
   }
-  const acp = new Acp(child, () => {}, (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null), spec.label);
+  const acp = new Acp(child, () => {}, (method, params) => (method === 'session/request_permission' ? rejectPermission(params) : null), spec.label);
   const timer = setTimeout(() => child.kill('SIGTERM'), timeout);
   let r: ProbeResult;
   try {
