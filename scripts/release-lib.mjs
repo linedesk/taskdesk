@@ -233,11 +233,12 @@ export function playBuildFor(tracks, track, code) {
 }
 
 /**
- * Files no person who uses Taskdesk notices: docs, Markdown, CI, tests and the release scripts themselves. A nightly
- * beta needs at least one other file changed since the last beta (userVisible).
+ * Files no person who uses Taskdesk notices: docs/ and top-level Markdown, CI, tests and the release scripts themselves.
+ * Markdown elsewhere ships and is read at run time (kit profiles' CLAUDE.md, kit/retro/*.md, skills' SKILL.md), so it
+ * counts. A nightly beta needs at least one changed file outside QUIET since the last beta (userVisible).
  */
 const QUIET = [
-  /^docs\//, /\.md$/, /^\.github\//, /^\.githooks\//, /^\.private-scan\.json$/, /^LICENSE/, /(^|\/)test\//, /\.test\.[cm]?[jt]sx?$/,
+  /^docs\//, /^[^/]+\.md$/, /^\.github\//, /^\.githooks\//, /^\.private-scan\.json$/, /^LICENSE/, /(^|\/)test\//, /\.test\.[cm]?[jt]sx?$/,
   /\.cases\.json$/, /^ios\/TaskdeskTests\//, /^android\/app\/src\/test\//, /^scripts\/(release-|promote|play-promote|testflight-public|appstore-release)/,
 ]
 /** Whether a list of changed file names holds a change people notice (anything outside QUIET). */
@@ -253,7 +254,9 @@ export const userVisible = (files) => (files ?? []).some((f) => !QUIET.some((re)
  * user-visible change since the last beta (`filesSince(sha)`: the changed files between the last beta and that commit).
  * Returns { pick, passed: [{ sha, desktop }] } or { skip: <reason> }.
  */
-export function pickNightly({ commits, regressions = [], filesSince = () => [] }) {
+export function pickNightly({ commits, regressions = [], filesSince = () => [], lastBetaHours = null, tagOk = () => true }) {
+  // Duplicate fire guard: GitHub may start a scheduled run very late or twice; one beta a night is enough.
+  if (lastBetaHours !== null && lastBetaHours < NIGHTLY_GAP_HOURS) return { skip: `the last beta is only ${lastBetaHours} h old (a nightly beta waits ${NIGHTLY_GAP_HOURS} h after the last one)` }
   if (regressions.length) return { skip: `an open regression blocks the beta: ${regressions.map((r) => `#${r.number}`).join(', ')}` }
   if (!commits?.length) return { skip: 'no new commit on master since the last beta' }
   const passed = []
@@ -261,10 +264,27 @@ export function pickNightly({ commits, regressions = [], filesSince = () => [] }
     if (c.desktop !== 'complete') { passed.push({ sha: c.sha, desktop: c.desktop }); continue }
     if (!isGreen(c.ci)) return { skip: `the checks of ${c.sha.slice(0, 8)} (the newest commit with its own desktop build) are ${c.ci ?? 'unknown'}` }
     if (!userVisible(filesSince(c.sha))) return { skip: `no user-visible change since the last beta (up to ${c.sha.slice(0, 8)}: only docs, CI or tests)` }
+    const why = tagOk(c.sha)
+    if (why !== true) return { skip: why }
     return { pick: c, passed }
   }
   const why = [...new Set(passed.map((p) => p.desktop))].join(', ')
   return { skip: `no commit since the last beta has a complete desktop build of its own (${passed.length} commit(s): ${why})` }
+}
+
+/** Hours a nightly beta waits after the last beta (a late or doubled scheduled run makes no second beta). */
+export const NIGHTLY_GAP_HOURS = 20
+
+/** Whether the repository variable NIGHTLY_BETA pauses the nightly beta: off, false or 0, in any case. */
+export const nightlyPaused = (value) => ['off', 'false', '0', 'no'].includes(String(value ?? '').trim().toLowerCase())
+
+/**
+ * A commit's CI state for the nightly beta: like ciState, but while one of its own required checks on master is still
+ * running it is 'pending', even when its pull request's checks passed ('green-pr' alone is not enough at night).
+ */
+export function nightlyCi(own, pr = null, required = REQUIRED_CHECKS) {
+  if ((own ?? []).some((r) => required.includes(r.name) && r.status !== 'completed')) return 'pending'
+  return ciState(own, pr, required)
 }
 
 /**
@@ -283,16 +303,31 @@ export function nightlyHour(schedule, offset) {
 
 /**
  * The beta a stable release takes (Monday and Thursday train, docs/RELEASING.md): the newest beta that is at least
- * `minHours` old, newer than the stable release, with no open `regression` issue filed since it was published. `betas`
+ * `minHours` old, newer than the stable release, and no open `regression` issue at all. `betas`
  * newest first ({ tag, version, date }), `regressions` the open ones ({ number, createdAt }). → { beta } or { reason }.
  */
 export function pickStableBeta({ betas, stable = null, regressions = [], now = Date.now(), minHours = 72 }) {
+  // Any open regression blocks the train (also one labelled long after it was opened): nobody knows which betas carry it.
+  if (regressions.length) return { reason: `An open regression blocks the stable release: ${regressions.map((r) => `#${r.number}`).join(', ')}.` }
   const newer = (betas ?? []).filter((b) => !stable || compareVersions(b.version, stable.version) > 0)
   if (!newer.length) return { reason: 'There is no beta newer than the stable release.' }
   const old = newer.filter((b) => b.date && hoursSince(b.date, now) >= minHours)
   if (!old.length) return { reason: `No beta is ${minHours} h old yet (the newest, ${newer[0].tag}, is ${hoursSince(newer[0].date, now)} h old).` }
-  for (const b of old) if (!regressions.some((r) => r.createdAt >= b.date)) return { beta: b }
-  return { reason: `Every beta that is ${minHours} h old has an open regression filed since it: ${regressions.map((r) => `#${r.number}`).join(', ')}.` }
+  return { beta: old[0] }
+}
+
+/**
+ * After a stable vX.Y.Z made from an older beta of the same version (betas X.Y.Z-beta.N+1… came later, every night),
+ * the beta channel would install the stable, older code (a release sorts after all its betas). So the promotion tags
+ * the newest beta's commit again as the first beta of the next patch, X.Y.(Z+1)-beta.1, right after the stable: beta
+ * installs keep the newest code, with no change to the installs' own update rules. `betas` are releaseTags with
+ * their sha, newest first; `names` every tag name. → { tag, sha, from } or null when the stable is the newest beta.
+ */
+export function retagAfterStable({ betas, version, sha, names }) {
+  const newest = (betas ?? []).find((b) => b.beta !== null)
+  if (!newest || newest.sha === sha || compareVersions(newest.version, version) !== 0) return null
+  const next = nextPatch(version)
+  return { tag: `v${next}-beta.${nextBetaNumber(names, next)}`, sha: newest.sha, from: newest.tag }
 }
 
 /**
