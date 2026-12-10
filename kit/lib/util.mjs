@@ -60,10 +60,13 @@ export function has(cmd) {
   return tryRun('/bin/sh', ['-c', 'command -v "$1"', 'sh', cmd]).ok
 }
 
+/** Lowercase letters, digits and single dashes; accents are dropped ("Déjà Vu" → "deja-vu"), ß becomes ss. */
 export const slug = s =>
   s
     .toLowerCase()
     .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
