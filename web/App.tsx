@@ -179,6 +179,8 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
+import { deviceId, deviceRows, type SeenDevice } from "./devices.ts";
+import { clientOs, computerName } from "./device.ts";
 import { isTyping } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 
@@ -557,6 +559,9 @@ export function App() {
       (s) => {
         setAppsClosed(s.appsBoxClosed === true);
         setOnboardedAt(s.onboardedAt ?? null);
+        // The person's time zone for their scheduled jobs ("Every day 9:00" is 9:00 here, server/cronzone.ts).
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz && s.timeZone !== tz) api.setTimeZone(tz).catch(() => {});
       },
       () => {},
     );
@@ -1187,6 +1192,16 @@ export function App() {
   useEffect(() => {
     desktopUpdater()?.appVersion?.().then((v) => setDesktopVersion(v ?? null)).catch(() => {});
   }, []);
+  // The desktop app tells the server its own version and channel, for the Versions list of every device (server/devices.ts).
+  useEffect(() => {
+    if (!desktopVersion) return;
+    const os = clientOs();
+    const name = tr("Desktop app on {computer}", { computer: tr(computerName(os === "mac" || os === "windows" || os === "linux" ? os : null)) });
+    void (desktopUpdater()?.updateChannel?.() ?? Promise.resolve(null))
+      .catch(() => null)
+      .then((channel) => api.deviceSeen({ kind: "desktop", id: deviceId(), name, version: desktopVersion.version, build: desktopVersion.build, channel: channel ?? null }))
+      .catch(() => {});
+  }, [desktopVersion, desktopChannel]);
   useEffect(() => {
     if (server) return;
     const load = () => api.version().then(setLocalVersion).catch(() => {});
@@ -1567,6 +1582,12 @@ export function App() {
       flash((e as Error).message);
     }
   }, [bugOffers, flash]);
+  // Settings › General › Versions (web/devices.ts): which version runs where, per device, read each time the page opens.
+  const [devices, setDevices] = useState<SeenDevice[] | null>(null);
+  useEffect(() => {
+    if (settings !== "general") return;
+    api.devices().then((r) => setDevices(r.devices)).catch(() => setDevices([]));
+  }, [settings]);
   useEffect(() => {
     if (settings === "care" || settings === "reports" || bugOffers === null) loadBugReports();
     setAllBugs(false);
@@ -5058,6 +5079,22 @@ export function App() {
                 )}
               </SetRow>
             </SetGroup>
+            {!!devices?.length && (
+              // Which Taskdesk version runs where, and on which channel: one track for server, desktop app and phone
+              // (docs/RELEASING.md, "One track"). Phones show the channels their build can be on.
+              <SetGroup title={tr("Versions")} tip={tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days")}>
+                {deviceRows(devices).map((r) => (
+                  <SetRow key={r.key} label={r.title} sub={r.what}>
+                    <code>{r.version}</code>
+                    {r.channel && (
+                      <Badge tone={r.mismatch ? "warn" : r.tone} tip={r.mismatch ? tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Care)") : undefined}>
+                        {r.channel}
+                      </Badge>
+                    )}
+                  </SetRow>
+                ))}
+              </SetGroup>
+            )}
             {!inElectron && (
               <SetGroup title={tr("Notifications")}>
                 <BrowserNotify onChange={setNotifyOn} />
