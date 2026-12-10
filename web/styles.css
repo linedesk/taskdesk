@@ -1672,9 +1672,8 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 
 /* No connection to the service (App.tsx, api.ts setViewOnly): the last copy shows, but the open cards and New task
    (.composer.big) cannot be used until it is back. A task's reply box still takes text (its draft, kept per task);
-   only sending waits (Chat.tsx send), so its send button dims. */
+   only sending waits (Chat.tsx send; its dimmed Send is in css/offline-reply.css). */
 body.view-only .composer.big, body.view-only .dock { opacity: 0.55; pointer-events: none; }
-body.view-only .chat-foot .composer .send { opacity: 0.45; }
 
 /* Settings (⌘,, web/Settings.tsx): one screen over the whole window. Left the sections, right the open one,
    like the Mac's own settings windows. The heavy sections are the old dialogs, drawn flat (.dialog.embedded). */
