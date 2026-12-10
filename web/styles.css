@@ -1489,7 +1489,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .approval-btn { height: 36px; padding: 0 16px; font-size: var(--fs-md); }
 .approval-btn kbd { color: inherit; background: transparent; border-color: currentColor; opacity: 0.7; }
 .approval-hint { color: var(--ink-muted); font-size: var(--fs-xs); }
-.approval-hint.expired { color: var(--warn); }
 .srow-passkey { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 6px; font-size: var(--fs-2xs); font-weight: 600; line-height: 15px; background: var(--action); color: var(--on-action); }
 .dock-q p { margin: 0; }
 .dock-text { position: relative; color: var(--ink-muted); font-size: var(--fs-sm); }
