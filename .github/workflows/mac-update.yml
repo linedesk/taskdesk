@@ -51,12 +51,7 @@ jobs:
       - name: Update the installed app and check it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          from='${{ matrix.from }}'
-          if [ "$from" = previous ]; then
-            from=$(gh release list -R "$GITHUB_REPOSITORY" -L 40 --json tagName -q '.[].tagName' | grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^desktop-v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -2 | head -1 | sed 's/^/desktop-v/')
-          fi
-          bash scripts/mac-update-check.sh "$from" '${{ matrix.channel }}'
+        run: bash scripts/mac-update-check.sh '${{ matrix.from }}' '${{ matrix.channel }}'
       - name: The app's logs
         if: failure()
         run: |

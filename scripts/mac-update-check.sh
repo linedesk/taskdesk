@@ -11,8 +11,8 @@
 #
 #   scripts/mac-update-check.sh <from-tag> <channel> [<expected-version>]
 #
-# <from-tag>: the release whose Taskdesk-<arch>.dmg is installed first (desktop-vX.Y.Z, or a pointer release
-# desktop-stable / desktop-beta: its build). <channel>: stable, beta or edge (the channel file the app reads,
+# <from-tag>: the release whose Taskdesk-<arch>.dmg is installed first (desktop-vX.Y.Z, a pointer release
+# desktop-stable / desktop-beta: its build, or `previous`: the Mac build before the newest one). <channel>: stable, beta or edge (the channel file the app reads,
 # ~/.taskdesk/update-channel: a channel switch in Settings › Care writes the same file). <expected-version>: the version
 # it must end on; without it, the newest build of that channel (no newer one: the check only verifies the app as is).
 # Needs `gh` (GH_TOKEN), runs only on macOS, changes /Applications and ~/.taskdesk: a CI runner, not a person's Mac.
@@ -38,12 +38,19 @@ tagOf() {
     *) gh release view "$1" -R "$REPO" --json body -q .body | sed -n 's/.*<!-- desktop: \(desktop-v[0-9.]*\) -->.*/\1/p' | head -1 ;;
   esac
 }
+# The Mac builds, oldest first: only releases that carry this architecture's zip and feed count, as for the app
+# (updater.cjs pickMacRelease; a release whose Mac part failed has none).
+macBuilds() {
+  gh api "repos/$REPO/releases?per_page=40" -q ".[] | select(.draft | not) | select(.prerelease | not) | select(.tag_name | test(\"^desktop-v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\")) | select([.assets[].name] | (index(\"Taskdesk-darwin-$ARCH.zip\") and index(\"RELEASES-darwin-$ARCH.json\") and index(\"Taskdesk-$ARCH.dmg\"))) | .tag_name" |
+    sed 's/^desktop-v//' | sort -t. -k1,1n -k2,2n -k3,3n
+}
+[ "$FROM" = previous ] && FROM="desktop-v$(macBuilds | tail -2 | head -1)"
 FROM_TAG=$(tagOf "$FROM")
 [ -n "$FROM_TAG" ] || fail "no build for $FROM"
 FROM_V=${FROM_TAG#desktop-v}
 if [ -z "$EXPECT" ]; then
   case "$CHANNEL" in
-    edge) EXPECT=$(gh release list -R "$REPO" -L 40 --json tagName -q '.[].tagName' | grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^desktop-v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1) ;;
+    edge) EXPECT=$(macBuilds | tail -1) ;;
     beta) EXPECT=$(printf '%s\n%s\n' "$(tagOf desktop-beta)" "$(tagOf desktop-stable)" | sed 's/^desktop-v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1) ;;
     stable) EXPECT=$(tagOf desktop-stable | sed 's/^desktop-v//') ;;
     *) fail "unknown channel $CHANNEL" ;;
