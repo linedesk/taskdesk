@@ -13,13 +13,18 @@
 // a new Mac build (the status belongs to one commit).
 // Bot levels: a Taskdesk Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
 // every PR merge is refused, below 3 every deploy or publish command (DEPLOY below). The Bot then asks on a card.
+// Merge queue: in a repository with a `queue` label (`gh label list`; any gh error counts as none) a direct merge is
+// refused: the agent labels the PR `queue` and waits for the queue (taskdeskdev/taskdesk: scripts/merge-queue).
+// Cancelled runs: `gh run cancel`, the REST cancel and force-cancel calls (`gh api`/`curl` …/actions/runs/<id>/cancel)
+// and the GitHub MCP `cancel_workflow_run` are refused everywhere: builds and deploys run to the end. Only in an
+// emergency: a command that starts with `TASKDESK_EMERGENCY=1` and names its reason in a `# comment` (CANCEL below).
 // Turned on by a profile that lists "merge-needs-green" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+)\s+)*`
+const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*`
 const MERGE = new RegExp(AT + String.raw`gh\s+pr\s+merge\b([^;&|\n]*)`)
 
 /** The PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
@@ -45,6 +50,35 @@ export function mergeTarget(call) {
     if (!target) target = w.replace(/^['"]|['"]$/g, '')
   }
   return { target, repo }
+}
+
+/** Commands that cancel a workflow run. */
+export const CANCEL = new RegExp(AT + String.raw`(?:gh\s+run\s+cancel\b|(?:gh\s+api|curl)\b[^;&|\n]*actions/runs/[^\s/]+/(?:force-)?cancel\b)`)
+
+/** Why this call may not cancel a run, or null: only `TASKDESK_EMERGENCY=1 <command>  # <reason>` may. */
+export function cancelBlock(call) {
+  const name = String(call?.tool_name ?? '')
+  const how = 'Builds and deploys always run to the end. Only in an emergency (label the fix `queue:hotfix`): start the command with `TASKDESK_EMERGENCY=1` and name the reason in a comment, e.g. `TASKDESK_EMERGENCY=1 gh run cancel <id>  # <why>`.'
+  if (/^mcp__github[^_]*__cancel_workflow_run$/.test(name)) return `no cancelling of workflow runs. ${how}`
+  if (name !== 'Bash') return null
+  const cmd = String(call?.tool_input?.command ?? '')
+  if (!CANCEL.test(cmd)) return null
+  if (/^\s*TASKDESK_EMERGENCY=1\s/.test(cmd) && /#\s*\S/.test(cmd)) return null
+  return `no cancelling of workflow runs. ${how}`
+}
+
+/** The repository a merge target names: its -R, else the owner/repo of a PR URL, else null (the cwd's). */
+export function repoOf(t) {
+  if (t.repo) return t.repo
+  const m = /github\.com\/([^/\s]+\/[^/\s]+)\/pull\/\d+/.exec(t.target || '')
+  return m ? m[1] : null
+}
+
+/** The refusal of a direct merge in a repository with a merge queue (labels: the repo's label names). */
+export function queueBlock(t, labels) {
+  if (!Array.isArray(labels) || !labels.includes('queue')) return null
+  const n = /(\d+)\/?$/.exec(t.target || '')?.[1] || '<n>'
+  return `this repository merges through its merge queue: never merge by hand. Label the PR instead: \`gh pr edit ${n} --add-label queue\` (an urgent fix: \`queue:hotfix\`), then wait with \`node scripts/merge-queue/merge-queue.mjs wait ${n}\` (or the queue command the repo's CLAUDE.md names).`
 }
 
 /** Commands that ship to production or publish: deploy scripts and the usual deploy CLIs. */
@@ -82,8 +116,22 @@ if (isMain) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${lv}\n`)
     process.exit(2)
   }
+  const cancel = cancelBlock(call)
+  if (cancel) {
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${cancel}\n`)
+    process.exit(2)
+  }
   const t = mergeTarget(call)
   if (!t) process.exit(0)
+  const repo = repoOf(t)
+  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 })
+  let labels = []
+  try { labels = (JSON.parse(lr.stdout || '[]') || []).map((l) => l.name) } catch {}
+  const queued = queueBlock(t, labels)
+  if (queued) {
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${queued}\n`)
+    process.exit(2)
+  }
   const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
   const ask = (extra) => {
     const r = spawnSync('gh', [...args, ...extra], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })

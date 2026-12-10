@@ -42,9 +42,9 @@ export const HOOKS = {
     timeout: 20,
   },
   'merge-needs-green': {
-    events: [['PreToolUse', 'Bash|mcp__github.*__merge_pull_request']],
+    events: [['PreToolUse', 'Bash|mcp__github.*__merge_pull_request|mcp__github.*__cancel_workflow_run']],
     script: path.join(KIT, 'hooks', 'merge-needs-green.mjs'),
-    about: 'no PR merge while its checks fail or still run (free stand-in for branch protection)',
+    about: 'no PR merge while its checks fail or still run, none past a merge queue, no cancelled runs (free stand-in for branch protection)',
     timeout: 30,
   },
   'status-reminder': {

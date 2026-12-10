@@ -2,7 +2,7 @@
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mergeTarget, verdict, levelBlock } from '../hooks/merge-needs-green.mjs'
+import { mergeTarget, verdict, levelBlock, cancelBlock, queueBlock, repoOf } from '../hooks/merge-needs-green.mjs'
 
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
 
@@ -54,4 +54,35 @@ test('levelBlock: a Bot below level 2 may not merge, below 3 may not deploy', ()
   assert.equal(levelBlock(bash('git push origin my-branch'), '1'), null)
   assert.equal(levelBlock(bash('grep -n deploy docs/bots.md'), '1'), null)
   assert.equal(levelBlock(bash('vercel deploy'), '1'), null)
+})
+
+test('a merge in a repository with a merge queue is refused: label it queue instead', () => {
+  assert.match(queueBlock({ target: '12', repo: null }, ['bug', 'queue', 'queue:hotfix']), /--add-label queue`.*merge-queue\.mjs wait 12/)
+  assert.match(queueBlock({ target: 'https://github.com/o/r/pull/7', repo: null }, ['queue']), /wait 7/)
+  assert.match(queueBlock({ target: '', repo: null }, ['queue']), /wait <n>/)
+  assert.equal(queueBlock({ target: '12', repo: null }, ['queue:blocked', 'enqueue']), null)
+  assert.equal(queueBlock({ target: '12', repo: null }, []), null)
+  assert.equal(queueBlock({ target: '12', repo: null }, null), null) // gh failed: never blocks on its own error
+  assert.equal(repoOf({ target: 'https://github.com/o/r/pull/7', repo: null }), 'o/r')
+  assert.equal(repoOf({ target: '7', repo: 'a/b' }), 'a/b')
+  assert.equal(repoOf({ target: '7', repo: null }), null)
+  assert.deepEqual(mergeTarget(bash('GH_REPO=o/r gh pr merge 3 --squash')), { target: '3', repo: null })
+})
+
+test('cancelling a run is refused unless it is a named emergency', () => {
+  const no = /no cancelling/
+  assert.match(cancelBlock(bash('gh run cancel 123')), no)
+  assert.match(cancelBlock(bash('cd x && gh run cancel 123 -R o/r')), no)
+  assert.match(cancelBlock(bash('gh api -X POST repos/o/r/actions/runs/123/cancel')), no)
+  assert.match(cancelBlock(bash('gh api --method POST /repos/o/r/actions/runs/$ID/force-cancel')), no)
+  assert.match(cancelBlock(bash('curl -X POST -H "Authorization: token $T" https://api.github.com/repos/o/r/actions/runs/9/cancel')), no)
+  assert.match(cancelBlock({ tool_name: 'mcp__github__cancel_workflow_run', tool_input: { owner: 'o', repo: 'r', run_id: 1 } }), no)
+  assert.match(cancelBlock(bash('TASKDESK_EMERGENCY=1 gh run cancel 123')), no) // no reason given
+  assert.match(cancelBlock(bash('echo hi; TASKDESK_EMERGENCY=1 gh run cancel 123  # broken deploy')), no) // not at the start
+  assert.equal(cancelBlock(bash('TASKDESK_EMERGENCY=1 gh run cancel 123  # deploy ships a broken migration')), null)
+  assert.equal(cancelBlock(bash('gh run list -w ci.yml')), null)
+  assert.equal(cancelBlock(bash('gh run rerun 123 --failed')), null)
+  assert.equal(cancelBlock(bash('grep -n "gh run cancel" docs/x.md')), null)
+  assert.equal(cancelBlock(bash('gh api repos/o/r/actions/runs/123')), null)
+  assert.equal(cancelBlock({ tool_name: 'Read', tool_input: {} }), null)
 })
