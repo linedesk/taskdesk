@@ -76,6 +76,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "Order the to-dos · O": "To-dos sortieren · O",
   "To drag into your own order, pick Order › Manual · O": "Für eine eigene Reihenfolge per Ziehen: Reihenfolge › Manuell wählen · O",
   "To-dos: order by {name}": "To-dos: sortieren nach {name}",
+  "Order: {name}": "Reihenfolge: {name}",
   "Delete, undo": "Löschen, rückgängig",
   "Board or list": "Board oder Liste",
   "All Bots": "Alle Bots",

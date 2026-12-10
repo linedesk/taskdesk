@@ -826,7 +826,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <span className="is-count">{tr("{n} open", { n: counts.open })}</span>
         {!side && <Segmented tabs className="is-seg" label={tr("View")} value={view} onChange={setView} options={[{ value: "board", label: tr("Board"), tip: tr("Board · V") }, { value: "list", label: tr("List"), tip: tr("List · V") }]} />}
         <div className="is-order-wrap">
-          <Button size="sm" className={`is-order ${orderBy !== "priority" ? "on" : ""}`} aria-haspopup="menu" aria-expanded={orderOpen} onClick={() => setOrderOpen((o) => !o)} tip={tr("Order the to-dos · O")}>
+          <Button size="sm" className={`is-order ${orderBy !== "priority" ? "on" : ""}`} aria-label={tr("Order: {name}", { name: tr(ORDERINGS.find((o) => o.id === orderBy)!.name) })} aria-haspopup="menu" aria-expanded={orderOpen} onClick={() => setOrderOpen((o) => !o)} tip={tr("Order the to-dos · O")}>
             <I.filter /> <span className="is-order-lbl">{tr(ORDERINGS.find((o) => o.id === orderBy)!.name)}</span>
           </Button>
           {orderOpen && (
