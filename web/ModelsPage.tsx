@@ -182,6 +182,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [addKind, setAddKind] = useState<ProviderKind | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [picker, setPicker] = useState(false);
+  const pickerWrap = useRef<HTMLSpanElement>(null);
+  // A click or tap anywhere outside the picker (and its button) closes it.
+  useEffect(() => {
+    if (!picker) return;
+    const away = (e: PointerEvent) => !pickerWrap.current?.contains(e.target as Node) && setPicker(false);
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [picker]);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
   const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; key: string; keyless: boolean; models: string } | null>(null);
@@ -556,7 +564,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <div className="mtop-line">
           <span className="mtop-label">{tr('New tasks use')}</span>
           <span className="mtop-ctl">
-            <span className="rowmenu">
+            <span className="rowmenu" ref={pickerWrap}>
               <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('The model new tasks start on · M')} aria-haspopup="dialog">
                 {current && (() => {
                   const prov = providers.find((p) => p.id === current.provider);
