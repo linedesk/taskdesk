@@ -217,6 +217,17 @@ function macAssets(arch = process.arch) {
   return { zip: `Taskdesk-darwin-${a}.zip`, feed: `RELEASES-darwin-${a}.json` };
 }
 
+/**
+ * The chip this Mac app should update into. Usually its own (process.arch), but an Intel app running on Apple silicon
+ * (through Rosetta: Electron's app.runningUnderARM64Translation) updates into the Apple silicon build: someone who took
+ * the wrong download gets the right app with the next update, without having to notice. Squirrel.Mac accepts it: same
+ * Developer ID, it only swaps the app. The other way round (an Apple silicon app on an Intel Mac) never runs, so the
+ * Apple silicon disk image itself tells an Intel Mac where its build is.
+ */
+function macArch(arch = process.arch, translated = false) {
+  return translated ? 'arm64' : arch;
+}
+
 /** The newest desktop release newer than `current` that carries this architecture's Mac zip and feed: {version, feed, size}. */
 function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
   let best = null;
@@ -399,7 +410,8 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     busy = true;
     set('checking');
     try {
-      const pick = (mac ? pickMacRelease : pickRelease)(await releases(await channel()), app.getVersion(), repo);
+      const list = await releases(await channel());
+      const pick = mac ? pickMacRelease(list, app.getVersion(), repo, macArch(process.arch, !!app.runningUnderARM64Translation)) : pickRelease(list, app.getVersion(), repo);
       if (!pick) {
         busy = false;
         set('latest');
@@ -643,4 +655,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macArch, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

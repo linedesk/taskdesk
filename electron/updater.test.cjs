@@ -200,6 +200,14 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
   assert.equal(setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: path.join(dir, 'gone'), every: 0 }).state(), 'off');
 });
 
+test('macArch: an Intel app on Apple silicon (Rosetta) updates into the Apple silicon build', () => {
+  const { macArch, macAssets } = require('./updater.cjs');
+  assert.equal(macArch('arm64', false), 'arm64');
+  assert.equal(macArch('x64', false), 'x64'); // a real Intel Mac keeps the Intel build
+  assert.equal(macArch('x64', true), 'arm64');
+  assert.deepEqual(macAssets(macArch('x64', true)), { zip: 'Taskdesk-darwin-arm64.zip', feed: 'RELEASES-darwin-arm64.json' });
+});
+
 test('pickMacRelease: the newest release with this architecture\'s Mac zip and feed', () => {
   const { pickMacRelease, macAssets } = require('./updater.cjs');
   const rel = (tag, names, extra = {}) => ({ tag_name: tag, assets: names.map((name) => ({ name, size: 7 })), ...extra });
