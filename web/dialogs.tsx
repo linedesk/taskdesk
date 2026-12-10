@@ -62,6 +62,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
     ['J / K', 'Next / previous conversation'],
+    ['/', 'Search every conversation and your mailbox (Esc closes)'],
     ['↵', 'Open the conversation'],
     ['⌘↵', 'Send the draft'],
     ['R', 'Reply to the sender (in a mail)'],
