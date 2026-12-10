@@ -25,10 +25,14 @@ test('every window closed: the same rule, and the Mac quits when only its instal
   assert.equal(afterAllClosed({ platform: 'win32', hadMain: false }), 'quit');
 });
 
-test('a second start always shows a window: makes one when it was closed', () => {
+test('a second start always shows a window: makes one when it was closed (#1164, #1178)', () => {
+  // The window was closed (Windows/Linux before this fix, the Mac by design): a second start makes a new one.
   assert.equal(onReopen({ hasWindow: false }), 'create');
+  // A hidden or covered window is shown and focused; a minimized one restored first (main.cjs then shows and focuses).
   assert.equal(onReopen({ hasWindow: true }), 'show');
   assert.equal(onReopen({ hasWindow: true, minimized: true }), 'restore');
+  // Or the app had already quit with its last window: then nothing runs invisibly on Windows or Linux.
+  for (const platform of ['win32', 'linux']) assert.equal(afterMainClosed({ platform }), 'quit');
 });
 
 test('no new window before the app is ready, while the install window is up, or while quitting', () => {
