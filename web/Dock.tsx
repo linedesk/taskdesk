@@ -5,7 +5,7 @@ import type { ChatEvent, Command, RemindFrom, Task } from "./api.ts";
 import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
 import { useEffect, useRef, useState } from "react";
 import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
-import { modKey } from "./keys.ts";
+import { modKey, ariaKeys } from "./keys.ts";
 import { archiveKey } from "./view.ts";
 import {
   ExplainBtn,
@@ -31,6 +31,7 @@ import { Md } from "./md.tsx";
 import { canDo, onlyText, type OwnerAction } from "./team.ts";
 import { remindAtOf } from "./when.ts";
 import { useT, useTN, whenAt } from "./i18n.ts";
+import { Kbd } from "./ui.tsx";
 
 /** A number key (1–9) for the focused open card (App.tsx sends it). */
 export const DOCK_KEY = "taskdesk:dock-key";
@@ -212,8 +213,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                     disabled={!canDo(task, "command")}
                     onClick={() => p.onCommand(c, { askId: ask.id, index: ci })}
                     data-tip={tipFor(task, "command", `${tr("Runs in the terminal; the agent gets the result")}${on && n <= 9 ? ` · ${n}` : ""}`)}
+                    aria-keyshortcuts={ariaKeys(on && n <= 9 && n)}
                   >
-                    {run ? <I.repeat /> : <I.play />} {run ? tr("Again") : tr("Run")} {on && n <= 9 && <kbd>{n}</kbd>}
+                    {run ? <I.repeat /> : <I.play />} {run ? tr("Again") : tr("Run")} {on && n <= 9 && <Kbd hint>{n}</Kbd>}
                   </button>
                 </div>
               );
@@ -231,8 +233,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
               disabled={!canDo(task, "command") || gone}
               onClick={() => openApproval(approval.url)}
               data-tip={tipFor(task, "command", `${tr("Opens {host} in a small window on this device", { host: hostOf(approval.url) })}${on && an <= 9 ? ` · ${an}` : ""}`)}
+              aria-keyshortcuts={ariaKeys(on && an <= 9 && an)}
             >
-              <I.lock /> {tr("Approve with passkey")} {on && an <= 9 && <kbd>{an}</kbd>}
+              <I.lock /> {tr("Approve with passkey")} {on && an <= 9 && <Kbd hint>{an}</Kbd>}
             </button>
             <div className={`approval-hint${gone ? " expired" : ""}`}>
               {gone
@@ -249,8 +252,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
               disabled={!canDo(task, "browser")}
               onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:browser", { detail: ask.browser }))}
               data-tip={tipFor(task, "browser", tr("Sign in in the server browser · ⇧B"))}
+              aria-keyshortcuts={ariaKeys("⇧B")}
             >
-              {tr("Open the server browser")} <kbd>⇧B</kbd>
+              {tr("Open the server browser")} <Kbd hint>⇧B</Kbd>
             </button>
           </div>
         )}
@@ -268,8 +272,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   data-hint={on && cmds + k < 9 ? "option" : undefined}
                   data-hint-key={String(cmds + k + 1)}
                   data-tip={note ? tr("Sends this option with your text from the reply box as a note") : undefined}
+                  aria-keyshortcuts={ariaKeys(on && cmds + k < 9 && cmds + k + 1)}
                 >
-                  {on && cmds + k < 9 && <kbd>{cmds + k + 1}</kbd>}
+                  {on && cmds + k < 9 && <Kbd hint>{cmds + k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, o.label, note)}</span>
                     {o.description && <span className="opt-desc">{o.description}</span>}
@@ -286,8 +291,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
         <LinkChips links={ask.links} />
         {text && (
-          <button type="button" className="dock-write" onClick={p.onWrite}>
-            <kbd>↵</kbd> {tr("Write your answer")}
+          <button type="button" className="dock-write" onClick={p.onWrite} aria-keyshortcuts={ariaKeys("↵")}>
+            <Kbd hint>↵</Kbd> {tr("Write your answer")}
           </button>
         )}
       </div>
@@ -377,13 +382,13 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
     const on = k < 0 ? st.other !== null : st.picked.includes(k);
     const n = num(k < 0 ? page.options.length : k);
     return (
-      <button key={k} type="button" className={`ask-page-opt${on ? " on" : ""}`} role={page.multi ? "checkbox" : "radio"} aria-checked={on} onClick={() => choose(k)}>
+      <button key={k} type="button" className={`ask-page-opt${on ? " on" : ""}`} role={page.multi ? "checkbox" : "radio"} aria-checked={on} onClick={() => choose(k)} aria-keyshortcuts={ariaKeys(n <= 9 && n)}>
         <span className={`ask-mark ${page.multi ? "box" : "dot"}`}>{on && page.multi && <I.check />}</span>
         <span className="opt-text">
           <span className="opt-label">{label}</span>
           {desc && <span className="opt-desc">{desc}</span>}
         </span>
-        {n <= 9 && <kbd>{n}</kbd>}
+        {n <= 9 && <Kbd hint>{n}</Kbd>}
       </button>
     );
   };
@@ -426,8 +431,8 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
         <button type="button" className="btn" disabled={sent} onClick={() => next(true)} data-tip={tr("Skip this question")}>
           {tr("Skip")}
         </button>
-        <button type="button" className="btn primary" disabled={!ok || sent} onClick={() => next()} data-tip={last ? tr("Send all answers") : tr("Next question")}>
-          {sent ? tr("Sent") : last ? tr("Submit") : tr("Next##step")} {!sent && <kbd>⌘↵</kbd>}
+        <button type="button" className="btn primary" disabled={!ok || sent} onClick={() => next()} data-tip={last ? tr("Send all answers") : tr("Next question")} aria-keyshortcuts={ariaKeys(!sent && "⌘↵")}>
+          {sent ? tr("Sent") : last ? tr("Submit") : tr("Next##step")} {!sent && <Kbd hint>⌘↵</Kbd>}
         </button>
       </div>
     </div>
@@ -469,8 +474,8 @@ function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
       {ask.context && <Md text={ask.context} className="offer-recap" />}
       <Md text={ask.question} className="offer-q" />
       <div className="offer-btns">
-        <button type="button" className="btn primary" onClick={() => send(yes)} data-tip={yes.description}>
-          {yes.label} <kbd>⌘↵</kbd>
+        <button type="button" className="btn primary" onClick={() => send(yes)} data-tip={yes.description} aria-keyshortcuts={ariaKeys("⌘↵")}>
+          {yes.label} <Kbd hint>⌘↵</Kbd>
         </button>
         <button type="button" className="btn" onClick={() => send(no)}>
           {no.label}
@@ -519,11 +524,11 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
           )}
         </span>
         <span className="split-btns">
-          <button type="button" className="btn" onClick={() => send(here)} data-tip={tr("Keep it in this task: the agent does it here · 2")}>
-            {tr("Do it here")} <kbd>2</kbd>
+          <button type="button" className="btn" onClick={() => send(here)} data-tip={tr("Keep it in this task: the agent does it here · 2")} aria-keyshortcuts={ariaKeys("2")}>
+            {tr("Do it here")} <Kbd hint>2</Kbd>
           </button>
-          <button type="button" className="btn primary" onClick={() => send(start)} data-tip={tr("Start it as a task of its own, in the same folder · 1")}>
-            {tr("Start task")} <kbd>1</kbd>
+          <button type="button" className="btn primary" onClick={() => send(start)} data-tip={tr("Start it as a task of its own, in the same folder · 1")} aria-keyshortcuts={ariaKeys("1")}>
+            {tr("Start task")} <Kbd hint>1</Kbd>
           </button>
         </span>
       </div>
@@ -573,8 +578,8 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
   const b = proposalButtons(opts);
   const why = ask.proposal?.kind === "bug" && ask.context ? ask.context.split("\n\n")[0] : "";
   const btn = (x: { o: (typeof opts)[number]; key: number }, cls: string) => (
-    <button type="button" key={x.o.label} className={`btn sm${cls}`} onClick={() => pick(x.o)} data-tip={x.o.description}>
-      {x.o.label} {x.key <= 9 && <kbd>{x.key}</kbd>}
+    <button type="button" key={x.o.label} className={`btn sm${cls}`} onClick={() => pick(x.o)} data-tip={x.o.description} aria-keyshortcuts={ariaKeys(x.key <= 9 && x.key)}>
+      {x.o.label} {x.key <= 9 && <Kbd hint>{x.key}</Kbd>}
     </button>
   );
   return (
@@ -635,9 +640,9 @@ function SuggestMore<O extends { label: string; description?: string }>({ items,
       {open && (
         <span className="rowmenu-list up" role="menu">
           {items.map((x) => (
-            <button key={x.o.label} type="button" role="menuitem" title={x.o.description} onClick={() => (setOpen(false), onPick(x.o))}>
+            <button key={x.o.label} type="button" role="menuitem" title={x.o.description} onClick={() => (setOpen(false), onPick(x.o))} aria-keyshortcuts={ariaKeys(x.key <= 9 && x.key)}>
               {x.o.label}
-              {x.key <= 9 && <kbd className="rowmenu-key">{x.key}</kbd>}
+              {x.key <= 9 && <Kbd hint className="rowmenu-key">{x.key}</Kbd>}
             </button>
           ))}
         </span>
@@ -694,8 +699,9 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   className={`dock-opt${k === 0 ? " first" : ""}`}
                   onClick={() => p.onNext(i, note)}
                   data-tip={steps[i].kind === "new" ? `${tr("Archives this task and starts a new task in the same folder")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
+                  aria-keyshortcuts={ariaKeys(k < 9 && k + 1)}
                 >
-                  {k < 9 && <kbd>{k + 1}</kbd>}
+                  {k < 9 && <Kbd hint>{k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, steps[i].label, note)}</span>
                     {stepText(steps[i]) && <span className="opt-desc">{stepText(steps[i])}</span>}
@@ -718,8 +724,9 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             onClick={p.onArchive}
             data-hint="archive"
             data-tip={tipFor(task, "archive", openTodos ? tr("{action}; the open to-dos stay in To-dos · E", { action: tr(archiveKey(task)) }) : `${tr(archiveKey(task))} · E`)}
+            aria-keyshortcuts={ariaKeys("E")}
           >
-            <I.archive /> {tr(archiveKey(task))} <kbd>E</kbd>
+            <I.archive /> {tr(archiveKey(task))} <Kbd hint>E</Kbd>
           </button>
           {s.remind.length > 0 && <RemindChips task={task} items={s.remind.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />}
           <LinkChips links={done.links} />

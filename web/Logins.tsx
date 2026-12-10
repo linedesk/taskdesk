@@ -14,8 +14,9 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping } from './typing.ts';
-import { Notice, Dot, Badge } from "./ui.tsx";
+import { Notice, Dot, Badge, Kbd } from "./ui.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
+import { ariaKeys } from "./keys.ts";
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -467,8 +468,8 @@ export function Logins({
       <button type="button" className="btn sm ghost" onClick={() => setReplacing(null)}>
         {tr('Cancel')}
       </button>
-      <button type="button" className="btn sm primary" disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <kbd>↵</kbd>
+      <button type="button" className="btn sm primary" disabled={!value || !!busy} onClick={() => replace(s)} aria-keyshortcuts={ariaKeys("↵")}>
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd hint>↵</Kbd>
       </button>
     </div>
   );
@@ -703,8 +704,8 @@ export function Logins({
                 data-tip={tr('Add a key · Y')}
               />
               <input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
-              <button type="button" className="btn sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
-                {busy === 'new' ? tr('Saving…') : tr('Add key')} <kbd>↵</kbd>
+              <button type="button" className="btn sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew} aria-keyshortcuts={ariaKeys("↵")}>
+                {busy === 'new' ? tr('Saving…') : tr('Add key')} <Kbd hint>↵</Kbd>
               </button>
             </div>
           </div>
@@ -712,10 +713,10 @@ export function Logins({
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>/</kbd> {tr('search')}</span>
-          <span className="hint-item"><kbd>Y</kbd> {tr('key')}</span>
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {onFolders && <span className="hint-item"><kbd>F</kbd> {tr('per folder')}</span>}
+          <span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span>
+          <span className="hint-item"><Kbd>Y</Kbd> {tr('key')}</span>
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {onFolders && <span className="hint-item"><Kbd>F</Kbd> {tr('per folder')}</span>}
         </span>
         <CloseButton onClose={onClose} />
       </div>

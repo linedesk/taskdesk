@@ -9,8 +9,9 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Segmented } from "./ui.tsx";
+import { Notice, Segmented, Kbd } from "./ui.tsx";
 import { useT, useTN } from "./i18n.ts";
+import { ariaKeys } from "./keys.ts";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
 const LABEL: Record<Manager, string> = { onepassword: "1Password", bitwarden: "Bitwarden", keepassxc: "KeePassXC" };
@@ -185,8 +186,8 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
               aria-label={tr(placeholder)}
             />
           ))}
-          <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <kbd>↵</kbd>
+          <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")} aria-keyshortcuts={ariaKeys("↵")}>
+            {tr(busy ? "Checking…" : "Add")} <Kbd hint>↵</Kbd>
           </button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}

@@ -8,8 +8,9 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice, Chip } from "./ui.tsx";
+import { Notice, Chip, Kbd } from "./ui.tsx";
 import { useT, useTN } from './i18n.ts';
+import { ariaKeys } from "./keys.ts";
 
 function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: string[]; onToggle: (name: string) => void }) {
   const tr = useT();
@@ -66,7 +67,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
       </div>
       {isMultiplayer() && (
         <p className="acct-note">
-          {tn('Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:', { key: <kbd>⇧L</kbd> })}
+          {tn('Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:', { key: <Kbd>⇧L</Kbd> })}
         </p>
       )}
       <ol className="mcp-steps">
@@ -82,7 +83,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
         </li>
         <li>{tr('Open the link it shows on this device and sign in.')}</li>
         <li>
-          {tn('The browser ends on a {host} page that does not load. Keep the terminal open, press {key} again and paste that address:', { host: <code>localhost</code>, key: <kbd>⇧M</kbd> })}
+          {tn('The browser ends on a {host} page that does not load. Keep the terminal open, press {key} again and paste that address:', { host: <code>localhost</code>, key: <Kbd>⇧M</Kbd> })}
           <span className="mcp-callback">
             <input
               value={url}
@@ -224,11 +225,11 @@ export function Connectors({
         {server && onTerminal && <ServerSignIn onTerminal={onTerminal} />}
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {tr("Cancel")} <kbd>esc</kbd>
+          <button type="button" className="btn ghost" onClick={onClose} aria-keyshortcuts={ariaKeys("esc")}>
+            {tr("Cancel")} <Kbd hint>esc</Kbd>
           </button>
-          <button type="button" className="btn primary" disabled={!data} onClick={save}>
-            {tr("Save")} <kbd>⌘↵</kbd>
+          <button type="button" className="btn primary" disabled={!data} onClick={save} aria-keyshortcuts={ariaKeys("⌘↵")}>
+            {tr("Save")} <Kbd hint>⌘↵</Kbd>
           </button>
         </div>
     </Surface>

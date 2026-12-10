@@ -11,6 +11,8 @@
 //   svg-inline      an <svg> outside web/icons.tsx and the brand logo files
 //   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
 //   menu-raw        role="menu" outside the shared parts: a popover menu of its own instead of <Menu>
+//   kbd-raw         a <kbd> outside the shared parts instead of <Kbd> (<Kbd hint> in a control, so the key cap is not
+//                   read as part of its name; the control gives the key in aria-keyshortcuts, web/keys.ts ariaKeys)
 //   btn-class       a hand-written className="btn …" or "icon-btn" instead of <Button>/<IconButton> (web/ui.tsx)
 //   button-raw      a <button> with a class of its own (not btn/icon-btn): a one-off button beside the shared ones
 //   part-class      a hand-written class of a shared part that has a component ("badge" → <Badge>, "notice"/"field-error" → <Notice>, "dot" → <Dot>, "progress" → <Progress>, "empty" → <Empty>, "seg" → <Segmented>, "chip-btn" → <Chip>, "menu"/"menu-sep" → <Menu>/<MenuSep>)
@@ -40,6 +42,7 @@ export const EXEMPT = {
   'svg-inline': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/],
   'dialog-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'menu-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
+  'kbd-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'btn-class': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
@@ -139,6 +142,7 @@ export function lintText(file, text, defined = null) {
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
+      if (/<kbd[\s>]/.test(l)) hit('kbd-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {
         // The tag may run over several lines: read up to its end (a `>` that is not part of `=>`).

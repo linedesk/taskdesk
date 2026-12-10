@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I, RowMark } from "./icons.tsx";
 import type { RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Spinner } from "./ui.tsx";
+import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Spinner, Kbd } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -743,14 +743,14 @@ export function InboxList(props: {
         </div>
       )}
       <footer className="ib-keys muted">
-        <span>{tn("{keys} move", { keys: <><kbd>J</kbd><kbd>K</kbd></> })}</span>
-        <span>{tn("{key} open", { key: <kbd>↵</kbd> })}</span>
-        <span>{tn("{key} archive", { key: <kbd>E</kbd> })}</span>
-        <span>{tn("{key} later", { key: <kbd>H</kbd> })}</span>
-        <span>{tn("{key} search", { key: <kbd>/</kbd> })}</span>
-        <span>{tn("{key} new mail", { key: <kbd>C</kbd> })}</span>
-        <span>{tn("{key} commands", { key: <kbd>⌘K</kbd> })}</span>
-        <span>{searching ? tn("{key} close the search", { key: <kbd>Esc</kbd> }) : tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
+        <span>{tn("{keys} move", { keys: <><Kbd>J</Kbd><Kbd>K</Kbd></> })}</span>
+        <span>{tn("{key} open", { key: <Kbd>↵</Kbd> })}</span>
+        <span>{tn("{key} archive", { key: <Kbd>E</Kbd> })}</span>
+        <span>{tn("{key} later", { key: <Kbd>H</Kbd> })}</span>
+        <span>{tn("{key} search", { key: <Kbd>/</Kbd> })}</span>
+        <span>{tn("{key} new mail", { key: <Kbd>C</Kbd> })}</span>
+        <span>{tn("{key} commands", { key: <Kbd>⌘K</Kbd> })}</span>
+        <span>{searching ? tn("{key} close the search", { key: <Kbd>Esc</Kbd> }) : tn("{key} back", { key: <Kbd>Esc</Kbd> })}</span>
       </footer>
     </div>
   );
@@ -797,7 +797,7 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
         </div>
       )}
       <p className="muted">
-        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <kbd>⇧M</kbd> })}
+        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <Kbd>⇧M</Kbd> })}
       </p>
       <p className="muted">
         {tn("These are your own accounts. To write with your personal assistant itself (its own WhatsApp, Telegram, Slack, Discord or mailbox), see {link}.", { link: <a href="#/settings/whatsapp">{tr("Settings › Personal assistant")}</a> })}
@@ -1525,8 +1525,8 @@ export function InboxThreadPane(props: {
           page
           title={error ? tr("This conversation is gone") : tr("Loading…")}
           actions={
-            <Button onClick={props.onBack}>
-              {tr("Back to the Inbox")} <kbd>Esc</kbd>
+            <Button onClick={props.onBack} kbd="Esc">
+              {tr("Back to the Inbox")}
             </Button>
           }
         />

@@ -12,9 +12,10 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented } from "./ui.tsx";
+import { Badge, Dot, Notice, Segmented, Kbd } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
+import { ariaKeys } from "./keys.ts";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -521,6 +522,7 @@ export function MacCmd({
             size="sm"
             variant={ok || shown ? "outline" : "primary"}
             disabled={!can || !!shown}
+            kbd={!shown && n ? String(n) : undefined}
             onClick={() => {
               setClicked({ state: online ? "running" : "queued", by: "you" });
               onRun();
@@ -535,7 +537,7 @@ export function MacCmd({
                     : tr("Your computer is not connected: approve it now, it runs when the computer is back")
             }
           >
-            {shown?.state === "running" ? <span className="spin sm" /> : run ? <I.repeat /> : <I.play />} {label} {!shown && n && <kbd>{n}</kbd>}
+            {shown?.state === "running" ? <span className="spin sm" /> : run ? <I.repeat /> : <I.play />} {label}
           </Button>
         )}
       </div>
@@ -751,16 +753,16 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               ))}
               <label className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
                 <span className="set-label">
-                  {tr("Run on my {cw} without asking", { cw: cwT })} <kbd>A</kbd>
+                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd hint>A</Kbd>
                 </span>
-                <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
+                <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} aria-keyshortcuts={ariaKeys("A")} />
               </label>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
               {onImport && rows.length > 0 && (
                 <div className="mrow set-row" data-tip={tr("Connectors and their keys, memory, your rules and git from your {cw} · I", { cw: cwT })}>
                   <span className="set-label">
-                    {tr("Import from your {cw}", { cw: cwT })} <kbd>I</kbd>
+                    {tr("Import from your {cw}", { cw: cwT })} <Kbd>I</Kbd>
                   </span>
                   <Button size="sm" onClick={onImport}>
                     {tr("Open ›")}
@@ -773,13 +775,13 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
             </div>
 
             <div className="mgroup mac-log">
-              <button type="button" className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} aria-expanded={logOpen} onClick={() => setLogOpen((o) => !o)} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })}>
+              <button type="button" className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} aria-expanded={logOpen} onClick={() => setLogOpen((o) => !o)} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })} aria-keyshortcuts={ariaKeys("W")}>
                 <span className="chev">
                   <I.chevron />
                 </span>
                 {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
                 <span className="mrow-fill" />
-                <kbd>W</kbd>
+                <Kbd hint>W</Kbd>
               </button>
               {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}
               {(!logOpen ? [] : allLog ? s.log : s.log.slice(0, 15)).map((e, i) => (
@@ -842,7 +844,7 @@ function ClosingRow({ cw }: { cw: string }) {
   return (
     <div className="mrow set-row" data-tip={tr("Every task on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new tasks go there until it connects again · C", { cw: tr(cw) })}>
       <span className="set-label">
-        {note ?? tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <kbd>C</kbd>
+        {note ?? tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <Kbd>C</Kbd>
       </span>
       <Button size="sm" onClick={close}>
         {tr("I'm closing my {cw}", { cw: tr(cw) })}
@@ -894,7 +896,7 @@ function UseMacRow({ cw }: { cw: string }) {
   return (
     <div className="mrow set-row" data-tip={tr("{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U", { tip })}>
       <span className="set-label">
-        {tr("Use my {cw} for tasks", { cw: tr(cw) })} <kbd>U</kbd>
+        {tr("Use my {cw} for tasks", { cw: tr(cw) })} <Kbd>U</Kbd>
       </span>
       <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode ?? "off"} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
     </div>

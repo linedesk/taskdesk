@@ -6,7 +6,7 @@
 import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, IconButton, Select } from "./ui.tsx";
+import { Button, IconButton, Select, Kbd } from "./ui.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
@@ -624,9 +624,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           <span>
             {tn("{click}, then say what to change. {up} {down}: parent, child · {esc}: stop", {
               click: <b>{tr("Click an element or drag over an area")}</b>,
-              up: <kbd>↑</kbd>,
-              down: <kbd>↓</kbd>,
-              esc: <kbd>esc</kbd>,
+              up: <Kbd>↑</Kbd>,
+              down: <Kbd>↓</Kbd>,
+              esc: <Kbd>esc</Kbd>,
             })}
           </span>
           <Button size="sm" onClick={stopPick}>

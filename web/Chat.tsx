@@ -25,7 +25,7 @@ import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, IconButton } from "./ui.tsx";
+import { Badge, Button, IconButton, Kbd } from "./ui.tsx";
 import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
@@ -64,6 +64,7 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { ariaKeys } from "./keys.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -769,8 +770,8 @@ export function PicksBar({ count, keys, onSend, onClear, what }: { count: number
   const sends = what === "options" ? tr("Sends the {n} picked options together", { n: count }) : what === "next steps" ? tr("Sends the {n} picked next steps together", { n: count }) : `Sends the ${count} picked ${what} together`;
   return (
     <div className="picks-bar">
-      <button type="button" className="btn sm primary" onClick={onSend} data-tip={`${sends}${keys ? " · ⇧↵" : ""}`}>
-        {tr("Send {n} together", { n: count })} {keys && <kbd>⇧↵</kbd>}
+      <button type="button" className="btn sm primary" onClick={onSend} data-tip={`${sends}${keys ? " · ⇧↵" : ""}`} aria-keyshortcuts={ariaKeys(keys && "⇧↵")}>
+        {tr("Send {n} together", { n: count })} {keys && <Kbd hint>⇧↵</Kbd>}
       </button>
       <button type="button" className="btn sm" onClick={onClear} data-tip={tr("Untick all")}>
         {tr("Clear")}
@@ -1432,7 +1433,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
         <h2>{tr("Rewind")}</h2>
         {!picked ? (
           <>
-            <p className="dialog-lede">{tn("Go back to before one of your messages. {updown} to choose, {enter} to pick, {esc} to close.", { updown: <><kbd>↑</kbd> <kbd>↓</kbd></>, enter: <kbd>↵</kbd>, esc: <kbd>esc</kbd> })}</p>
+            <p className="dialog-lede">{tn("Go back to before one of your messages. {updown} to choose, {enter} to pick, {esc} to close.", { updown: <><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, enter: <Kbd>↵</Kbd>, esc: <Kbd>esc</Kbd> })}</p>
             {list.length === 0 ? (
               <p className="rw-empty">{tr("No message to rewind to yet. Messages sent before this update, and messages the agent has not read yet, cannot be rewound.")}</p>
             ) : (
@@ -1492,8 +1493,9 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                   disabled={busy || !allowed(c)}
                   data-tip={tr(c.tip)}
                   onClick={() => void run(c)}
+                  aria-keyshortcuts={ariaKeys(c.key)}
                 >
-                  <kbd>{c.key}</kbd> {tr(c.label)}
+                  <Kbd hint>{c.key}</Kbd> {tr(c.label)}
                 </button>
               ))}
             </div>
@@ -1502,8 +1504,8 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
         )}
         {error && <div className="note danger">{error}</div>}
         <div className="rw-foot">
-          <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>
-            {tr("Cancel")} <kbd>esc</kbd>
+          <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy} aria-keyshortcuts={ariaKeys("esc")}>
+            {tr("Cancel")} <Kbd hint>esc</Kbd>
           </button>
         </div>
       </div>
@@ -2275,16 +2277,17 @@ export function Chat(props: {
               className="link-btn"
               data-hint="stop"
               onClick={() => actions.stop(task)}
+              aria-keyshortcuts={ariaKeys("X")}
             >
-              {tr("Stop")} <kbd>X</kbd>
+              {tr("Stop")} <Kbd hint>X</Kbd>
             </button>
           </div>
         )}
         {canResume(task) && task.status !== "archived" && (
           <div className="working resume-line">
             <span className="muted">{task.pending === "error" ? tr("The agent stopped after an error") : tr("The agent stopped")}</span>
-            <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")}>
-              {tr("Resume")} <kbd>X</kbd>
+            <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")} aria-keyshortcuts={ariaKeys("X")}>
+              {tr("Resume")} <Kbd hint>X</Kbd>
             </button>
           </div>
         )}
@@ -2411,8 +2414,8 @@ export function Chat(props: {
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
-            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")}>
-              <I.archive /> {tr(archiveKey(task))} <kbd>E</kbd>
+            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")} aria-keyshortcuts={ariaKeys("E")}>
+              <I.archive /> {tr(archiveKey(task))} <Kbd hint>E</Kbd>
             </button>
           )}
           <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
@@ -2641,8 +2644,8 @@ export function Chat(props: {
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
             {props.next && (
-              <button type="button" className="next-btn" onClick={props.next.run} data-tip={`${tr("Next task · {n} more need you", { n: props.next.left })} · ${props.next.keys}`}>
-                {tr("Next##step")} <kbd>{props.next.keys}</kbd>
+              <button type="button" className="next-btn" onClick={props.next.run} data-tip={`${tr("Next task · {n} more need you", { n: props.next.left })} · ${props.next.keys}`} aria-keyshortcuts={ariaKeys(props.next.keys)}>
+                {tr("Next##step")} <Kbd hint>{props.next.keys}</Kbd>
               </button>
             )}
             {laterArchive("icon-btn")}
@@ -2803,9 +2806,10 @@ export function Chat(props: {
                   className={fallbackOffers.length > 0 ? "btn" : "btn primary"}
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
+                  aria-keyshortcuts={ariaKeys("⇧A")}
                 >
                   {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
-                  <kbd>⇧A</kbd>
+                  <Kbd hint>⇧A</Kbd>
                 </button>
               </div>
             </div>
@@ -3012,13 +3016,13 @@ export function Chat(props: {
             {/* The steps' tab sits on the field only, so it joins it as it joins the open reply box. */}
             <div className="reply-stub-main">
             {strip}
-            <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip={tr("Write · ↵")}>
+            <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip={tr("Write · ↵")} aria-keyshortcuts={ariaKeys("↵")}>
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
-              <kbd>↵</kbd>
+              <Kbd hint>↵</Kbd>
             </button>
             </div>
-            <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")}>
-              {tr("Ask")} <kbd>Q</kbd>
+            <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")} aria-keyshortcuts={ariaKeys("Q")}>
+              {tr("Ask")} <Kbd hint>Q</Kbd>
             </button>
           </div>
         )}
@@ -3051,14 +3055,14 @@ function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; k
       {open && (
         <span className="rowmenu-list" role="menu">
           {items.map((it) => (
-            <button key={it.label} type="button" role="menuitem" disabled={it.off} title={it.hint} onClick={() => (setOpen(false), it.run())}>
+            <button key={it.label} type="button" role="menuitem" disabled={it.off} title={it.hint} onClick={() => (setOpen(false), it.run())} aria-keyshortcuts={ariaKeys(it.keys)}>
               {it.icon && (
                 <span className="head-menu-ico" aria-hidden>
                   <it.icon />
                 </span>
               )}
               <span className="head-menu-label">{it.label}</span>
-              {it.keys && <kbd>{it.keys}</kbd>}
+              {it.keys && <Kbd hint>{it.keys}</Kbd>}
             </button>
           ))}
         </span>

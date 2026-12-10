@@ -6,6 +6,8 @@ import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { openLinkAs, rememberLinkChoice, type LinkHow, type LinkRemember } from "./links.ts";
+import { Kbd } from "./ui.tsx";
+import { ariaKeys } from "./keys.ts";
 
 const hostOf = (u: string) => {
   try {
@@ -62,21 +64,21 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
         <span className="lch-title">{link.label}</span>
         <span className="lch-host">{hostOf(link.url)}</span>
       </div>
-      <button type="button" className="lch-opt" onClick={() => go("server")} autoFocus>
+      <button type="button" className="lch-opt" onClick={() => go("server")} autoFocus aria-keyshortcuts={ariaKeys("1")}>
         <I.server />
         <span className="lch-text">
           <b>{tr("Server browser")}</b>
           <small>{tr("The server’s sign-ins, what the agent sees")}</small>
         </span>
-        <kbd>1</kbd>
+        <Kbd hint>1</Kbd>
       </button>
-      <button type="button" className="lch-opt" onClick={() => go("here")}>
+      <button type="button" className="lch-opt" onClick={() => go("here")} aria-keyshortcuts={ariaKeys("2")}>
         <I.laptop />
         <span className="lch-text">
           <b>{tr("Your browser on this device")}</b>
           <small>{tr("A new tab with your own sign-ins")}</small>
         </span>
-        <kbd>2</kbd>
+        <Kbd hint>2</Kbd>
       </button>
       <div className="lch-remember" role="radiogroup" aria-label={tr("Remember")} data-tip={tr("R switches")}>
         <span>{tr("Remember")}</span>
