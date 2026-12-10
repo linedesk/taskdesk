@@ -5,7 +5,7 @@
 import dns from 'node:dns/promises';
 import { readKeyFor } from '../providers.ts';
 import { isMultiplayer } from '../people.ts';
-import { internalAddress } from '../email.ts';
+import { internalAddress } from '../netaddr.ts';
 import type { Cloud, CloudProvider } from './prefs.ts';
 
 export const KEY_NAMES: Record<CloudProvider, string> = {

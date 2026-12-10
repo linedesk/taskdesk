@@ -3,7 +3,7 @@
 // key), silence filtering, filler words and your dictionary. Everything else picks itself: the model for your languages
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
@@ -260,9 +260,10 @@ function Microphones() {
   const tr = useT();
   const [devices, setDevices] = useState<Mic[] | null>(null);
   const [order, setOrder] = useState(() => loadOrder());
-  // Drag and drop: the row being dragged and the gap it would land in (before row `gap`; list.length = the end).
-  const [drag, setDrag] = useState<number | null>(null);
-  const [gap, setGap] = useState<number | null>(null);
+  // Drag to reorder, like a native list: the row follows the pointer, the others slide out of its way, and the order
+  // changes on release. Pointer events (mouse, touch, pen) instead of HTML drag and drop (its ghost image and gap line
+  // felt clunky). `dy`: how far the row moved; `h`: a row's height, the step for the target place.
+  const [drag, setDrag] = useState<{ from: number; startY: number; dy: number; h: number } | null>(null);
   const refresh = useCallback(async () => {
     try {
       setDevices(((await navigator.mediaDevices?.enumerateDevices()) ?? []) as Mic[]);
@@ -292,6 +293,16 @@ function Microphones() {
     setOrder(next);
     void desktop?.setMics?.(next);
   };
+  const targetOf = (d: { from: number; dy: number; h: number }) => Math.max(0, Math.min(list.length - 1, d.from + Math.round(d.dy / d.h)));
+  // Where each row is drawn while a row is dragged: the dragged one under the pointer, the ones it passed one step back.
+  const shiftOf = (i: number): CSSProperties | undefined => {
+    if (!drag) return undefined;
+    if (i === drag.from) return { transform: `translateY(${Math.max(-drag.from * drag.h, Math.min((list.length - 1 - drag.from) * drag.h, drag.dy))}px)` };
+    const to = targetOf(drag);
+    if (drag.from < i && i <= to) return { transform: `translateY(${-drag.h}px)` };
+    if (to <= i && i < drag.from) return { transform: `translateY(${drag.h}px)` };
+    return undefined;
+  };
   const allow = async () => {
     try {
       const st = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -310,32 +321,25 @@ function Microphones() {
           <I.refresh />
         </Button>
       </div>
-      <ol className="speech-mics" onDragOver={(e) => drag !== null && e.preventDefault()} onDrop={(e) => {
-          e.preventDefault();
-          if (drag !== null && gap !== null) change(dropEntry(list, drag, gap));
-          setDrag(null);
-          setGap(null);
-        }}>
+      <ol className={drag ? "speech-mics sorting" : "speech-mics"}>
         {list.map((m, i) => (
           <li
             key={m}
-            className={[connected.has(m) ? "" : "gone", drag === i ? "dragging" : "", gap === i && drag !== null && drag !== i && drag !== i - 1 ? "gap-before" : "", gap === i + 1 && i === list.length - 1 && drag !== null && drag !== i ? "gap-after" : ""].filter(Boolean).join(" ")}
-            draggable
-            onDragStart={(e) => {
-              setDrag(i);
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", m);
+            className={[connected.has(m) ? "" : "gone", drag?.from === i ? "dragging" : ""].filter(Boolean).join(" ")}
+            style={shiftOf(i)}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDrag({ from: i, startY: e.clientY, dy: 0, h: e.currentTarget.getBoundingClientRect().height });
             }}
-            onDragEnd={() => {
+            onPointerMove={(e) => drag?.from === i && setDrag({ ...drag, dy: e.clientY - drag.startY })}
+            onPointerUp={() => {
+              if (drag?.from !== i) return;
+              const to = targetOf(drag);
               setDrag(null);
-              setGap(null);
+              if (to !== drag.from) change(dropEntry(list, drag.from, to > drag.from ? to + 1 : to));
             }}
-            onDragOver={(e) => {
-              if (drag === null) return;
-              e.preventDefault();
-              const r = e.currentTarget.getBoundingClientRect();
-              setGap(e.clientY < r.top + r.height / 2 ? i : i + 1);
-            }}
+            onPointerCancel={() => setDrag(null)}
           >
             <span className="speech-mic-n">{i + 1}</span>
             <span className="speech-mic-name">
