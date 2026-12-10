@@ -945,14 +945,15 @@ function syncNow(taskId: string, ev: Extract<ChatEvent, { kind: 'tool' }>) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
 
-/** The sign-in cards (ask_user `browser`) of one person's tasks with an open card (null: every task, single-user), open
- *  ones and earlier ones: the sensitive-site wipe keeps the open ones' sites for 2 h from the first (sensitive.ts
- *  `cardHolds`). */
-export function openSignInCards(person: string | null): { task: string; url: string; at: number; open: boolean }[] {
-  const out: { task: string; url: string; at: number; open: boolean }[] = [];
+/** The recent sign-in cards (ask_user `browser`, open or not) of one person's tasks (null: every task, single-user), all
+ *  tasks: the sensitive-site wipe keeps an open one's site for 2 h from the first card for it (sensitive.ts
+ *  `cardHolds`). Only tasks changed in the last `since` ms can have a card that counts. */
+export function openSignInCards(person: string | null, since = 4 * 60 * 60_000): { url: string; at: number; open: boolean }[] {
+  const out: { url: string; at: number; open: boolean }[] = [];
+  const from = Date.now() - since;
   for (const t of tasks) {
-    if (!t.asking || (person !== null && t.owner !== person)) continue;
-    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser) out.push({ task: t.id, url: e.browser, at: e.at, open: !e.answered && !e.closed && !e.deciding });
+    if ((t.updatedAt ?? 0) < from || (person !== null && t.owner !== person)) continue;
+    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser && e.at >= from) out.push({ url: e.browser, at: e.at, open: !e.answered && !e.closed && !e.deciding });
   }
   return out;
 }
