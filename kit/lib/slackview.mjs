@@ -67,7 +67,7 @@ export function fileOf(f) {
     mime: f.mimetype ? String(f.mimetype).slice(0, 100) : undefined,
     type: f.pretty_type ? String(f.pretty_type).slice(0, 60) : undefined,
     size: Number(f.size) || undefined,
-    url: f.permalink || undefined,
+    url: typeof f.permalink === 'string' && /^https:\/\//.test(f.permalink) ? f.permalink : undefined,
     ...(thumb && slackFileHost(thumb) ? { thumb, w: Number(f.thumb_720_w || f.thumb_480_w || f.thumb_360_w) || undefined, h: Number(f.thumb_720_h || f.thumb_480_h || f.thumb_360_h) || undefined } : {}),
   }
 }
