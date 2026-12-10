@@ -7,6 +7,9 @@
 //   POST   /api/inbox/open                     { source, ext } a search result: the known thread, else the Gmail thread read
 //                                              and added (Archive unless it is in the Gmail inbox; no session starts)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
+//   GET    /api/inbox/contacts                 the people of the synced mail, most mailed first (New mail's recipients)
+//   POST   /api/inbox/compose                  { source, to, cc?, bcc?, subject?, text } the person's New mail, sent as a new Gmail
+//                                              thread in code (403 for agents) → { thread?, messageId, url }
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
@@ -33,10 +36,11 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { composeInCode, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
+import { contactsOf } from '../../web/mailcompose.ts';
 import { send, stop } from '../runner.ts';
 import { imageLinks, imagePath } from '../mailimg.ts';
 import { slackForView } from '../slackview.ts';
@@ -220,6 +224,22 @@ export async function openResult(person: string | null, body: Record<string, unk
   return { thread };
 }
 
+/** The person's New mail: sent in code through the channel's Gmail connector, then the new thread is read in (to the
+ *  Archive: it is not in the Gmail inbox; a reply brings it back), so it shows at once. Agents never get here. */
+export async function compose(person: string | null, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const s = readInbox(person).sources.find((x) => x.id === body.source);
+  if (!s) return { status: 404, body: { error: 'No such channel' } };
+  if (s.channel !== 'email' || !sendsInCode(s)) return { status: 400, body: { error: 'New mail goes out through a Gmail connector.' } };
+  const r = await composeInCode(person, s, body);
+  if (!r.ok) return { status: 400, body: { error: r.error ?? 'Could not send' } };
+  let thread: InboxThread | undefined;
+  if (r.threadId) {
+    const o = await openResult(person, { source: s.id, ext: r.threadId }).catch(() => null);
+    if (o && 'thread' in o) thread = o.thread;
+  }
+  return { status: 200, body: { ok: true, messageId: r.messageId, url: r.url, to: r.to, ...(thread ? { thread: brief(thread) } : {}) } };
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -246,6 +266,16 @@ export function register(router: Router) {
         return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, brief(r.thread));
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
+      if (parts[2] === 'contacts' && parts.length === 3 && method === 'GET') {
+        const d = readInbox(person);
+        const mail = new Set(d.sources.filter((x) => x.channel === 'email').map((x) => x.id));
+        return json(res, 200, { contacts: contactsOf(d.threads.filter((t) => mail.has(t.source)), d.sources.map((x) => x.account)) });
+      }
+      if (parts[2] === 'compose' && parts.length === 3 && method === 'POST') {
+        if (by === 'agent') return json(res, 403, { error: 'Only the person sends a new mail (their own Send in New mail).' });
+        const r = await compose(person, await readBody(req));
+        return json(res, r.status, r.body);
+      }
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
         await syncPerson(person, research);
