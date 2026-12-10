@@ -27,11 +27,13 @@ const URLS: Record<Exclude<CloudProvider, 'custom'>, string> = {
   elevenlabs: 'https://api.elevenlabs.io/v1/speech-to-text',
 };
 
-/** The key for a provider: the person's own, else the server's (env, older names too). */
+/** The key for a provider: the person's own, else the server's (env, older names too; never for `custom`). */
 export function cloudKey(provider: CloudProvider, person: string | null | undefined): string | null {
   const name = KEY_NAMES[provider];
   const own = readKeyFor(name, person ?? null);
   if (own) return own;
+  // A custom address is the person's pick: it only ever gets their own key, never the server's.
+  if (provider === 'custom') return null;
   const env = process.env[`TASKDESK_SECRET_${name}`]?.trim();
   if (env) return env;
   if (provider === 'openai') return process.env.TASKDESK_SECRET_OPENAI_KEY?.trim() || null;

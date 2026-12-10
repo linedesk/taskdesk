@@ -132,3 +132,15 @@ test('Taskdesk is always in the dictionary but never listed', async () => {
   const { finishText } = await import('../dictate.ts');
   assert.equal(finishText('open task desk please', prefsOf({ removeFillers: false }), 'en'), 'open Taskdesk please');
 });
+
+test('a custom speech address never gets the server key', async () => {
+  const { cloudKey } = await import('./cloud.ts');
+  const before = process.env.TASKDESK_SECRET_SPEECH_API_KEY;
+  process.env.TASKDESK_SECRET_SPEECH_API_KEY = 'server-key';
+  try {
+    assert.equal(cloudKey('custom', 'td-nobody-here'), null);
+  } finally {
+    if (before === undefined) delete process.env.TASKDESK_SECRET_SPEECH_API_KEY;
+    else process.env.TASKDESK_SECRET_SPEECH_API_KEY = before;
+  }
+});

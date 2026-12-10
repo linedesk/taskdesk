@@ -15,7 +15,7 @@ import { SPEECH_MODELS, recommend, speechModel } from '../speech/catalog.ts';
 import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
 import { cleanupChoices } from '../speech/llm.ts';
-import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
+import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
 import { MODELS_DIR, cancel, download, ensureSilero, remove, stateOf, usedBytes } from '../speech/store.ts';
 
 async function appleInfo(): Promise<{ available: boolean; locales: string[] }> {
@@ -66,6 +66,13 @@ export function register(router: Router) {
     if (parts[2] === 'prefs' && method === 'POST') {
       const body = await readBody(req);
       if (body.model !== undefined && body.model !== null && !speechModel(String(body.model))) return json(res, 400, { error: 'Unknown model' });
+      // Only the person points speech at a custom address: an agent could otherwise send their audio and key anywhere.
+      if (!byPerson && body.cloud !== undefined) {
+        const cur = speechPrefs(person).cloud;
+        const next = prefsOf({ cloud: body.cloud }).cloud;
+        const urlOf = (c: typeof cur) => (c?.provider === 'custom' ? (c.url ?? '') : null);
+        if (urlOf(next) !== null && urlOf(next) !== urlOf(cur)) return json(res, 403, { error: 'Only the person can set a custom speech address.' });
+      }
       return json(res, 200, { prefs: setSpeechPrefs(person, body) });
     }
     if (parts[2] === 'machine' && method === 'POST') {
@@ -88,14 +95,19 @@ export function register(router: Router) {
         void download(m).then(() => ensureSilero()).catch(() => {});
         return json(res, 200, stateOf(id));
       }
-      if (action === 'cancel') return json(res, 200, { cancelled: cancel(id) });
+      if (action === 'cancel') {
+        if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Ask an admin to stop downloads on this server.' });
+        return json(res, 200, { cancelled: cancel(id) });
+      }
       if (action === 'delete') {
         if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Ask an admin to delete models on this server.' });
         remove(m);
         return json(res, 200, stateOf(id));
       }
       if (action === 'use') {
-        void download(m).catch(() => {});
+        // On a shared server only an admin's pick downloads (the disk is everyone's); others use what is there.
+        if (!isMultiplayer() || isAdmin(ctx)) void download(m).catch(() => {});
+        else if (!['installed', 'downloading', 'verifying'].includes(stateOf(id).state)) return json(res, 403, { error: 'Ask an admin to download this model on this server.' });
         return json(res, 200, { prefs: setSpeechPrefs(person, { engine: 'local', model: id }) });
       }
     }
