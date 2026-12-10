@@ -62,7 +62,7 @@ export const DE_VOICE: Record<string, string> = {
   "Speak now, then press Stop.": "Sprich jetzt, dann auf Stopp.",
   "Record a few words and see the text.": "Nimm ein paar Wörter auf und sieh den Text.",
   "Record": "Aufnehmen",
-  "Transcribing…": "Wird umgewandelt…",
+  "Transcribing…": "Wird transkribiert…",
   "The microphone is not allowed.": "Das Mikrofon ist nicht erlaubt.",
   "Nothing heard. Speak a little louder or check the microphone.": "Nichts gehört. Sprich etwas lauter oder prüfe das Mikrofon.",
   "(no text)": "(kein Text)",
