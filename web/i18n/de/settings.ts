@@ -463,4 +463,15 @@ export const DE_SETTINGS: Record<string, string> = {
   "Local speech to text already works on this server.": "Lokale Spracherkennung funktioniert auf diesem Server schon.",
   "Only an admin of this server can install speech to text.": "Nur ein Admin dieses Servers kann die Spracherkennung installieren.",
   "Installing from the app is not set up on this server yet: run the command shown here once as root.": "Die Installation aus der App ist auf diesem Server noch nicht eingerichtet: Führe den hier gezeigten Befehl einmal als root aus.",
+  // Settings › AI models: the vendor list and the subscription chips (web/ModelsPage.tsx, web/SubscriptionOrder.tsx)
+  "1 account": "1 Konto",
+  "{n} accounts": "{n} Konten",
+  "1 provider": "1 Anbieter",
+  "{n} providers": "{n} Anbieter",
+  "{n} limited or not ready": "{n} begrenzt oder nicht bereit",
+  "Move earlier": "Nach vorn",
+  "Move later": "Nach hinten",
+  "provider": "Anbieter",
+  "J / K   or   ↑ / ↓  (AI models)": "J / K   oder   ↑ / ↓  (KI-Modelle)",
+  "Next or previous provider": "Nächster oder vorheriger Anbieter",
 };

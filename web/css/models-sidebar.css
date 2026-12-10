@@ -1,0 +1,59 @@
+/* Models page (⇧A on a shared server, ModelsPage.tsx): two panes. One short card on top with the general options,
+   then the vendors on the left and the picked vendor's accounts and providers on the right. Below 720 px of page
+   width (the preview pane, settings beside the chat, a phone) the vendor list becomes a strip of chips above. */
+
+.mtop { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
+.mtop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; min-height: 48px; }
+.mtop-row + .mtop-row { border-top: 1px solid var(--line); }
+.mtop-row .seg { margin: 0; flex: 0 0 auto; }
+.mtop-label { font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; }
+.mtop-pair { display: inline-flex; align-items: center; gap: 8px; }
+.mtop-pair + .mtop-pair { margin-left: 8px; }
+.mtop-label[data-tip] { text-decoration: underline dotted var(--ink-faint); text-underline-offset: 3px; cursor: help; }
+
+.msubs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.msub { display: inline-flex; align-items: center; gap: 4px; height: var(--control-h-sm); padding: 0 4px 0 8px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; }
+.msub:not(:has(.msub-move)) { padding-right: 10px; }
+.msub-n { min-width: 1ch; color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.msub-name { margin-right: 2px; font-weight: 500; }
+.msub .msub-move { width: 20px; height: 20px; color: var(--ink-faint); font-size: var(--fs-md); }
+.msub .msub-move:hover { color: var(--ink); }
+
+.msplit { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mside { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
+.mside .mside-item { width: 100%; max-width: none; height: 34px; padding: 0 10px; gap: 8px; border: 0; border-radius: var(--radius-sm); background: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
+.mside .mside-item:hover:not(.on) { background: var(--sidebar-hover); color: var(--ink); }
+.mside .mside-item.on { background: var(--sidebar-sel); color: var(--ink); font-weight: 500; }
+.mside .mside-item > svg { width: 15px; height: 15px; }
+.mside .mside-name { flex: 1; min-width: 0; text-align: left; }
+.mside-n { min-width: 2ch; text-align: right; font-size: var(--fs-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.mpane { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+
+/* One layout for every row at every width (no wrapping decides it): line 1 holds the logo, the name (cut with …),
+   the state badge and the ⋯ on the far right; below it, at the name's indent, the usage: one bar per window (5 h over
+   week), also while the row is limited. A provider with model groups has one sub-row per group, the same way. */
+.mrow-line { flex-wrap: nowrap; }
+.mrow-line > .mrow-name { flex: 0 1 auto; min-width: 4ch; }
+.mrow-line > .badge { flex: none; }
+.mrow-line > .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow-line > .mrow-fill { flex: 1 0 8px; }
+.mrow-bars { margin: 6px 0 0 24px; }
+.mrow-status { display: block; }
+.mrow-usage.stack { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: min(100%, 380px); }
+.mrow-win { display: flex; align-items: center; gap: 10px; }
+.mrow-win .mbar { flex: 1; width: auto; }
+.mpane .mrow-sub { flex-direction: column; align-items: stretch; gap: 6px; }
+.mrow-sub-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
+
+@container mpage (max-width: 720px) {
+  .msplit { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .mside { position: static; flex-direction: row; gap: 6px; overflow-x: auto; padding: 1px; scrollbar-width: none; }
+  .mside::-webkit-scrollbar { display: none; }
+  .mside .mside-item { width: auto; flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); }
+  .mside .mside-item.on { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+  .mside .mside-item.on .mside-n { color: inherit; opacity: 0.7; }
+  .mside .mside-name { flex: none; }
+  .mtop-pair { width: 100%; }
+  .mtop-pair + .mtop-pair { margin-left: 0; }
+  .mtop-pair > .mtop-label { min-width: 8.5em; }
+}

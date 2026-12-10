@@ -898,7 +898,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 /* AI models and providers (⇧A) */
 .acct-section { padding: 6px 2px 0; font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-faint); }
 /* Models page (⇧A on a shared server, ModelsPage.tsx): one quiet list; details sit in each row's ⋯ menu. */
-.models-page { gap: 14px; }
+.models-page { gap: 14px; container-type: inline-size; container-name: mpage; }
 .mpage-head { display: flex; align-items: center; gap: 8px; }
 .mrow-fill { flex: 1; }
 /* "What ran" in Your computer (⇧D): folded by default, the head opens it (W). */
