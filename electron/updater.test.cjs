@@ -369,6 +369,27 @@ test('firstChannel: env and an existing file win; a missing file gets the build 
   assert.equal(files.get('/c'), 'garbage\n');
 });
 
+test('firstChannel preserves a channel picked while fetching release pointers', async (t) => {
+  const { firstChannel } = require('./updater.cjs');
+  for (const outcome of ['available', 'offline']) {
+    await t.test(outcome, async (run) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-channel-'));
+      run.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+      const file = path.join(dir, 'update-channel');
+      const beta = Promise.withResolvers();
+      const pointer = async (name) => (name === 'stable' ? 'desktop-v0.3.60' : beta.promise);
+      const options = { env: {}, file, pointer, current: '0.3.64' };
+
+      const lookup = firstChannel(options);
+      assert.equal(setUpdateChannel('edge', options), 'edge');
+      if (outcome === 'offline') beta.reject(new Error('offline'));
+      else beta.resolve('desktop-v0.3.64');
+      assert.equal(await lookup, 'edge');
+      assert.equal(fs.readFileSync(file, 'utf8'), 'edge\n');
+    });
+  }
+});
+
 test('ownChannel: a new beta install hands on beta before its first update check, writes nothing (#1104)', async () => {
   const { ownChannel } = require('./updater.cjs');
   const files = new Map();

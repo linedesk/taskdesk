@@ -93,8 +93,8 @@ function startChannel(current, stable, beta) {
 /**
  * The channel to update on, like updateChannel, but an install without a channel file (its first check) starts on the
  * channel of its own build (startChannel) and writes it, so Settings › Care shows it. `pointer(name)` gives the build
- * a pointer release names (releaseSource's .pointer). When GitHub does not answer: stable, nothing written (the next
- * check asks again).
+ * a pointer release names (releaseSource's .pointer). If GitHub does not answer, use the configured channel or fall
+ * back to stable without writing, so the next check can ask again.
  */
 async function firstChannel({ env = process.env, file = channelFile(env), fsx = fs, pointer, current }) {
   const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);
@@ -109,12 +109,15 @@ async function firstChannel({ env = process.env, file = channelFile(env), fsx = 
     const [stable, beta] = await Promise.all([pointer('stable'), pointer('beta')]);
     c = startChannel(current, versionOfTag(stable), versionOfTag(beta));
   } catch {
-    return 'stable';
+    return updateChannel({ env, file, fsx });
   }
   try {
     fsx.mkdirSync(path.dirname(file), { recursive: true });
-    fsx.writeFileSync(file, `${c}\n`);
-  } catch {}
+    fsx.writeFileSync(file, `${c}\n`, { flag: 'wx' });
+  } catch (error) {
+    // Settings or another update check may have picked a channel while the pointers were loading.
+    if (error?.code === 'EEXIST') return updateChannel({ env, file, fsx });
+  }
   return c;
 }
 
