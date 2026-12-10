@@ -15,7 +15,7 @@
 # desktop-stable / desktop-beta: its build, or `previous`: the Mac build before the newest one). <channel>: stable, beta or edge (the channel file the app reads,
 # ~/.taskdesk/update-channel: a channel switch in Settings › Care writes the same file). <expected-version>: the version
 # it must end on; without it, the newest build of that channel (no newer one: the check only verifies the app as is).
-# --update-now: the app installs through its own menu item "Restart to Update" (Update Now: quitAndInstall, ShipIt starts
+# --update-now: the app installs through its own menu item Update Now (⇧U: quitAndInstall; ShipIt starts
 # the new app afterwards), not by a plain quit. --mesh: the app is set to a Taskdesk network server (a fake one: its
 # helper never connects), and the moment the quit stops the helper, another program takes the helper's port. Before the
 # fix (#926, #929) any network check during the quit then moved the app to another port and started it again; a "from"
@@ -142,14 +142,14 @@ while time.time() < end:
   HOLDER=$!
 fi
 if [ $UPDATE_NOW = 1 ]; then
-  # Update Now from the app's own menu (Restart to Update…: quitAndInstall), as the person does.
+  # Update Now from the app's own menu (Taskdesk › Update Now, ⇧U: with a downloaded update quitAndInstall), as the person does.
   clicked=$(osascript <<'APPLESCRIPT' 2>&1 || true
 tell application "System Events"
   tell process "Taskdesk"
     repeat with mb in menu bar items of menu bar 1
       try
         repeat with mi in menu items of menu 1 of mb
-          if name of mi starts with "Restart to Update" then
+          if name of mi starts with "Update Now" or name of mi starts with "Restart to Update" then
             click mi
             return "clicked"
           end if
@@ -161,8 +161,8 @@ end tell
 return "none"
 APPLESCRIPT
 )
-  [ "$clicked" = clicked ] || fail "could not pick Restart to Update in the app's menu: $clicked"
-  ok "picked Restart to Update"
+  [ "$clicked" = clicked ] || fail "could not pick Update Now in the app's menu: $clicked"
+  ok "picked Update Now"
 else
   osascript -e "tell application id \"$ID\" to quit" || true
 fi
