@@ -201,6 +201,10 @@ test('learn keeps the options per model; the default model under its own id', ()
   l = learn(l, 'kiro', { configOptions: [KIRO.configOptions![0]] }, 'claude-sonnet-5.5', kiro);
   assert.deepEqual(learnedOptions(l, 'kiro', 'claude-sonnet-5.5'), []);
   assert.equal(learnedOptions(l, 'gemini', ''), undefined);
+  // At most 64 models' options per agent: the oldest go, the newest stay.
+  for (let i = 0; i < 70; i++) l = learn(l, 'kiro', KIRO, `m${i}`, kiro);
+  assert.equal(Object.keys(l.kiro.options).length, 64);
+  assert.ok(l.kiro.options.m69 && !l.kiro.options.m0);
 });
 
 /** A fake ACP agent: initialize, session/new with Kiro's options, session/close. */
@@ -225,7 +229,7 @@ test('probe: one session tells signed in and the models, and the options are lea
   const r = await probe(spec, null, 10_000);
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(r.models.map((m) => m.id), ['auto', 'claude-sonnet-5.5']);
-  assert.ok(learnedAll().opencode.options.auto.some((o) => o.id === 'autopilot'));
+  assert.ok(learnedAll(null).opencode.options.auto.some((o) => o.id === 'autopilot'));
   forgetProbe('opencode');
   process.env.FAKE_SIGNED_OUT = '1';
   const out = await probe(spec, null, 10_000);

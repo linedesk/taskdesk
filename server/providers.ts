@@ -26,7 +26,7 @@ import { claudeConfigured } from './accounts.ts';
 import { tierModels, type TierModel } from './fallback.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
 import { AGENTS, agentSpec, learnedOptions, type AcpAgentSpec } from './acpagents.ts';
-import { acpBin, acpLoginCommand, learnedAll, notInstalled, probe } from './acpprobe.ts';
+import { acpBin, acpLoginCommand, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 export type { Engine } from './engines.ts';
@@ -808,17 +808,19 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
 const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
-/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models). */
-export async function providerModels(p: Provider): Promise<Model[]> {
-  const hit = modelCache.get(p.id);
+/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
+ *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
+export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
+  const cacheKey = p.kind === 'acp' ? `${p.id}\0${person ?? ''}` : p.id;
+  const hit = modelCache.get(cacheKey);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
   try {
     if (p.kind === 'acp') {
-      // What the agent's sessions reported (the status probe, every turn): acpprobe.ts keeps them per agent.
-      ids.push(...acpModelsOf(p).map((m) => m.id));
+      // What the person's sessions of the agent reported (the status probe, every turn): acpprobe.ts keeps them.
+      ids.push(...acpModelsOf(p, person).map((m) => m.id));
     } else if (p.kind === 'antigravity') {
       // What the people's own agy listed at their last status check (the ids are the same for everyone; a plan adds some).
       for (const list of agyModels.values()) ids.push(...list.map((m) => m.id));
@@ -853,17 +855,17 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
   const optionsOf = (id: string): OptionDescriptor[] | undefined => {
     if (p.kind === 'claude') return claudeOptions(id);
-    if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(), p.agent ?? '', id);
+    if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(person), p.agent ?? '', id);
     const listed = codexListed.find((m) => m.id === id);
     return listed ? codexOptions(listed) : undefined;
   };
   const models = [...new Set(ids)].map((id): Model => {
     const listed = codexListed.find((m) => m.id === id);
     const options = optionsOf(id);
-    const acpLabel = p.kind === 'acp' ? acpModelsOf(p).find((m) => m.id === id)?.label : undefined;
+    const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === id)?.label : undefined;
     return { provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? id : short(id)), ...(options?.length ? { options } : {}) };
   });
-  modelCache.set(p.id, { at: Date.now(), models });
+  modelCache.set(cacheKey, { at: Date.now(), models });
   return models;
 }
 
@@ -888,24 +890,30 @@ function demoAcpOptions(model: string): OptionDescriptor[] {
   const mode: OptionDescriptor = { id: 'mode', label: 'Mode', type: 'select', options: [{ id: 'code', label: 'Code', isDefault: true }, { id: 'architect', label: 'Architect' }] }; // i18n-ignore: the agent's own words
   return [level, mode];
 }
-/** The models an agent reported (demo: the samples). */
-function acpModelsOf(p: Provider): { id: string; label: string }[] {
+/** The models the person's sessions of an agent reported (demo: the samples). */
+function acpModelsOf(p: Provider, person: string | null | undefined): { id: string; label: string }[] {
   if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
-  return learnedAll()[p.agent ?? '']?.models ?? [];
+  return learnedAll(person)[p.agent ?? '']?.models ?? [];
 }
+/** Drops a provider's cached model lists (every person's for an ACP agent). */
+const dropModels = (id: string) => {
+  for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
+};
 
 /** An ACP provider's status: installed, signed in (its own check, else one short session), its models. */
 async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderStatus, 'ready' | 'status'>, person: string | null | undefined): Promise<ProviderStatus> {
   if (!acpBin(spec)) return { ...base, ready: false, status: notInstalled(spec) };
   const loginCommand = acpLoginCommand(spec);
+  // A shared server starts the agent as a person only once they use it (signed in, added it, ran a task on it).
+  if (!mayProbe(spec, person)) return { ...base, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
   const r = await probe(spec, person);
-  modelCache.delete(p.id);
+  dropModels(p.id);
   if (r.ok) return { ...base, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
   return { ...base, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
 }
 
-export async function allModels(): Promise<Model[]> {
-  const lists = await Promise.all(listProviders().map((p) => providerModels(p)));
+export async function allModels(person?: string | null): Promise<Model[]> {
+  const lists = await Promise.all(listProviders().map((p) => providerModels(p, person)));
   return lists.flat();
 }
 
@@ -915,7 +923,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
   const engine = engineOf(p);
   const signIn = p.kind === 'acp' ? agentSpec(p.agent)?.label : info.signIn;
   const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, ...(signIn ? { signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
-  if (DEMO && p.kind === 'acp') return { ...base, ready: true, status: `Signed in · ${acpModelsOf(p).length} models` };
+  if (DEMO && p.kind === 'acp') return { ...base, ready: true, status: `Signed in · ${acpModelsOf(p, person).length} models` };
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
     const usage: UsageWindow[] | undefined =

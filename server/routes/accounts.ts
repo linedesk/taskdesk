@@ -9,6 +9,7 @@ import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, rout
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
 import { type Provider, type ProviderStatus, KINDS, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
+import { openAgent } from '../acpprobe.ts';
 import {
   reloginNow,
   Forbidden,
@@ -238,7 +239,7 @@ export function register(router: Router) {
       const message = use && use.provider !== 'claude' ? `${r.message} New tasks still run on ${getProvider(use.provider).name}; pick Claude in ⇧A to change that.` : r.message;
       return json(res, 200, { ok: true, message, resumed });
     }
-    if (parts[1] === 'models') return json(res, 200, await allModels());
+    if (parts[1] === 'models') return json(res, 200, await allModels(ctx.person));
     if (parts[1] === 'providers' && parts.length === 2) {
       // `subscriptions`: the person's subscriptions in their order (Automatic and the fallback at a limit, fallback.ts);
       // `fallback`: their order and whether the one with the most room left goes first.
@@ -262,6 +263,7 @@ export function register(router: Router) {
             models: Array.isArray(body.models) ? body.models.map(String) : undefined,
             agent: typeof body.agent === 'string' ? body.agent : undefined,
           });
+          if (p.kind === 'acp' && p.agent) openAgent(p.agent, ctx.person);
           return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
@@ -330,6 +332,8 @@ export function register(router: Router) {
         }
         if (parts[3] === 'login') {
           if (!st.loginCommand) return json(res, 400, { error: 'This provider has no sign-in.' });
+          // An ACP agent: this person uses it, so their status checks start it from now on (acpprobe.ts mayProbe).
+          if (p.kind === 'acp' && p.agent) openAgent(p.agent, ctx.person);
           // Multiplayer: the terminal runs as the person, in their home.
           const who = isMultiplayer() && ctx.person ? getPerson(ctx.person) : undefined;
           return json(res, 200, { terminalId: openTerminal({ cwd: who ? personHome(who) : os.homedir(), command: st.loginCommand }) });

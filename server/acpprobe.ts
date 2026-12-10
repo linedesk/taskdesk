@@ -1,7 +1,7 @@
 // ACP agents on this machine (acpagents.ts): where an agent's CLI is, how it starts (as the person on a shared server,
 // through the run-as wrapper's mode acp-<id>; else as this user), and the status probe: one short session that tells
 // whether the agent is signed in and which models and options it offers. What a probe or a turn learns about an
-// agent's options per model is kept in <data>/acp-options.json (`learned`), so the model picker shows them before a
+// agent's options per model is kept per person in <data>/acp-options/<person>.json (`learned`), so the model picker shows them before a
 // task of that model ran (T3 Code's learnedModelOptions, MIT).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,32 +67,41 @@ export function acpLoginCommand(spec: AcpAgentSpec): string | undefined {
 
 // ---- Learned options ----
 
-const LEARNED = path.join(DATA_DIR, 'acp-options.json');
-let learned: Learned | null = null;
-function load(): Learned {
-  if (learned) return learned;
+// Per person (<data>/acp-options/<person>.json; one computer: _local.json): an agent's models and labels are what that
+// person's sign-in offers (their plan, their own provider setup in goose or OpenCode), so nobody's picker shows another
+// person's. The caller's file is what their picker shows.
+const LEARNED_DIR = path.join(DATA_DIR, 'acp-options');
+const fileKey = (person: string | null | undefined) => (isMultiplayer() && person && /^[A-Za-z0-9._-]{1,64}$/.test(person) && !person.startsWith('.') ? person : '_local');
+const learned = new Map<string, Learned>();
+function load(person: string | null | undefined): Learned {
+  const k = fileKey(person);
+  const hit = learned.get(k);
+  if (hit) return hit;
+  let l: Learned = {};
   try {
-    const j = JSON.parse(fs.readFileSync(LEARNED, 'utf8'));
-    learned = j && typeof j === 'object' && !Array.isArray(j) ? (j as Learned) : {};
+    const j = JSON.parse(fs.readFileSync(path.join(LEARNED_DIR, `${k}.json`), 'utf8'));
+    if (j && typeof j === 'object' && !Array.isArray(j)) l = j as Learned;
   } catch {
-    learned = {};
+    // none yet
   }
-  return learned;
+  learned.set(k, l);
+  return l;
 }
-/** What is known of every agent (the picker's models and options). */
-export const learnedAll = (): Learned => load();
-/** Keeps what one session of `agent` reported for `model` ('' = its default). */
-export function remember(spec: AcpAgentSpec, s: AcpSession, model: string) {
-  learned = learn(load(), spec.id, s, model, spec);
+/** What `person` knows of every agent (their picker's models and options). */
+export const learnedAll = (person: string | null | undefined): Learned => load(person);
+/** Keeps what one session of `agent` reported for `model` ('' = its default), in the person's own file. */
+export function remember(spec: AcpAgentSpec, s: AcpSession, model: string, person: string | null | undefined) {
+  const k = fileKey(person);
+  const next = learn(load(person), spec.id, s, model, spec);
+  learned.set(k, next);
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(LEARNED, JSON.stringify(learned));
+    fs.mkdirSync(LEARNED_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(LEARNED_DIR, `${k}.json`), JSON.stringify(next), { mode: 0o600 });
   } catch {
     // only a cache
   }
 }
-export const learnedModels = (agent: string): { id: string; label: string }[] => load()[agent]?.models ?? [];
-export const learnedOptionsOf = (agent: string): Record<string, OptionDescriptor[]> => load()[agent]?.options ?? {};
+export const learnedModels = (agent: string, person: string | null | undefined): { id: string; label: string }[] => load(person)[agent]?.models ?? [];
 
 /** A short command of the agent's CLI as the person (its sign-in check): exit 0 and the output. */
 export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, args: string[], timeout = 15_000): Promise<{ ok: boolean; out: string }> {
@@ -136,7 +145,7 @@ export async function probe(spec: AcpAgentSpec, person: string | null | undefine
   if (spec.status) {
     const st = await acpRun(spec, person, spec.status);
     if (!st.ok) {
-      const r = { ok: false, signedOut: true, error: st.out.split('\n')[0]?.slice(0, 200), models: learnedModels(spec.id) };
+      const r = { ok: false, signedOut: true, error: st.out.split('\n')[0]?.slice(0, 200), models: learnedModels(spec.id, person) };
       probes.set(key, { at: Date.now(), r });
       return r;
     }
@@ -154,12 +163,12 @@ export async function probe(spec: AcpAgentSpec, person: string | null | undefine
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     const cwd = perPerson() && person ? homeOf(getPerson(person)?.linuxUser ?? '') : os.homedir();
     const s = await acp.request<AcpSession>('session/new', { cwd, mcpServers: [] });
-    remember(spec, s, '');
+    remember(spec, s, '', person);
     if (s.sessionId) await Promise.race([acp.request('session/close', { sessionId: s.sessionId }).catch(() => null), new Promise((res) => setTimeout(res, 2000))]);
-    r = { ok: true, models: learnedModels(spec.id) };
+    r = { ok: true, models: learnedModels(spec.id, person) };
   } catch (e) {
     const text = `${(e as Error).message} ${acp.stderr.slice(-300)}`;
-    r = { ok: false, signedOut: ACP_SIGNED_OUT.test(text), error: (e as Error).message.slice(0, 200), models: learnedModels(spec.id) };
+    r = { ok: false, signedOut: ACP_SIGNED_OUT.test(text), error: (e as Error).message.slice(0, 200), models: learnedModels(spec.id, person) };
   } finally {
     clearTimeout(timer);
     child.stdin?.end();
@@ -168,7 +177,25 @@ export async function probe(spec: AcpAgentSpec, person: string | null | undefine
   probes.set(key, { at: Date.now(), r });
   return r;
 }
-/** A sign-in or a finished turn: the next status check probes again. */
-export const forgetProbe = (agent: string) => {
-  for (const k of probes.keys()) if (k.startsWith(`${agent}\0`)) probes.delete(k);
+/** Agents a person opened (signed in, added, asked to check) since the start: kept apart from `learned`, which also
+ *  counts (a probe or a turn of theirs worked before). */
+const opened = new Set<string>();
+/** The person signed in to the agent, added it or asked to check it: their status checks probe it from now on. */
+export function openAgent(agent: string, person: string | null | undefined) {
+  opened.add(`${agent}\0${person ?? ''}`);
+  forgetProbe(agent, person);
+}
+/**
+ * Whether a status check may start the agent as this person: on a shared server only for people who use it (opened it,
+ * or a probe or a turn of theirs worked before, or one ran since the start), not for everyone who lists the providers.
+ * One computer: always (the one person added it).
+ */
+export function mayProbe(spec: AcpAgentSpec, person: string | null | undefined): boolean {
+  if (!perPerson()) return true;
+  const key = `${spec.id}\0${person ?? ''}`;
+  return opened.has(key) || probes.has(key) || !!load(person)[spec.id];
+}
+/** A sign-in or a finished turn: the next status check probes again (only for `person` when given). */
+export const forgetProbe = (agent: string, person?: string | null) => {
+  for (const k of probes.keys()) if (person === undefined ? k.startsWith(`${agent}\0`) : k === `${agent}\0${person ?? ''}`) probes.delete(k);
 };

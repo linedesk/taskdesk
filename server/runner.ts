@@ -2738,7 +2738,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     // The person's picks of the model's options: only values this live session lists.
     for (const c of traitCalls(sess, sid, task.traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
     // What this session offers for its model: the picker shows it next time (acpprobe.ts).
-    if (spec) remember(spec, sess, task.model ?? '');
+    if (spec) remember(spec, sess, task.model ?? '', task.owner);
     if (run.abort.signal.aborted) throw new Error('stopped');
     const prompt = acp.request<{ stopReason?: string }>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: message }] });
     promptId = acp.lastId;

@@ -257,6 +257,7 @@ export const DE_SERVER: Record<string, string> = {
   // ACP agents (server/providers.ts acpStatus, server/acpprobe.ts)
   'Signed in': 'Angemeldet',
   'Not signed in: {hint}': 'Nicht angemeldet: {hint}',
+  'Not checked yet: sign in to {name} first': 'Noch nicht geprüft: melde dich zuerst bei {name} an',
   '{name} does not start: {error}': '{name} startet nicht: {error}',
   '{name} is not installed on this server (sudo scripts/install-acp-agent.sh {id})': '{name} ist auf diesem Server nicht installiert (sudo scripts/install-acp-agent.sh {id})',
   '{name} is not installed on this computer (install its CLI, `{bin}`)': '{name} ist auf diesem Computer nicht installiert (installiere sein CLI, `{bin}`)',

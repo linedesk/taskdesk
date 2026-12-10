@@ -375,7 +375,10 @@ export function learn(learned: Learned, agent: string, s: AcpSession, model: str
   const prev = learned[agent] ?? { models: [], options: {} };
   const { models, current } = sessionModels(s);
   const key = model || current || '';
-  return { ...learned, [agent]: { models: models.length ? models : prev.models, ...(current ?? prev.current ? { current: current ?? prev.current } : {}), options: { ...prev.options, [key]: sessionOptions(s, spec) } } };
+  // The newest last; at most MAX_CHOICES models' options per agent (the oldest go).
+  const { [key]: _, ...rest } = prev.options;
+  const options = Object.fromEntries([...Object.entries(rest), [key, sessionOptions(s, spec)] as const].slice(-MAX_CHOICES));
+  return { ...learned, [agent]: { models: models.length ? models : prev.models, ...(current ?? prev.current ? { current: current ?? prev.current } : {}), options } };
 }
 
 /** The options learned for a model; '' is the agent's default model. A model no session reported yet shows the default
