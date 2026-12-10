@@ -250,7 +250,7 @@ export async function planStable({ commit, olderDesktop = false } = {}) {
     if (!on.length) throw new Error(`${c.sha.slice(0, 8)} was never a beta: promote it to beta first.`)
     beta = on[0]
   } else {
-    // The newest beta that is 72 h old with no open regression filed since it (docs/RELEASING.md, the release train):
+    // The newest beta that is 72 h old while no regression is open (docs/RELEASING.md, the release train):
     // with a beta every night, the newest beta is never 72 h old.
     const stable = newestStable(names)
     const betas = releaseTags(names).filter((t) => t.beta !== null && (!stable || compareVersions(t.version, stable.version) > 0))

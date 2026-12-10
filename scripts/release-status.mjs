@@ -2,7 +2,7 @@
 // Where each release channel stands, for the agent that proposes promotions (docs/RELEASING.md, "Channels and
 // promotion"): per channel (edge, beta, stable) the commit, tag, date and the iPhone build and Android versionCode on
 // it; the commits between edge → beta and beta → stable; the beta candidate and its CI state; the stable candidate (the
-// newest beta 72 h old without a regression filed since it); open bugs since the
+// newest beta 72 h old while no regression is open); open bugs since the
 // last beta. Reads GitHub only (gh with GH_TOKEN or the person's own login), no Apple or Google key: the builds come
 // from the ios-b* and android-v* tags.
 // Usage: node scripts/release-status.mjs [--json] [--text]   (default: the JSON, then the text)
@@ -51,7 +51,7 @@ const bugs = openIssues('bug').filter((i) => !since || i.createdAt >= since)
 const regressions = openIssues('regression')
 
 // The beta the next stable train takes (promote.mjs stable default): the newest beta 72 h old with no open regression
-// filed since it. The phone builds' review state is not on GitHub: the agent checks it before it promotes.
+// at all. The phone builds' review state is not on GitHub: the agent checks it before it promotes.
 const betasSinceStable = releaseTags(names).filter((t) => t.beta !== null && (!s || compareVersions(t.version, s.version) > 0))
   .map((t) => ({ ...t, date: releaseDate(t.tag, shaOf(t.tag)) }))
 const stablePick = pickStableBeta({ betas: betasSinceStable, stable: s, regressions })
