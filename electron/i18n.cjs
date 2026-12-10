@@ -88,6 +88,8 @@ const DE = {
   'Zoom In': 'Vergrößern',
   'Zoom Out': 'Verkleinern',
   Minimize: 'Minimieren',
+  Zoom: 'Zoomen',
+  'Bring All to Front': 'Alle nach vorne bringen',
   'Close Window': 'Fenster schließen',
 
   // View › Dictation (dictation.cjs)
@@ -99,7 +101,17 @@ const DE = {
   'Right Control (⌃)': 'Rechte Control-Taste (⌃)',
   'Dictation key 🎤 (Logitech)': 'Diktiertaste 🎤 (Logitech)',
   'Set Key… (press it)': 'Taste festlegen … (drück sie)',
-  'AI Clean-up': 'KI-Aufräumen',
+  Microphone: 'Mikrofon',
+  // The dictation bar when the microphone does not start (dictation.cjs micText; the same German as web/i18n/de/voice.ts)
+  'No microphone found. Connect one and try again.': 'Kein Mikrofon gefunden. Schließ eines an und versuch es noch einmal.',
+  'The microphone is in use or not working. Close other apps that use it and try again.': 'Das Mikrofon ist belegt oder funktioniert nicht. Schließ andere Apps, die es nutzen, und versuch es noch einmal.',
+  'The microphone did not start. Check that it is connected and try again.': 'Das Mikrofon startet nicht. Prüf, ob es angeschlossen ist, und versuch es noch einmal.',
+  'The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.': 'Das Mikrofon ist blockiert. Schalte es in den Windows-Einstellungen › Datenschutz und Sicherheit › Mikrofon ein.',
+  'The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.': 'Das Mikrofon ist blockiert. Erlaube Taskdesk in Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon.',
+  "The microphone is blocked. Check your system's privacy and sound settings.": 'Das Mikrofon ist blockiert. Prüf die Datenschutz- und Toneinstellungen deines Systems.',
+  'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
+  'System Default': 'Systemstandard',
+  '(not connected)': '(nicht verbunden)',
   'Voice input is off (Settings › Behavior)': 'Spracheingabe ist aus (Einstellungen › Verhalten)',
   'Hold fn to dictate: allow Input Monitoring…': 'fn halten zum Diktieren: Eingabeüberwachung erlauben …',
   'Start / Stop Dictation': 'Diktieren starten / stoppen',
@@ -182,6 +194,8 @@ const DE = {
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Aufgaben laufen auf dem Server weiter.',
   'Joining the Taskdesk network…': 'Trete dem Taskdesk-Netzwerk bei …',
   'This computer is joining your server’s network. This takes a few seconds.': 'Dieser Computer tritt dem Netzwerk deines Servers bei. Das dauert ein paar Sekunden.',
+  'macOS may then ask whether Taskdesk may find devices on your local network: that is only needed when your server is on your own network (at home or in the office).':
+    'macOS fragt danach eventuell, ob Taskdesk Geräte in deinem lokalen Netzwerk finden darf: Das braucht es nur, wenn dein Server in deinem eigenen Netzwerk steht (zu Hause oder im Büro).',
   'You are offline': 'Du bist offline',
   'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.':
     'Taskdesk verbindet sich von selbst wieder, sobald dein Netzwerk zurück ist. Deine Aufgaben laufen auf dem Server weiter.',
@@ -189,7 +203,7 @@ const DE = {
     'Dein Netzwerk ist an, aber der Server antwortet nicht. Prüfe, ob Tailscale (oder dein VPN) verbunden ist. Deine Aufgaben laufen auf dem Server weiter.',
   'The Taskdesk server has a problem': 'Der Taskdesk-Server hat ein Problem',
   'It answered with an error. It is probably restarting after an update.': 'Er hat mit einem Fehler geantwortet. Wahrscheinlich startet er nach einem Update neu.',
-  'This takes a few seconds.': 'Das dauert ein paar Sekunden.',
+  'The Taskdesk service on this computer is starting. The first start can take up to a minute.': 'Der Taskdesk-Dienst auf diesem Computer startet. Der erste Start kann bis zu einer Minute dauern.',
   'Taskdesk connects again by itself. Your tasks keep running on the server.': 'Taskdesk verbindet sich von selbst wieder. Deine Aufgaben laufen auf dem Server weiter.',
   'Retry now': 'Jetzt erneut versuchen',
   'Tasks on this Mac don’t need the server.': 'Aufgaben auf diesem Mac brauchen den Server nicht.',

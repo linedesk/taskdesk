@@ -473,7 +473,7 @@ class MainActivity : ComponentActivity() {
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                             server = if (pairing?.isDemo == true) null else ({ subpage.value = "server" }),
-                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity)) }),
+                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity), dev.taskdesk.mobile.ui.appVersionName(this@MainActivity)) }),
                                             loadCare = if (pairing?.isDemo == true) null else ({ Api(pairing!!).care() }),
                                             setCare = if (pairing?.isDemo == true) null else ({ body -> Api(pairing!!).setCare(body) }),
                                             openUrl = { url -> LinkOpening.open(this@MainActivity, url) },
@@ -566,6 +566,8 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION") listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
                 }
                 if (text.isNotBlank() || uris.isNotEmpty()) {
+                    // The files' names now, while the share's read grant is surely there ("Share to…", chips, upload).
+                    FileNames.remember(this, uris)
                     store.share(Store.Shared(text, uris))
                     if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
                 }

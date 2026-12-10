@@ -47,7 +47,7 @@ runcmd:
 
 | Provider | Where | Size (4 vCPU, 8 GB) | About |
 | --- | --- | --- | --- |
-| DigitalOcean | [Create Droplet](https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb) → Advanced options → Add initialization scripts | `s-4vcpu-8gb` (Basic, Regular) | $48 / month |
+| DigitalOcean | [Create Droplet](https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb) → Additional Options → Startup scripts | `s-4vcpu-8gb` (Basic, Regular) | $48 / month |
 | AWS EC2 | [Launch instance](https://console.aws.amazon.com/ec2/home#LaunchInstances:) → Advanced details → User data | `t3.large` or bigger | ~$60 / month |
 | Google Cloud | [Create instance](https://console.cloud.google.com/compute/instancesAdd) → Advanced → Management → Metadata, key `user-data` | `e2-standard-4` | ~$98 / month |
 | Vultr | [Deploy](https://my.vultr.com/deploy/) → Cloud Compute → Additional features → Cloud-init user data | 4 vCPU, 8 GB | $40–48 / month |
@@ -64,7 +64,9 @@ a QR code. The code is for a computer: paste it into the desktop app's start pag
 Change Server…, or open the link). The phone app needs a phone code: once the computer is in, Settings › Taskdesk
 network › Add a phone there (the phone apps answer the computer code with that hint). You are in as the
 server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
-GitHub for your repos, the server browser for sign-ins, passwords, the phone app.
+GitHub for your repos, the server browser for sign-ins, passwords, the phone app. GitHub goes through Taskdesk's GitHub
+App by default; for production, register your own app first and set it in Settings › GitHub
+([github-app.md](github-app.md)).
 
 A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device joined, and
 `sudo taskdesk-join` makes one any time. Your next devices: Settings › Places › Taskdesk network in the app (C a computer, P a
@@ -95,6 +97,9 @@ The recommended way: no SSH at all. You watch the install live and join from a p
    runcmd:
      - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
    ```
+
+   The desktop app adds its own update channel (`TASKDESK_UPDATE_CHANNEL=beta` from a beta app), so the server installs
+   and follows the same channel as the app; the website's page leaves it out (stable).
 
    Where only a shell script fits (any `#!` field): the bash variant:
    `curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_NETWORK=mesh TASKDESK_CLAIM=tdc1_… bash` (under
@@ -251,7 +256,9 @@ Before you run a script from the internet as root, read it:
 The network's public name is `<the IP with dashes>.sslip.io` (a public DNS name for any address, so no domain is
 needed; the certificate comes from Let's Encrypt). With a domain of yours, point an A record at the machine and add
 `TASKDESK_MESH_HOST=taskdesk.example.com` to the user data's env lines (or to the one-liner:
-`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`).
+`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`). Let's Encrypt gives at most 5 certificates per name in 7
+days; after many reinstalls on one IP the install takes `<the IP>.nip.io` by itself, or name another one, e.g.
+`… | sudo TASKDESK_MESH_HOST=203.0.113.7.nip.io bash`.
 
 ## With Tailscale instead
 

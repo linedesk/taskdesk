@@ -1050,7 +1050,7 @@ struct API {
     func serverUpdate() async throws -> ServerUpdate { try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", timeout: 10)) }
     /// One track: does this app's build belong on the server's channel (routes/update.ts, server/track.ts)?
     func track() async throws -> TrackReport {
-        try JSONDecoder().decode(TrackReport.self, from: await send("/api/track?platform=ios&build=\(TrackSource.build)&source=\(TrackSource.current)", timeout: 10))
+        try JSONDecoder().decode(TrackReport.self, from: await send("/api/track?platform=ios&build=\(TrackSource.build)&source=\(TrackSource.current)\(TrackSource.deviceQuery)", timeout: 10))
     }
     /// Update now (`now`), or an admin's channel or automatic updates.
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
@@ -1187,10 +1187,12 @@ struct API {
         return try JSONDecoder().decode(VoiceUpload.self, from: data)
     }
 
-    /// The AI clean-up in Taskdesk (filler words, self-corrections, punctuation).
-    func cleanup(_ text: String) async throws -> String {
+    /// The AI clean-up in Taskdesk (filler words, self-corrections, punctuation). `finish`: the text was made on this
+    /// device (Apple's speech to text), so Taskdesk first gives it the person's dictionary and filler words.
+    func cleanup(_ text: String, finish: Bool = false) async throws -> String {
+        let body: [String: Any] = finish ? ["text": text, "finish": true] : ["text": text]
         let data = try await perform({
-            guard var r = request("/api/dictate/cleanup", method: "POST", body: ["text": text]) else { return nil }
+            guard var r = request("/api/dictate/cleanup", method: "POST", body: body) else { return nil }
             r.timeoutInterval = 10
             return r
         }, key: API.newKey(), keyedAlways: true, timeout: 10) { try await API.session.data(for: $0) }.0

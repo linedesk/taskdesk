@@ -54,6 +54,8 @@ struct TaskDetailView: View {
     @State private var unfolded: Set<String> = []
     /// Queued replies whose Send now was tapped: they show "Sending now…" at once, until the agent reads them.
     @State private var sendingNow: Set<String> = []
+    /// Voice bubbles whose Cancel or Transcribe again was tapped and has not come back yet.
+    @State private var voiceBusy: Set<String> = []
     @State private var viewHeight: CGFloat = 700
     @State private var insetHeight: CGFloat = 0
     @State private var dockHeight: CGFloat = 0
@@ -350,6 +352,9 @@ struct TaskDetailView: View {
                                                       sendingNow: sendingNow.contains(e.id),
                                                       sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
                                                       cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
+                                                      voiceBusy: voiceBusy.contains(e.id),
+                                                      voiceCancel: { voiceAction("voice-cancel", e) },
+                                                      voiceRetry: { voiceAction("voice-retry", e) },
                                                       reply: quotable(e, picks: picks) ? { startQuote(e) } : nil,
                                                       showQuote: { q in showQuoted(q) })
                         case let .tools(list): ToolGroup(tools: list)
@@ -590,7 +595,7 @@ struct TaskDetailView: View {
         }
         .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
-        .task { await load(); await store.loadPlaces(); if let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
+        .task { await load(); await store.loadPlaces(); if loaded, let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
         #if DEBUG
         // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
         .task {
@@ -604,7 +609,7 @@ struct TaskDetailView: View {
         }
         #endif
         .onAppear {
-            poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load(); if let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } } }
+            poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load(); if loaded, let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } } }
             #if DEBUG
             // Simulator walkthroughs: `-demoDraft <text>` fills the reply box, `-demoAttach <paths>` attaches files, `-demoSend 1` sends it after 2 s, `-demoDictation recording` shows that state.
             let d = UserDefaults.standard
@@ -1391,6 +1396,19 @@ struct TaskDetailView: View {
         }
     }
 
+    /// A voice bubble's Cancel (it transcribes: the engine stops, the agent gets the audio, the task goes on) or
+    /// Transcribe again (it failed, was cancelled or heard nothing): POST voice-cancel / voice-retry {event}, as on the web.
+    private func voiceAction(_ name: String, _ e: ChatEvent) {
+        guard !voiceBusy.contains(e.id) else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        voiceBusy.insert(e.id)
+        Task {
+            do { try await store.api?.action(taskId, name, body: ["event": e.id]) } catch { self.error = error.localizedDescription }
+            voiceBusy.remove(e.id)
+            await load()
+        }
+    }
+
     private func load() async {
         guard let api = store.api else { return }
         do {
@@ -1411,6 +1429,9 @@ struct TaskDetailView: View {
             if error is DecodingError { ErrorLog.add("Chat did not decode: \(error)") }
             // A load the view itself ended (it closed) is no failure.
             if error is CancellationError { return }
+            // A new task this phone just started (it opens with its own id at once) may not be on the server yet: its
+            // 404 is "not there yet", not an error; the next poll reads it (#1106). Its "seen" waits for that too.
+            if case APIError.http(404, _) = error, !loaded, task != nil { return }
             self.error = error.localizedDescription
         }
     }
@@ -1670,6 +1691,11 @@ struct EventView: View {
     var sendingNow = false
     var sendNow: (() -> Void)? = nil
     var cancelQueued: (() -> Void)? = nil
+    /// A voice message on Taskdesk: Cancel while it transcribes, Transcribe again once it failed or heard nothing
+    /// (`VoiceBubble.look` decides which); `voiceBusy` while that call runs.
+    var voiceBusy = false
+    var voiceCancel: (() -> Void)? = nil
+    var voiceRetry: (() -> Void)? = nil
     /// A voice message that could not be sent (VoiceOutbox): why, and Retry / Delete under the bubble.
     var notSent: String? = nil
     var retry: (() -> Void)? = nil
@@ -1699,7 +1725,7 @@ struct EventView: View {
                     let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(shown))
                     if let v = event.voice {
                         if let q = split.quote { quoteBlock(q) }
-                        VoiceBubble(voice: v, text: shown, fill: userFill)
+                        VoiceBubble(voice: v, text: shown, fill: userFill, busy: voiceBusy, cancel: voiceCancel, retry: voiceRetry)
                     } else if !shown.isEmpty || split.quote != nil {
                         VStack(alignment: .leading, spacing: 6) {
                             if let q = split.quote { quoteBlock(q) }
@@ -2202,6 +2228,8 @@ struct MediaView: View {
     @EnvironmentObject var store: Store
     @State private var image: UIImage?
     @State private var player: AVPlayer?
+    /// Plays the video's sound also with the silent switch on, while it plays (MediaAudio).
+    @State private var sound: VideoSound?
     @State private var aspect: CGFloat = 16 / 10
 
     init(path: String, onOpen: @escaping () -> Void = {}) {
@@ -2262,6 +2290,7 @@ struct MediaView: View {
         let p = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         await p.seek(to: CMTime(seconds: 0.5, preferredTimescale: 600)) // a frame as the poster, as on the computer
         player = p
+        sound = VideoSound(p)
     }
 
     private func loadImage() async {

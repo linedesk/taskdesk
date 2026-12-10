@@ -347,7 +347,10 @@ export function Onboarding({
       if (screen === 'where') return;
       // The GitHub sign-in's terminal has the keys while it is open.
       if (screen === 'github' && ghKeys) return;
-      if (screen === 'hello' && !isTyping(e) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // The name field has the focus on this screen, so 1 and 2 (the keys the cards show) also pick while it does: a
+      // first name has no digits, and before, the key only typed into the name and nothing could be picked by key.
+      const inName = e.target instanceof HTMLInputElement && !!e.target.closest('.tour-field');
+      if (screen === 'hello' && (inName || !isTyping(e)) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const u = USES.find((x) => x.key === e.key);
         if (u) {
           e.preventDefault();
@@ -416,7 +419,8 @@ export function Onboarding({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server, setUses]);
 
-  const first = (setup?.name || '').split(/\s+/)[0];
+  // Never a placeholder such as a new server's "Admin" (#1282): only a name that reads like the person's.
+  const first = nameGuess(setup?.name);
   const mascotLine = sayFor(screen, { installReady, ready, first, afterWhere: askWhere });
 
   return (
