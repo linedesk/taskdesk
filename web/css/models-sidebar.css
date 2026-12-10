@@ -52,11 +52,12 @@
 /* The picked vendor's title, as big as a section title. */
 .mpane .pcards-vendor { padding: 2px 2px 4px; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .mpane .pcards-vendor .muted { font-weight: 500; }
-/* The picked vendor's accounts and providers: one box with flat, low rows (no card per account): the head, the plan,
+/* The picked vendor's accounts and providers: one border around them all, flat low rows with a
+   divider line between them (no border per account): the head, the plan,
    then the bars, each with one label line; the reset time is the bar's tooltip. A long label ends in …. */
 .mcards { display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
-.mcards > .pcard { border: 0; border-radius: 0; background: none; }
-.mcards > .pcard + .pcard { border-top: 1px solid var(--line-soft); }
+.mcards > .pcard, .mcards > .pcard.current { border: 0; border-radius: 0; background: none; box-shadow: none; }
+.mcards > .pcard + .pcard { border-top: 1px solid var(--line); }
 .mcards > .pcard.on { background: var(--surface-hover); }
 .mcards .pcard-pick { gap: 3px 10px; padding: 10px 14px; }
 .mcards .pcard-menu { top: 6px; }
