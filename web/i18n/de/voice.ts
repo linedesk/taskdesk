@@ -70,4 +70,6 @@ export const DE_VOICE: Record<string, string> = {
   "{s} to text": "{s} bis zum Text",
   "{s} clean-up": "{s} Bereinigung",
   "This Mac turns your speech into text; the audio stays on it. Your other devices have no speech to text.": "Dieser Mac wandelt deine Sprache in Text um; der Ton bleibt auf ihm. Deine anderen Geräte haben keine Spracheingabe.",
+  "The first time in a language, this Mac downloads Apple's speech model. This can take a minute.": "Beim ersten Mal in einer Sprache lädt dieser Mac Apples Sprachmodell. Das kann eine Minute dauern.",
+  "Recording": "Aufnahme läuft",
 };

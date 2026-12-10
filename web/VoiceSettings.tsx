@@ -12,7 +12,7 @@ import { Badge, Button, IconButton, Notice, Select, Spinner, type SelectOption }
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
-import { VOICE_SETTING } from "./Voice.tsx";
+import { Bars, VOICE_SETTING } from "./Voice.tsx";
 import { downloadPercent, formatSize, speechLanguageChoices } from "./speech.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
@@ -470,7 +470,15 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
 function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
   const tr = useT();
   const [state, setState] = useState<"idle" | "recording" | "working">("idle");
-  const [level, setLevel] = useState(0);
+  // The live waveform while recording: one bar per level report (about every 80 ms), and the time.
+  const [levels, setLevels] = useState<number[]>([]);
+  const [started, setStarted] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [state]);
   const [result, setResult] = useState<SpeechTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<Recorder | null>(null);
@@ -478,13 +486,16 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
   const start = async () => {
     setResult(null);
     setError(null);
-    const r = new Recorder(setLevel);
+    setLevels([]);
+    const r = new Recorder((l) => setLevels((x) => [...x.slice(-71), l]));
     try {
       await r.start();
     } catch (e) {
       return setError((e as Error).message || tr("The microphone is not allowed."));
     }
     rec.current = r;
+    setStarted(Date.now());
+    setNow(Date.now());
     setState("recording");
   };
   const stop = async () => {
@@ -492,6 +503,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
     rec.current = null;
     if (!r) return;
     setState("working");
+    setStarted(Date.now());
     try {
       const { wav, heard } = await r.stop();
       if (!heard) throw new Error(tr("Nothing heard. Speak a little louder or check the microphone."));
@@ -500,19 +512,29 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
       setError((e as Error).message);
     } finally {
       setState("idle");
-      setLevel(0);
+      setLevels([]);
     }
   };
   const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const changed = !!result && cleanup && result.text.trim() !== result.raw.trim();
   return (
     <div className="speech-test">
-      <SetRow label={tr("Test it")} sub={state === "recording" ? tr("Speak now, then press Stop.") : tr("Record a few words and see the text.")}>
+      <SetRow label={tr("Test it")} sub={
+          state === "recording"
+            ? tr("Speak now, then press Stop.")
+            : state === "working" && onMac && now - started > 6000
+              ? tr("The first time in a language, this Mac downloads Apple's speech model. This can take a minute.")
+              : tr("Record a few words and see the text.")
+        }>
         {state === "recording" ? (
-          <Button size="sm" onClick={() => void stop()}>
-            <span className="speech-test-level" style={{ "--level": level } as CSSProperties} />
-            {tr("Stop")}
-          </Button>
+          <span className="speech-test-rec" role="status" aria-label={tr("Recording")}>
+            <span className="voice-dot" />
+            <span className="speech-test-clock">{Math.floor((now - started) / 1000)} s</span>
+            <Bars levels={levels} />
+            <Button size="sm" onClick={() => void stop()}>
+              {tr("Stop")}
+            </Button>
+          </span>
         ) : (
           <Button size="sm" disabled={state === "working"} onClick={() => void start()}>
             {state === "working" ? <Spinner /> : <I.mic />}
