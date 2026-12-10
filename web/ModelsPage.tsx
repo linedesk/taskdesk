@@ -276,7 +276,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const st = vendorStatus(sec);
     const logo = sec.id === 'claude' ? 'claude' : logoKey(sec.list[0]);
     const on = sec.id === sel?.id;
-    const tip = place ? `${st.tip} · ${order.auto ? tr('Most room left: the order follows the usage left') : tr('Drag to reorder · ⌥↑ ⌥↓')} · J/K` : `${st.tip} · J/K`;
+    const tip = place ? `${sec.label} · ${st.tip} · ${order.auto ? tr('Most room left: the order follows the usage left') : tr('Drag to reorder · ⌥↑ ⌥↓')} · J/K` : `${sec.label} · ${st.tip} · J/K`;
     return (
       <Chip key={sec.id} tab on={on} className={`mside-item ${place ? 'ranked' : ''}`} data-vendor={sec.id} aria-controls="mpane" aria-label={place ? `${place}. ${sec.label}` : sec.label} data-tip={tip} onClick={() => pickVendor(sec.id)}>
         {place ? <RankMark n={place} auto={order.auto} /> : null}
@@ -618,7 +618,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         )}
         {ordered && (
           <div className="mtop-line">
-            <TopLabel label={tr('Subscription order')} info={order.auto ? tr('Automatic starts on the subscription with the most usage left, and at a limit the one with the most left takes over. The list below shows the order now. Pay-per-use providers and local models only run when you pick them.') : tr('Automatic starts on the first subscription with room, and at a limit the next one takes over. Drag the providers in the list below to change the order (or ⌥↑ ⌥↓). Pay-per-use providers and local models only run when you pick them.')} />
+            <TopLabel label={tr('Priority of usage of subscriptions')} info={order.auto ? tr('Automatic starts on the subscription with the most usage left, and at a limit the one with the most left takes over. The list below shows the order now. Pay-per-use providers and local models only run when you pick them.') : tr('Automatic starts on the first subscription with room, and at a limit the next one takes over. Drag the providers in the list below to change the order (or ⌥↑ ⌥↓). Pay-per-use providers and local models only run when you pick them.')} />
             <span className="mtop-ctl">
               <OrderChoice value={order.fb.by} onChange={order.pick} />
             </span>
@@ -638,8 +638,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <div className="mside-col">
           {ranked.length > 0 && (
             <div className="mside-cap" data-tip={order.auto ? tr('Automatic starts on the subscription with the most usage left. Switch to Your order above to set the order yourself.') : tr('Automatic starts on number 1, and at a limit the next one takes over. Drag a provider, or ⌥↑ ⌥↓.')}>
-              <b>{tr('Order Automatic tries')}</b>
-              <span>{order.auto ? tr('Most usage left first') : tr('Drag to change')}</span>
+              <span>{order.auto ? tr('Sorted by usage left: the most first') : tr('Drag the providers into your preferred priority of usage')}</span>
             </div>
           )}
           <div className="mside" role="tablist" aria-label={tr('AI providers')} aria-orientation="vertical">
@@ -648,7 +647,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 ids={ranked}
                 auto={order.auto}
                 onOrder={reorderVendors}
-                label={tr('Subscription order')}
+                label={tr('Priority of usage of subscriptions')}
                 className="mside-ranked"
                 render={(id, place) => vendorItem(sections.find((x) => x.id === id)!, place)}
               />
