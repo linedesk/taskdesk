@@ -182,9 +182,15 @@ test('a card that asks the person to sign in to a sensitive site holds it until 
   assert.deepEqual(cardHolds([{ url: 'https://github.com/login', at: now }], S, now), []);
 });
 
-test('the timer: a held site does not count as without a tab', () => {
+test('the timer: a held site is not wiped, but its 30 minutes without a tab keep running', () => {
   const since = new Map<string, number>([['stripe.com', 0]]);
   const plan = planWipe({ cookies: [ck('.stripe.com')], tabs: [], held: ['stripe.com'], sites: S, reason: 'timer', now: IDLE_WIPE_MS * 2, noTabSince: since });
   assert.deepEqual(plan.wipe, []);
-  assert.equal(since.has('stripe.com'), false, 'its 30 minutes start again once the hold ends');
+  assert.equal(since.get('stripe.com'), 0, 'the hold does not restart the 30 minutes');
+  // Once the hold ends, the timer wipes at once (the 30 minutes are long up).
+  assert.deepEqual(planWipe({ cookies: [ck('.stripe.com')], tabs: [], sites: S, reason: 'timer', now: IDLE_WIPE_MS * 2 + 1, noTabSince: since }).wipe.map((w) => w.site), ['stripe.com']);
+  // A held site first seen now starts its 30 minutes now.
+  const fresh = new Map<string, number>();
+  planWipe({ cookies: [ck('.stripe.com')], tabs: [], held: ['stripe.com'], sites: S, reason: 'turn', now: 42, noTabSince: fresh });
+  assert.equal(fresh.get('stripe.com'), 42);
 });

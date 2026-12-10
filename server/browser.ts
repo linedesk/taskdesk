@@ -2611,6 +2611,8 @@ export async function startBrowsers() {
         .catch((e) => console.error(`[browser ${name}] keeping tabs: ${(e as Error).message}`));
       // Tabs nobody needs any more close by themselves (browsertabs.ts): a done task's at once, any unused one after a day.
       sweepers.delete(name);
+      // A new Chrome: the tabs of the one before are gone without a close event, so their trail goes too.
+      trails.set(name, new SiteTrail());
       void m
         .caller()
         .then(({ cdp }) =>

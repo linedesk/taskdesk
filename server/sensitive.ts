@@ -133,7 +133,8 @@ export type WipePlan = {
  */
 export function planWipe(a: { cookies: Cookie[]; tabs: string[]; held?: string[]; hosts?: string[]; sites: string[]; reason: WipeReason; now: number; noTabSince: Map<string, number> }): WipePlan {
   // A held site (a sign-in in progress: SiteTrail, cardHolds) counts as open.
-  const openSites = new Set([...a.tabs.map((u) => sensitiveSiteOfUrl(u, a.sites)), ...(a.held ?? [])].filter((s): s is string => !!s));
+  const tabSites = new Set(a.tabs.map((u) => sensitiveSiteOfUrl(u, a.sites)).filter((s): s is string => !!s));
+  const openSites = new Set([...tabSites, ...(a.held ?? [])]);
   const bySite = new Map<string, { cookies: Cookie[]; hosts: Set<string> }>();
   const entry = (site: string) => {
     let e = bySite.get(site);
@@ -155,7 +156,9 @@ export function planWipe(a: { cookies: Cookie[]; tabs: string[]; held?: string[]
   const plan: WipePlan = { wipe: [], open: [], waiting: [] };
   for (const site of a.sites) {
     if (openSites.has(site)) {
-      a.noTabSince.delete(site);
+      // A held site (no tab on it) keeps counting toward the timer's 30 minutes: the hold only delays a wipe.
+      if (tabSites.has(site)) a.noTabSince.delete(site);
+      else if (bySite.has(site) && !a.noTabSince.has(site)) a.noTabSince.set(site, a.now);
       if (bySite.has(site)) plan.open.push(site);
       continue;
     }
