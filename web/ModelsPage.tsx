@@ -18,7 +18,7 @@ import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedMode
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
-import { RowMenu, type Item } from './RowMenu.tsx';
+import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
 import { Badge, Button, Chip, Dot, Menu, MenuSep, Notice, Progress, Segmented } from "./ui.tsx";
@@ -62,8 +62,42 @@ function Usage({ a }: { a: TeamAccount }) {
   const tr = useT();
   const u = a.usage;
   if (!u) return <span className="mrow-usage muted">{a.hasToken ? tr('not checked yet') : ''}</span>;
-  const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as Win[];
-  return <UsageBar wins={wins} caps={{ '5 h': a.cap?.fiveHour, week: a.cap?.sevenDay }} />;
+  // A model's own weekly limit (Fable) only when Claude reports it: setup-token accounts never get a made-up 0 %.
+  const scoped = (u.scoped ?? []).map((s) => ({ name: t('{model} · week', { model: s.label }), pct: s.pct, resetsAt: s.resetsAt, cap: s.capPct }));
+  const wins = [
+    u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null,
+    u.sevenDay ? { name: 'week', ...u.sevenDay } : null,
+    ...scoped,
+  ].filter(Boolean) as Win[];
+  return <UsageBar wins={wins} caps={{ '5 h': a.cap?.fiveHour, week: a.cap?.sevenDay, ...Object.fromEntries(scoped.map((s) => [s.name, s.cap])) }} />;
+}
+
+/** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
+const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';
+/** Opens it in the person's default browser (the desktop app hands window.open to the system). */
+export const openClaudeUsage = () => void window.open(CLAUDE_USAGE_URL, '_blank', 'noreferrer');
+
+/** The account is out of room: limited, a window at 100 %, or a model at its share of the week. */
+export function outOfRoom(a: Pick<TeamAccount, 'limitedUntil' | 'usage'>): boolean {
+  const u = a.usage;
+  if (a.limitedUntil) return true;
+  if (!u) return false;
+  return [u.fiveHour, u.sevenDay].some((w) => (w?.pct ?? 0) >= 100) || (u.scoped ?? []).some((s) => s.pct >= (s.capPct ?? 100));
+}
+
+/** Extra usage in words: "Extra usage: off", "Extra usage: $12.50 of $50.00 used", "Extra usage: on"; empty when not known. */
+export function extraText(x: NonNullable<TeamAccount['usage']>['extra'] | undefined): string {
+  if (!x) return '';
+  if (!x.enabled) return t('Extra usage: off');
+  if (x.usedMinor === null) return t('Extra usage: on');
+  const money = (n: number) => {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
+    } catch {
+      return `$${(n / 100).toFixed(2)}`;
+    }
+  };
+  return x.limitMinor !== null ? t('Extra usage: {used} of {limit} used', { used: money(x.usedMinor), limit: money(x.limitMinor) }) : t('Extra usage: {used} used', { used: money(x.usedMinor) });
 }
 
 /** The text of an account's usage cap, e.g. "5 h 80 % · week 90 %"; empty when it has none. */
@@ -292,6 +326,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
   useKeys((e) => {
     if (adding || addKind) return false;
+    // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
+    if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
     if (typing()) return false;
     // A (and N, its old key for a provider) opens the one Add list.
@@ -318,6 +354,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const accountRow = (a: TeamAccount, pos: number) => {
     const canManage = admin || a.owner === me;
     const st = accountState(a);
+    // Out of room: "Get more usage…" leaves the ⋯ menu and shows as a button under the bars.
+    const full = canManage && a.hasToken && !a.problem && outOfRoom(a);
+    const extra = extraText(a.usage?.extra);
     const items: Item[] = [
       ...(pos >= 0 && usable.length > 1
         ? [
@@ -329,6 +368,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(canManage && (a.expired || !a.hasToken) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
       ...(canManage ? [{ label: a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
       ...(admin ? [{ label: tr('Sharing'), run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
+      ...(canManage && a.hasToken && !full ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
       ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeAccount(a) }] : []),
     ];
     return (
@@ -344,6 +384,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         {a.mayUse && !a.problem && (
           <div className="mrow-bars">
             <Usage a={a} />
+          </div>
+        )}
+        {full && (
+          <div className="mrow-more">
+            <Button size="sm" onClick={openClaudeUsage} title={tr('Opens claude.ai › Settings › Usage in your browser')}>
+              {tr('Get more usage…')}
+            </Button>
+            <span className="muted small">{[extra, tr('Free limit resets, when your plan has them, are on claude.ai.')].filter(Boolean).join(' · ')}</span>
           </div>
         )}
         {a.problem && <div className="mrow-note bad">{a.problem}</div>}

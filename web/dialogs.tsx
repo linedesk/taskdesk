@@ -298,6 +298,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
         <Bar label="5 h" w={usage.fiveHour} />
       )}
       <Bar label={tr('Week')} w={usage.sevenDay} />
+      {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} />)}
     </span>
   );
 }

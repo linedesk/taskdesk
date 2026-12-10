@@ -50,11 +50,15 @@
 .mrow-line > .badge { flex: none; }
 .mrow-line > .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow-line > .mrow-fill { flex: 1 0 8px; }
+/* Out of room: the "Get more usage…" button and the extra-usage state, under the bars. */
+.mrow-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 8px 0 0 24px; }
 .mrow-bars { margin: 6px 0 0 24px; }
 .mrow-status { display: block; }
-.mrow-usage.stack { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: min(100%, 380px); }
+.mrow-usage.stack { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: min(100%, 440px); }
 .mrow-win { display: flex; align-items: center; gap: 10px; }
 .mrow-win .mbar { flex: 1; width: auto; }
+/* One label width for every window, so the bars line up also with a model limit ("30 % · Fable · week"). */
+.mrow-usage.stack .mrow-pct { flex: none; min-width: 11.5em; text-align: left; white-space: nowrap; }
 .mpane .mrow-sub { flex-direction: column; align-items: stretch; gap: 6px; }
 .mrow-sub-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
 
