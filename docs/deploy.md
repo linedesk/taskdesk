@@ -47,7 +47,7 @@ runcmd:
 
 | Provider | Where | Size (4 vCPU, 8 GB) | About |
 | --- | --- | --- | --- |
-| DigitalOcean | [Create Droplet](https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb) → Advanced options → Add initialization scripts | `s-4vcpu-8gb` (Basic, Regular) | $48 / month |
+| DigitalOcean | [Create Droplet](https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb) → Additional Options → Startup scripts | `s-4vcpu-8gb` (Basic, Regular) | $48 / month |
 | AWS EC2 | [Launch instance](https://console.aws.amazon.com/ec2/home#LaunchInstances:) → Advanced details → User data | `t3.large` or bigger | ~$60 / month |
 | Google Cloud | [Create instance](https://console.cloud.google.com/compute/instancesAdd) → Advanced → Management → Metadata, key `user-data` | `e2-standard-4` | ~$98 / month |
 | Vultr | [Deploy](https://my.vultr.com/deploy/) → Cloud Compute → Additional features → Cloud-init user data | 4 vCPU, 8 GB | $40–48 / month |
@@ -254,7 +254,9 @@ Before you run a script from the internet as root, read it:
 The network's public name is `<the IP with dashes>.sslip.io` (a public DNS name for any address, so no domain is
 needed; the certificate comes from Let's Encrypt). With a domain of yours, point an A record at the machine and add
 `TASKDESK_MESH_HOST=taskdesk.example.com` to the user data's env lines (or to the one-liner:
-`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`).
+`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`). Let's Encrypt gives at most 5 certificates per name in 7
+days; after many reinstalls on one IP the install takes `<the IP>.nip.io` by itself, or name another one, e.g.
+`… | sudo TASKDESK_MESH_HOST=203.0.113.7.nip.io bash`.
 
 ## With Tailscale instead
 
