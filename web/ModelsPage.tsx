@@ -636,6 +636,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       {sel && (
         <div className="msplit">
           <div className="mside" role="tablist" aria-label={tr('AI providers')} aria-orientation="vertical">
+            {ranked.length > 0 && <div className="mside-cap">{order.auto ? tr('Order: most usage left first') : tr('Order: drag to change')}</div>}
             {ranked.length > 0 && (
               <DragList
                 ids={ranked}

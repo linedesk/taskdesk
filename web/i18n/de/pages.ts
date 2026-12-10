@@ -162,6 +162,8 @@ export const DE_PAGES: Record<string, string> = {
   'New tasks use': 'Neue Aufgaben nutzen',
   'Preferred AI model': 'Bevorzugtes KI-Modell',
   'Subscription order': 'Reihenfolge der Abos',
+  'Order: drag to change': 'Reihenfolge: zum Ändern ziehen',
+  'Order: most usage left first': 'Reihenfolge: meiste Nutzung übrig zuerst',
   'Only when you pick them': 'Nur wenn du sie wählst',
   'Drag to reorder · ⌥↑ ⌥↓': 'Zum Umsortieren ziehen · ⌥↑ ⌥↓',
   'Most room left: the order follows the usage left': 'Meiste Nutzung übrig: die Reihenfolge folgt der übrigen Nutzung',
