@@ -48,7 +48,7 @@ A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way:
 taskdesk add linear --account acme
 ```
 
-This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `taskdesk rename linear linear-work` (the login stays). Recipes ask for their own key, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
+This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `taskdesk rename linear linear-work` (the login stays). Recipes ask for their own key, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`. A name with no Latin letter or digit (`--account Работа`) becomes `account-` and a short hash of it (`linear-account-1bbeed78`, key `LINEAR_API_KEY_ACCOUNT_1BBEED78`), and a second account whose name gives the same connector name (`Café` after `Cafe`) or another address is refused, so it never replaces the first; adding the same account again updates it.
 
 ## Manage
 
