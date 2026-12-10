@@ -98,6 +98,14 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const body = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const mail = mailSources(sources);
+  // The field to focus once the panel has rendered (it opens with the first empty one).
+  const focusNext = useRef<"to" | "subject" | "body" | null>(null);
+  useEffect(() => {
+    const f = focusNext.current;
+    if (!draft || !f) return;
+    focusNext.current = null;
+    (f === "body" ? body : f === "subject" ? subject : refs.to).current?.focus();
+  });
 
   const open = useCallback(() => {
     const kept = readDraft();
@@ -105,7 +113,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     const d = kept && !isBlank(kept) ? kept : emptyDraft();
     setDraft({ ...d, source: sendingSource(sources, kept && !isBlank(kept) ? d.source : null, filtered) });
     void loadContacts().then(setContacts);
-    window.setTimeout(() => (d.to.trim() ? (d.subject.trim() ? body : subject) : refs.to).current?.focus(), 0);
+    focusNext.current = d.to.trim() ? (d.subject.trim() ? "body" : "subject") : "to";
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources, filtered]);
   useEffect(() => {
@@ -180,7 +188,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       {mail.length > 1 && (
         <div className="mc-row">
           <span className="mc-label">{tr("From")}</span>
-          <Select ariaLabel={tr("Send from")} className="mc-from" value={draft.source ?? ""} onChange={(v) => set({ source: v })} options={mail.map((s) => ({ value: s.id, label: s.label || s.account, short: s.account }))} />
+          <Select ariaLabel={tr("Send from")} className="mc-from" value={draft.source ?? ""} onChange={(v) => set({ source: v })} options={mail.map((s) => ({ value: s.id, label: s.label ? `${s.label} · ${s.account}` : s.account }))} />
         </div>
       )}
       {mail.length === 1 && from && (

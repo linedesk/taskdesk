@@ -87,7 +87,7 @@ export function inboxCommands(s: InboxSel | null): InboxCommand[] {
     c("snooze", t("Snooze: remind me later"), "H");
     c("reply", mail ? t("Reply to the sender") : t("Reply"), "R");
     if (mail) c("all", t("Reply all"), "↵");
-    if (mail) c("forward", t("Forward"), "F");
+    if (mail) c("forward", t("Forward the mail"), "F");
     if (mail) c("star", s.starred ? t("Unstar") : t("Star"), "S");
     if (mail) c("label", t("Label"), "L");
     if (mail) c("trash", t("Move to the trash"), "#");
