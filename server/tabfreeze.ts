@@ -17,6 +17,8 @@ import { keepable } from './browsertabs.ts';
 export const FREEZE_TICK_MS = 60_000;
 /** The page check before a freeze waits this long (an open alert() holds it: the tab then stays active). */
 const CHECK_MS = 2_000;
+/** A thawed page shows it runs again within this long (else the resume is sent once more). */
+const RESUME_CHECK_MS = 1_500;
 
 /** How long a tab must be unused before it is frozen (ms; 0: never). TASKDESK_TAB_FREEZE_MIN, default 5 minutes. */
 export function freezeIdleMs(env: NodeJS.ProcessEnv = process.env): number {
@@ -181,28 +183,32 @@ export class TabFreezer {
     return s;
   }
 
-  /** Hidden, loaded and no sound playing (an open dialog holds the check: false then). One check world per document. */
+  /** Hidden, loaded and no sound playing (an open dialog holds the check: false then). */
   private async pageAllows(cdp: CdpCaller, id: string, sessionId: string): Promise<boolean> {
-    const run = async (contextId: number) => (await cdp.call<{ result: { value?: unknown } }>('Runtime.evaluate', { expression: CHECK_JS, contextId, returnByValue: true }, sessionId, CHECK_MS)).result.value === true;
-    const fresh = async () => {
-      // A page target's main frame has the target's id.
-      const { executionContextId } = await cdp.call<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: id, worldName: this.worldName, grantUniveralAccess: false }, sessionId, CHECK_MS);
-      this.worlds.set(id, executionContextId);
-      return executionContextId;
-    };
-    try {
-      const known = this.worlds.get(id);
-      if (known !== undefined) {
-        try {
-          return await run(known);
-        } catch (e) {
-          // a new document (its context is gone): a world in it; a check that hung (a dialog) stays false
-          if (/timed out/.test((e as Error).message)) return false;
-        }
+    return (await this.inWorld(cdp, id, sessionId, CHECK_JS, CHECK_MS).catch(() => false)) === true;
+  }
+
+  /** Runs an expression in the freezer's check world of the tab (one world per document; awaits a promise). A call
+   *  that hangs (a dialog, a frozen page) is false; other errors throw. */
+  private async inWorld(cdp: CdpCaller, id: string, sessionId: string, expression: string, ms: number): Promise<unknown> {
+    const run = async (contextId: number) => (await cdp.call<{ result: { value?: unknown } }>('Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: true }, sessionId, ms)).result.value;
+    const known = this.worlds.get(id);
+    if (known !== undefined) {
+      try {
+        return await run(known);
+      } catch (e) {
+        // a new document (its context is gone): a world in it; a call that hung stays false
+        if (/timed out/.test((e as Error).message)) return false;
       }
-      return await run(await fresh());
-    } catch {
-      return false;
+    }
+    // A page target's main frame has the target's id.
+    const { executionContextId } = await cdp.call<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: id, worldName: this.worldName, grantUniveralAccess: false }, sessionId, CHECK_MS);
+    this.worlds.set(id, executionContextId);
+    try {
+      return await run(executionContextId);
+    } catch (e) {
+      if (/timed out/.test((e as Error).message)) return false;
+      throw e;
     }
   }
 
@@ -222,10 +228,25 @@ export class TabFreezer {
     }
   }
 
-  /** Sets a tab's lifecycle state through the freezer's own session. */
+  /** Sets a tab's lifecycle state through the freezer's own session. 'active' returns once the page runs again:
+   *  Chrome answers Page.setWebLifecycleState when it has sent the resume, before the page has it, so the message the
+   *  thaw holds (a live view's activateTarget, an agent's click) could otherwise reach a page still frozen. A timer
+   *  in the check world fires only on a running page; one resend when it does not within RESUME_CHECK_MS. */
   private async setState(id: string, state: 'active' | 'frozen'): Promise<void> {
     const cdp = this.cdp;
     if (!cdp) return;
-    await cdp.call('Page.setWebLifecycleState', { state }, await this.session(id), 5_000);
+    const sessionId = await this.session(id);
+    await cdp.call('Page.setWebLifecycleState', { state }, sessionId, 5_000);
+    if (state !== 'active') return;
+    for (let i = 0; i < 2; i++) {
+      if (await this.runs(cdp, id, sessionId)) return;
+      await cdp.call('Page.setWebLifecycleState', { state }, sessionId, 5_000);
+    }
+  }
+
+  /** The page runs: a timer in the check world fires within RESUME_CHECK_MS (it never does on a frozen page). */
+  private async runs(cdp: CdpCaller, id: string, sessionId: string): Promise<boolean> {
+    // No check possible (the page is gone or navigating): nothing more to wait for.
+    return (await this.inWorld(cdp, id, sessionId, 'new Promise((r) => setTimeout(() => r(true), 0))', RESUME_CHECK_MS).catch(() => true)) === true;
   }
 }

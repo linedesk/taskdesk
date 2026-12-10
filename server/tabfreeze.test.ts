@@ -229,11 +229,16 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   await sleep(400);
   assert.equal(await freezer.tick(), 1);
   assert.ok(mux.isFrozen(a));
+  // The live view's own calls when it shows a tab (showTab in browser.ts): attach, Page.enable, activate, screencast.
   const view = await mux.caller('view');
   const sv = (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: a, flatten: true })).sessionId;
+  await view.cdp.call('Page.enable', {}, sv);
+  assert.ok(mux.isFrozen(a), 'attaching and Page.enable do not thaw');
   await view.cdp.call('Target.activateTarget', { targetId: a });
-  await view.cdp.call('Page.bringToFront', {}, sv);
   assert.equal(mux.isFrozen(a), false);
+  // The thaw let the activation through only once the page ran again: it counts at once.
+  assert.ok(await obs.grows(a, 'n', 200), 'running when it is shown');
+  await view.cdp.call('Page.startScreencast', { format: 'jpeg', quality: 50, maxWidth: 640, maxHeight: 640, everyNthFrame: 1 }, sv);
   const d = await obs.draws(a);
   if (!d.ok) {
     // Tells a frozen-then-thawed tab apart from a machine where a tab brought to the front does not draw at all.
@@ -241,7 +246,7 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
     await sleep(500);
     await view.cdp.call('Target.activateTarget', { targetId: c });
     const dc = await obs.draws(c);
-    assert.fail(`the thawed tab does not draw: ${JSON.stringify(d)}; a never frozen tab brought to the front: ${JSON.stringify(dc)}`);
+    assert.fail(`the thawed tab does not draw: ${JSON.stringify({ ...d, counts: await obs.grows(a, 'n') })}; a never frozen tab brought to the front: ${JSON.stringify(dc)}`);
   }
   assert.equal(await obs.read(a, 'document.visibilityState'), 'visible');
   assert.ok(await obs.grows(a, 'n'));
@@ -254,6 +259,7 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   assert.equal(await freezer.tick(), 0, 'mid-call: stays active');
   await pending;
 
+  await view.cdp.call('Page.stopScreencast', {}, sv).catch(() => {});
   freezer.stop();
   view.client.close();
   obs.close();
