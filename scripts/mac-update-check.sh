@@ -72,7 +72,7 @@ ok "$FROM_V runs"
 
 if [ $UPDATE = yes ]; then
   # The app checks a minute after its start, then every 5 minutes.
-  for i in $(seq 1 120); do
+  for _ in $(seq 1 120); do
     ls -d "$CACHE"/update.*/Taskdesk.app >/dev/null 2>&1 && grep -q 'Detected this as an install request' "$CACHE/ShipIt_stderr.log" 2>/dev/null && break
     sleep 5
   done
