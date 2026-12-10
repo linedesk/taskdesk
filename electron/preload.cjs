@@ -91,8 +91,10 @@ const calls = {
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),
   // A connector's sign-in on a server's Taskdesk network: this app receives the provider's answer on 127.0.0.1 and hands
-  // it to the server (oauthcallback.cjs). Start answers { redirect } or null (not on the network).
+  // it to the server (oauthcallback.cjs). Start answers { redirect } or null (not on the network); Expect names the
+  // sign-in the server started (its authorize address) so only that answer counts.
   oauthCallbackStart: (name) => ipcRenderer.invoke('oauth-callback:start', String(name)),
+  oauthCallbackExpect: (url) => ipcRenderer.invoke('oauth-callback:expect', String(url)),
   oauthCallbackCancel: () => ipcRenderer.invoke('oauth-callback:cancel'),
   onOAuthCallbackDone: (cb) => {
     const on = (_e, r) => cb(r);

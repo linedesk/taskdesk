@@ -3,7 +3,8 @@
 //   GET  /api/logins/summary    { broken } for a badge (the last state; read once if there is none)
 //   POST /api/logins/login      { name, app?, redirect? } → { url }: the provider's sign-in; app: it ends in the iPhone app (a
 //                               Google account: Taskdesk's own page /oauth/google/<name>, googlesignin.ts); redirect: the
-//                               desktop app's loopback listener (http://127.0.0.1:<port>/oauth/cb, the Taskdesk network)
+//                               desktop app's loopback listener (http://127.0.0.1:<port>/oauth/cb), used only when the
+//                               server has no public name (then the answer has loopback: true)
 //   POST /api/logins/finish     { name, url } → { ok, error? }: the desktop app hands over what its listener got
 //   POST /api/logins/check      { connector } | { service, name } → the check, and the page again
 //   POST /api/logins/secret     { service, name, value } → stores it (value on the kit's stdin), checks it
@@ -67,7 +68,7 @@ export function register(router: Router) {
         if ('error' in to) return json(res, 400, to);
         const r = await loginStart(p, name, to.redirect);
         if (body.app === true) markAppLogin(p.id, name);
-        return json(res, 200, { ...r, ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
+        return json(res, 200, { ...r, ...(to.loopback ? { loopback: true } : {}), ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
       }
       // The desktop app's loopback listener got the provider's answer: only for a sign-in started for this person and
       // connector (takeSignin, single use, 15 min); the kit then checks the state and its PKCE verifier again.

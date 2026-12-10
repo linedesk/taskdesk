@@ -334,14 +334,19 @@ ipcMain.handle('approval:close', async (e, raw) => {
 // there, so this app receives the provider's answer on a one-shot loopback listener (oauthcallback.cjs) and hands it to
 // the server over the network. Null without the network: the browser comes back to the server's own name then.
 let oauthWait = null;
-const stopOauthWait = () => (oauthWait?.close(), (oauthWait = null));
+let oauthSeq = 0;
+// The last listener's port: the next sign-in tries it first, so the kit keeps its client for the same redirect.
+let oauthPort = 0;
+const stopOauthWait = () => (oauthSeq++, oauthWait?.close(), (oauthWait = null));
 ipcMain.handle('oauth-callback:start', async (e, raw) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   const connector = String(raw || '');
   if (!MESH || !oauthListen.CONNECTOR_NAME.test(connector)) return null;
   stopOauthWait();
+  const seq = oauthSeq;
   const w = await oauthListen.listen({
     connector,
+    port: oauthPort,
     finish: async (url) => {
       const r = await fetch(`${URL}/api/logins/finish`, {
         method: 'POST',
@@ -360,8 +365,22 @@ ipcMain.handle('oauth-callback:start', async (e, raw) => {
       win.webContents.send('oauth-callback:done', result);
     },
   });
+  // Another start or a cancel came while this one opened: it is not wanted any more.
+  if (seq !== oauthSeq) {
+    w.close();
+    return null;
+  }
   oauthWait = w;
+  oauthPort = w.port;
   return { redirect: w.redirect };
+});
+// The server started the sign-in with the listener's address: only the answer with its state counts.
+ipcMain.handle('oauth-callback:expect', (e, authorizeUrl) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const state = oauthListen.stateOf(authorizeUrl);
+  if (!oauthWait || !state) return false;
+  oauthWait.expect(state);
+  return true;
 });
 ipcMain.handle('oauth-callback:cancel', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');

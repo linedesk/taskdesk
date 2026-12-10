@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { signinHost, signinResultPage } from './routes/connectors.ts';
+import { signinHost, signinRedirect, signinResultPage } from './routes/connectors.ts';
 import { callbackUrl, finishCallback, loopbackCallback, loopbackRedirect, rememberSignin, takeSignin } from './oauthcallback.ts';
 
 test('only http://localhost callbacks on a free port are opened', () => {
@@ -139,4 +139,20 @@ test('the desktop app\'s loopback listener: only http://127.0.0.1:<its port>/oau
     `http://127.0.0.1:43210/oauth/cb?code=${'a'.repeat(9000)}&state=s1`,
   ])
     assert.equal(loopbackCallback(bad), null, bad.slice(0, 80));
+});
+
+test('signinRedirect: the desktop app\'s listener only without a public name, and only its own form', () => {
+  const req = (host: string) => ({ headers: { host }, socket: {} }) as unknown as http.IncomingMessage;
+  const saved = { hosts: process.env.TASKDESK_PUBLIC_HOSTS };
+  const loop = 'http://127.0.0.1:43210/oauth/cb';
+  try {
+    // The public-name side runs in server/kit.test.ts (server mode); here: no public name.
+    process.env.TASKDESK_PUBLIC_HOSTS = '';
+    assert.deepEqual(signinRedirect(req('taskdesk.mesh.internal'), 'alice', 'notion', loop), { redirect: loop, loopback: true });
+    assert.ok('error' in signinRedirect(req('taskdesk.mesh.internal'), 'alice', 'notion', 'http://127.0.0.1:5270/oauth/cb'));
+    assert.match((signinRedirect(req('taskdesk.mesh.internal'), 'alice', 'notion', undefined) as { error: string }).error, /desktop app/);
+  } finally {
+    if (saved.hosts === undefined) delete process.env.TASKDESK_PUBLIC_HOSTS;
+    else process.env.TASKDESK_PUBLIC_HOSTS = saved.hosts;
+  }
 });

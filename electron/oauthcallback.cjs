@@ -23,17 +23,31 @@ function resultPage(connector, ok, error) {
 <body style="font:14px -apple-system,system-ui,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;
 }
 
+/** The state of the provider's authorize address (the server's answer to the sign-in start), or null. */
+function stateOf(authorizeUrl) {
+  try {
+    return new URL(String(authorizeUrl)).searchParams.get('state') || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Listens once for one connector's sign-in. finish(address) hands the full address to the server and answers
- * { ok, error }; done(result) runs after it. Resolves { redirect, port, close }; closes itself after one answer or
- * WAIT_MS. Only Host 127.0.0.1:<port> (DNS rebinding), GET /oauth/cb with a state and a code or an error.
+ * { ok, error }; done(result) runs after it. Resolves { redirect, port, expect, close }; expect(state) names the
+ * sign-in's state once the server started it: before that, and for any other state, an answer is refused and the
+ * listener keeps waiting (a stray request cannot use it up). Closes itself after the one answer or after WAIT_MS.
+ * Only Host 127.0.0.1:<port> (DNS rebinding), GET /oauth/cb with that state and a code or an error. port: try this
+ * one first (the last sign-in's, so the kit keeps its client for the same redirect), else any free one.
  */
-function listen({ connector, finish, done, waitMs = WAIT_MS }) {
+function listen({ connector, finish, done, waitMs = WAIT_MS, port: wanted = 0 }) {
   if (!CONNECTOR_NAME.test(String(connector || ''))) return Promise.reject(new Error('No such connector.'));
   return new Promise((resolve, reject) => {
     let port = 0;
     let used = false;
+    let expected = null;
     let timer = null;
+    let closed = false;
     const text = (res, status, body) => res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(body);
     const srv = http.createServer(async (req, res) => {
       if (req.headers.host !== `127.0.0.1:${port}`) return text(res, 421, 'Wrong host.');
@@ -42,6 +56,7 @@ function listen({ connector, finish, done, waitMs = WAIT_MS }) {
       if (used) return text(res, 410, 'This sign-in is finished already. You can close this tab.');
       const q = u.searchParams;
       if (u.search.length > 8192 || !q.get('state') || (!q.get('code') && !q.get('error'))) return text(res, 400, 'This answer of the sign-in is incomplete. Start it again in Taskdesk.');
+      if (!expected || q.get('state') !== expected) return text(res, 400, 'This is not the sign-in Taskdesk waits for. Start it again in Taskdesk.');
       used = true;
       let r;
       try {
@@ -51,33 +66,39 @@ function listen({ connector, finish, done, waitMs = WAIT_MS }) {
       }
       const ok = r.ok === true;
       const error = ok ? '' : String(r.error || 'The sign-in did not finish.').slice(0, 200);
-      res.writeHead(ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+      // Closed once the page is out: closing right away could cut it off.
+      res.on('finish', close);
+      res.writeHead(ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', connection: 'close' });
       res.end(resultPage(connector, ok, error));
-      close();
       try {
         done?.({ name: connector, ok, error });
       } catch {
         // the window is gone: nothing to tell
       }
     });
-    let closed = false;
     function close() {
       if (closed) return;
       closed = true;
       if (timer) clearTimeout(timer);
       timer = null;
       srv.close();
-      srv.closeAllConnections?.();
+      srv.closeIdleConnections?.();
     }
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      srv.removeListener('error', reject);
+    const ready = () => {
       port = srv.address().port;
       timer = setTimeout(close, waitMs);
       timer.unref?.();
-      resolve({ redirect: `http://127.0.0.1:${port}${CALLBACK_PATH}`, port, close });
-    });
+      resolve({ redirect: `http://127.0.0.1:${port}${CALLBACK_PATH}`, port, expect: (state) => (expected = state ? String(state) : null), close });
+    };
+    const tryPort = (p) => {
+      srv.once('error', (err) => (p ? tryPort(0) : reject(err)));
+      srv.listen(p, '127.0.0.1', () => {
+        srv.removeAllListeners('error');
+        ready();
+      });
+    };
+    tryPort(Number.isInteger(wanted) && wanted >= 1024 && wanted <= 65535 ? wanted : 0);
   });
 }
 
-module.exports = { CALLBACK_PATH, CONNECTOR_NAME, resultPage, listen };
+module.exports = { CALLBACK_PATH, CONNECTOR_NAME, resultPage, listen, stateOf };

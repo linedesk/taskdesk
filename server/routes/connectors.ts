@@ -44,18 +44,22 @@ export const NO_SIGNIN_HOST =
   'This server has no public name for the sign-in to come back to. Sign in from the desktop app on this server\'s Taskdesk network (it receives the sign-in on your computer), or give the server a public name (TASKDESK_PUBLIC_HOSTS).';
 
 /**
- * Where a connector's sign-in comes back to: the desktop app's own loopback listener when it asked for one
- * (`redirect`, the only way on a server reached through its Taskdesk network), else https://<public name>/oauth/cb/….
+ * Where a connector's sign-in comes back to: https://<public name>/oauth/cb/… whenever the server has a name a browser
+ * can open (an OAuth app of the person's own is registered with that address, and the kit keeps its client for one
+ * redirect). Only without one (a server reached only through its Taskdesk network) the desktop app's own loopback
+ * listener, when it offered one (`asked`); `loopback` then says so, and the app waits for the answer.
  */
-export function signinRedirect(req: http.IncomingMessage, person: string, name: string, asked: unknown): { redirect: string } | { error: string } {
+export function signinRedirect(req: http.IncomingMessage, person: string, name: string, asked: unknown): { redirect: string; loopback: boolean } | { error: string } {
+  const host = publicHost(req);
+  if (host) {
+    const r = gatewayRedirect(host, person, name);
+    return r ? { redirect: r, loopback: false } : { error: 'No such connector.' };
+  }
   if (typeof asked === 'string' && asked) {
     const r = loopbackRedirect(asked);
-    return r ? { redirect: r } : { error: 'That is not a sign-in address of the desktop app.' };
+    return r ? { redirect: r, loopback: true } : { error: 'That is not a sign-in address of the desktop app.' };
   }
-  const host = publicHost(req);
-  if (!host) return { error: NO_SIGNIN_HOST };
-  const r = gatewayRedirect(host, person, name);
-  return r ? { redirect: r } : { error: 'No such connector.' };
+  return { error: NO_SIGNIN_HOST };
 }
 
 const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
@@ -95,7 +99,7 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       const name = String(body.name ?? '');
       const r = signinRedirect(req, p.id, name, body.redirect);
       if ('error' in r) return json(res, 400, r);
-      return json(res, 200, await loginStart(p, name, r.redirect));
+      return json(res, 200, { ...(await loginStart(p, name, r.redirect)), ...(r.loopback ? { loopback: true } : {}) });
     }
   } catch (e) {
     return fail(res, e);

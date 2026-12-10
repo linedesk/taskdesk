@@ -111,9 +111,13 @@ type SigninDone = { name?: string; ok?: boolean; error?: string };
 /** The desktop app's loopback listener for a sign-in (electron/preload.cjs), when this page runs in it. */
 type DesktopOAuth = {
   oauthCallbackStart?: (name: string) => Promise<{ redirect: string } | null>;
+  oauthCallbackExpect?: (authorizeUrl: string) => Promise<boolean>;
   oauthCallbackCancel?: () => Promise<void>;
   onOAuthCallbackDone?: (cb: (r: SigninDone) => void) => () => void;
 };
+/** A connector added but not signed in yet that can sign in here: the catalog shows Connect (not Connected) for it,
+ *  and Connect only starts its sign-in. */
+const waitsForSignIn = (c: LoginConnector) => c.state === 'needs-login' && c.canLogin;
 const desktopOAuth = () => (window as Window & { taskdeskApp?: DesktopOAuth }).taskdeskApp;
 
 function secretSub(s: LoginSecret): string {
@@ -213,7 +217,7 @@ export function Logins({
     void run(e.id, async () => {
       try {
         // Added before but never signed in (the list shows Connect again): only the sign-in, no second add.
-        const waiting = (data?.connectors ?? []).find((c) => c.state === 'needs-login' && c.canLogin && connectedAs(e, [c.name]) === c.name);
+        const waiting = (data?.connectors ?? []).find((c) => waitsForSignIn(c) && connectedAs(e, [c.name]) === c.name);
         if (waiting) return void (await signIn(waiting.name, popup, e.id));
         const before = (data?.connectors ?? []).map((c) => c.name);
         const r = await api.kitAdd(e.add, e.id);
@@ -278,14 +282,17 @@ export function Logins({
   const signIn = async (name: string, popup?: Window | null, entry?: string) => {
     const app = desktopOAuth();
     const local = app?.oauthCallbackStart ? await app.oauthCallbackStart(name).catch(() => null) : null;
-    let r: { url: string; expiresAt?: string };
+    let r: { url: string; expiresAt?: string; loopback?: boolean };
     try {
       r = await api.loginAgain(name, local?.redirect);
     } catch (e) {
       if (local) void app?.oauthCallbackCancel?.().catch(() => {});
       throw e;
     }
-    if (local) {
+    // The server took its public name (or a Google account's own page): no answer comes to the listener, the old way.
+    if (local && !r.loopback) void app?.oauthCallbackCancel?.().catch(() => {});
+    if (local && r.loopback) {
+      await app?.oauthCallbackExpect?.(r.url);
       popup?.close();
       const text = tr('Sign in in your browser; Taskdesk hears back by itself when you are done.');
       if (entry) setRowNote({ entry, ok: true, text });
@@ -588,7 +595,7 @@ export function Logins({
         <ConnectorCatalog
           onSearchAll={searchAll}
           searchRef={searchRef}
-          connected={data.connectors.filter((c) => c.state !== 'needs-login').map((c) => c.name)}
+          connected={data.connectors.filter((c) => !waitsForSignIn(c)).map((c) => c.name)}
           busy={busy && !busy.includes(':') && busy !== 'search' && busy !== 'new' ? busy : null}
           onConnect={(e) => void connect(e)}
           keyAsk={keyAsk}

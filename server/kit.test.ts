@@ -287,6 +287,7 @@ test('a desktop app on the Taskdesk network signs in through its own loopback li
     const start = await call('alice', 'POST', '/api/logins/login', { name: 'notion', redirect });
     assert.equal(start.status, 200);
     assert.match(String(start.json.url), /redirect_uri=http%3A%2F%2F127\.0\.0\.1%3A43210%2Foauth%2Fcb&state=s1$/);
+    assert.equal(start.json.loopback, true, 'the app waits for the answer only when it is told so');
     const cb = `${redirect}?code=c&state=s1`;
     // Nobody else finishes it, nor an address that is not the listener's.
     assert.equal((await call(null, 'POST', '/api/logins/finish', { name: 'notion', url: cb })).status, 403);
@@ -302,6 +303,19 @@ test('a desktop app on the Taskdesk network signs in through its own loopback li
   } finally {
     process.env.TASKDESK_PUBLIC_HOSTS = hosts;
   }
+});
+
+test('a server with a public name keeps it for the sign-in, also when the desktop app offers its listener', async () => {
+  // An OAuth app of the person's own is registered with the public address, and the kit keeps its client per redirect:
+  // a loopback address would break both. The page then closes its listener (no loopback in the answer).
+  for (const path of ['/api/logins/login', '/api/connectors/login']) {
+    const r = await call('alice', 'POST', path, { name: 'notion', redirect: 'http://127.0.0.1:43210/oauth/cb' });
+    assert.equal(r.status, 200, path);
+    assert.match(String(r.json.url), /redirect_uri=https%3A%2F%2Ftd\.example\.com%2Foauth%2Fcb%2Falice%2Fnotion$/, path);
+    assert.equal(r.json.loopback, undefined, path);
+  }
+  // A loopback address is not a public sign-in's callback either.
+  assert.equal((await call('alice', 'POST', '/api/logins/finish', { name: 'notion', url: 'https://td.example.com/oauth/cb/alice/notion?code=c&state=s1' })).status, 403);
 });
 
 test('folder rules are per person; a session gets its own gateway only under a limit', async () => {

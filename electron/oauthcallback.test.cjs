@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { listen, resultPage } = require('./oauthcallback.cjs');
+const { listen, resultPage, stateOf } = require('./oauthcallback.cjs');
 
 function get(port, path, host = `127.0.0.1:${port}`) {
   return new Promise((resolve, reject) => {
@@ -28,6 +28,11 @@ test('the listener takes one answer of the sign-in, on its own host and path onl
   const done = [];
   const w = await listen({ connector: 'notion', finish: async (url) => (handed.push(url), { ok: true }), done: (r) => done.push(r) });
   try {
+    // Before the server named the sign-in's state, nothing counts.
+    assert.equal((await get(w.port, '/oauth/cb?code=abc&state=s1')).status, 400);
+    w.expect('s1');
+    // A stray answer with another state does not use the listener up.
+    assert.equal((await get(w.port, '/oauth/cb?code=x&state=other')).status, 400);
     assert.equal(w.redirect, `http://127.0.0.1:${w.port}/oauth/cb`);
     assert.equal((await get(w.port, '/oauth/cb?code=c&state=s', 'evil.example.com')).status, 421);
     assert.equal((await get(w.port, '/other?code=c&state=s')).status, 404);
@@ -49,6 +54,7 @@ test('the listener takes one answer of the sign-in, on its own host and path onl
 test('a refused finish shows on the page and in the result', async () => {
   const done = [];
   const w = await listen({ connector: 'notion', finish: async () => ({ ok: false, error: 'State <expired>' }), done: (r) => done.push(r) });
+  w.expect('s1');
   try {
     const r = await get(w.port, '/oauth/cb?code=abc&state=s1');
     assert.equal(r.status, 400);
@@ -61,4 +67,23 @@ test('a refused finish shows on the page and in the result', async () => {
 
 test('no listener for a name that is no connector', async () => {
   await assert.rejects(listen({ connector: '../x', finish: async () => ({ ok: true }) }));
+});
+
+test('the state comes from the authorize address; the last port is tried first', async () => {
+  assert.equal(stateOf('https://auth.example.com/authorize?client_id=x&state=abc'), 'abc');
+  assert.equal(stateOf('https://auth.example.com/authorize'), null);
+  assert.equal(stateOf('nope'), null);
+  const a = await listen({ connector: 'notion', finish: async () => ({ ok: true }) });
+  const port = a.port;
+  a.close();
+  const b = await listen({ connector: 'notion', finish: async () => ({ ok: true }), port });
+  try {
+    assert.equal(b.port, port);
+    // Taken: any free port instead.
+    const c = await listen({ connector: 'notion', finish: async () => ({ ok: true }), port });
+    assert.notEqual(c.port, port);
+    c.close();
+  } finally {
+    b.close();
+  }
 });
