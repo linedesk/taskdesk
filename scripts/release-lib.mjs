@@ -230,3 +230,87 @@ export function playBuildFor(tracks, track, code) {
   const older = [...new Set(releases.flatMap((r) => (r.versionCodes ?? []).map(Number)))].filter((c) => c < want).sort((a, b) => b - a)
   return older.length ? pick(older[0], true) : null
 }
+
+/**
+ * Files no person who uses Taskdesk notices: docs, Markdown, CI, tests and the release scripts themselves. A nightly
+ * beta needs at least one other file changed since the last beta (userVisible).
+ */
+const QUIET = [
+  /^docs\//, /\.md$/, /^\.github\//, /^\.githooks\//, /^\.private-scan\.json$/, /^LICENSE/, /(^|\/)test\//, /\.test\.[cm]?[jt]sx?$/,
+  /\.cases\.json$/, /^ios\/TaskdeskTests\//, /^android\/app\/src\/test\//, /^scripts\/(release-|promote|play-promote|testflight-public|appstore-release)/,
+]
+/** Whether a list of changed file names holds a change people notice (anything outside QUIET). */
+export const userVisible = (files) => (files ?? []).some((f) => !QUIET.some((re) => re.test(f)))
+
+/**
+ * The nightly beta (promote.yml on schedule, docs/RELEASING.md "Nightly beta"): which commit, or why none tonight.
+ * `commits`: master's commits newer than the last beta, newest first, each { sha, desktop, ci }: desktop is 'complete'
+ * (a desktop build of that very commit with its macOS files), else 'none', 'running', 'failed' or 'incomplete'; ci
+ * (ciState) only matters for a commit with a complete desktop build. A commit without one is passed over for the newest
+ * older commit that has one (the newest merge's desktop build still runs or failed, or the merge did not change the
+ * app); a commit with one whose checks are not green ends the night. Gates: an open `regression` issue, and a
+ * user-visible change since the last beta (`filesSince(sha)`: the changed files between the last beta and that commit).
+ * Returns { pick, passed: [{ sha, desktop }] } or { skip: <reason> }.
+ */
+export function pickNightly({ commits, regressions = [], filesSince = () => [] }) {
+  if (regressions.length) return { skip: `an open regression blocks the beta: ${regressions.map((r) => `#${r.number}`).join(', ')}` }
+  if (!commits?.length) return { skip: 'no new commit on master since the last beta' }
+  const passed = []
+  for (const c of commits) {
+    if (c.desktop !== 'complete') { passed.push({ sha: c.sha, desktop: c.desktop }); continue }
+    if (!isGreen(c.ci)) return { skip: `the checks of ${c.sha.slice(0, 8)} (the newest commit with its own desktop build) are ${c.ci ?? 'unknown'}` }
+    if (!userVisible(filesSince(c.sha))) return { skip: `no user-visible change since the last beta (up to ${c.sha.slice(0, 8)}: only docs, CI or tests)` }
+    return { pick: c, passed }
+  }
+  const why = [...new Set(passed.map((p) => p.desktop))].join(', ')
+  return { skip: `no commit since the last beta has a complete desktop build of its own (${passed.length} commit(s): ${why})` }
+}
+
+/**
+ * Whether a nightly schedule run goes on: Actions cron is UTC and Berlin has summer time, so promote.yml runs at 02:00
+ * and 03:00 UTC and only the one that is 04:00 in Berlin goes on. `schedule` is the run's cron line
+ * (github.event.schedule), `offset` Berlin's UTC offset now (TZ=Europe/Berlin date +%z: +0100 or +0200). The cron line,
+ * not the clock, decides, so a run GitHub starts late still counts for its own hour (and never twice a night).
+ */
+export function nightlyHour(schedule, offset) {
+  const utc = /^\s*\d+\s+(\d+)\s/.exec(schedule ?? '')?.[1]
+  const off = /^([+-])(\d\d)(\d\d)$/.exec(offset ?? '')
+  if (utc === undefined || !off) return false
+  const hours = (off[1] === '-' ? -1 : 1) * Number(off[2])
+  return (Number(utc) + hours + 24) % 24 === 4
+}
+
+/**
+ * The beta a stable release takes (Monday and Thursday train, docs/RELEASING.md): the newest beta that is at least
+ * `minHours` old, newer than the stable release, with no open `regression` issue filed since it was published. `betas`
+ * newest first ({ tag, version, date }), `regressions` the open ones ({ number, createdAt }). → { beta } or { reason }.
+ */
+export function pickStableBeta({ betas, stable = null, regressions = [], now = Date.now(), minHours = 72 }) {
+  const newer = (betas ?? []).filter((b) => !stable || compareVersions(b.version, stable.version) > 0)
+  if (!newer.length) return { reason: 'There is no beta newer than the stable release.' }
+  const old = newer.filter((b) => b.date && hoursSince(b.date, now) >= minHours)
+  if (!old.length) return { reason: `No beta is ${minHours} h old yet (the newest, ${newer[0].tag}, is ${hoursSince(newer[0].date, now)} h old).` }
+  for (const b of old) if (!regressions.some((r) => r.createdAt >= b.date)) return { beta: b }
+  return { reason: `Every beta that is ${minHours} h old has an open regression filed since it: ${regressions.map((r) => `#${r.number}`).join(', ')}.` }
+}
+
+/**
+ * What Apple's answer to a beta review submission means (scripts/testflight-public.mjs): Apple reviews one build of an
+ * app at a time, so ANOTHER_BUILD_IN_REVIEW is 'waiting' (a warning: the build stays in the group and the next nightly
+ * run submits it again); another 409/422 is 'done' (submitted or approved already); anything else 'error'.
+ */
+export function reviewOutcome(status, body = '') {
+  if (status !== 409 && status !== 422) return 'error'
+  if (/ANOTHER_BUILD_IN_REVIEW/i.test(body)) return 'waiting'
+  return 'done'
+}
+
+/** The lines at the end of a beta's release notes: the Stable and Beta downloads, and how to get edge. */
+export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
+  return [
+    '**Downloads**',
+    `- Beta (this build): desktop app ${site}/download.html?channel=beta (files: https://github.com/${repo}/releases/tag/desktop-beta); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.taskdesk.mobile (open testing).`,
+    `- Stable: ${site}/download.html; iPhone: the App Store; Android: Google Play.`,
+    '- Edge (every merge): no download; switch an install in Settings › Care › Channel.',
+  ].join('\n')
+}
