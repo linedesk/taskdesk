@@ -683,6 +683,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       )}
       {adding && (
         <AddAccount
+          dialog
           again={adding.again}
           onCancel={() => setAdding(null)}
           onDone={(m) => {

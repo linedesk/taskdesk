@@ -1164,6 +1164,9 @@ div.out-row { cursor: default; }
 .team-sharing .chip-btn { gap: 6px; padding-left: 4px; color: var(--ink-muted); }
 .team-sharing .chip-btn:disabled { cursor: default; }
 .team-add { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.add-claude { width: min(520px, calc(100vw - 32px)); }
+.team-add.in-dialog { padding: 0; box-shadow: none; background: none; gap: 14px; }
+.team-add.in-dialog .team-add-head { font-size: var(--fs-lg); }
 .team-add-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); font-weight: 600; }
 .team-steps { display: inline-flex; gap: 4px; }
 .team-steps span { width: 18px; height: 3px; border-radius: 2px; background: var(--surface-strong); }
