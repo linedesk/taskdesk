@@ -1,7 +1,7 @@
 // The nightly beta and the stable pick (scripts/release-lib.mjs; docs/RELEASING.md "When to promote").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { betaDownloadNotes, nightlyHour, pickNightly, pickStableBeta, reviewOutcome, userVisible } from './release-lib.mjs'
+import { betaDownloadNotes, nightlyHour, pickNightly, pickStableBeta, reviewOutcome, statusText, userVisible } from './release-lib.mjs'
 
 const app = ['server/runner.ts', 'docs/RELEASING.md']
 const quiet = ['docs/RELEASING.md', 'CHANGELOG.md', '.github/workflows/ci.yml', 'server/runner.test.ts', 'kit/test/x.test.mjs', 'web/view.cases.json', 'scripts/release-lib.mjs']
@@ -85,4 +85,10 @@ test('beta notes name the Beta and Stable downloads and the edge switch', () => 
   assert.match(t, /Beta \(this build\).*releases\/tag\/desktop-beta/)
   assert.match(t, /Stable: https:\/\/taskdesk\.dev\/download\.html/)
   assert.match(t, /Settings › Care › Channel/)
+})
+
+test('the status text names the stable candidate, or why there is none', () => {
+  const base = { edge: null, beta: null, stable: null, edgeToBeta: [], betaToStable: [] }
+  assert.match(statusText({ ...base, stableCandidate: { tag: 'v0.3.3-beta.2', hours: 78 } }), /stable candidate: v0\.3\.3-beta\.2 \(78 h on beta\)/)
+  assert.match(statusText({ ...base, stableCandidate: { tag: null, reason: 'No beta is 72 h old yet.' } }), /stable candidate: none \(No beta is 72 h old yet\.\)/)
 })

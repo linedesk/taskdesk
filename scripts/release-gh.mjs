@@ -154,7 +154,7 @@ export function desktopStateOf(sha, tags) {
 }
 
 /** The changed file names between two commits (GitHub lists up to 300; enough to tell a user-visible change). */
-export const filesBetween = (base, head) => base ? (gh(`repos/${REPO}/compare/${base}...${head}`, { jq: '.files[]?.filename' }) ?? []) : ['(no earlier release)']
+export const filesBetween = (base, head) => base ? (gh(`repos/${REPO}/compare/${base}...${head}`, { jq: '.files[]?.filename | tojson' }) ?? []) : ['(no earlier release)']
 
 /**
  * The nightly beta (promote.yml on schedule): the plan of planBeta for the commit pickNightly chooses, or
@@ -185,7 +185,7 @@ export async function planNightly({ releaseToken = true } = {}) {
   })
   if (r.skip) return skip(r.skip)
   if (!releaseToken) {
-    const differs = (gh(`repos/${REPO}/compare/${r.pick.sha}...${head.sha}`, { jq: '.files[]?.filename' }) ?? []).some((f) => f.startsWith('.github/workflows/'))
+    const differs = (gh(`repos/${REPO}/compare/${r.pick.sha}...${head.sha}`, { jq: '.files[]?.filename | tojson' }) ?? []).some((f) => f.startsWith('.github/workflows/'))
     if (differs) return skip(`${r.pick.sha.slice(0, 8)} has other workflow files than ${BRANCH}, and without the secret RELEASE_TOKEN GitHub refuses its tag`)
   }
   const p = await planBeta({ commit: r.pick.sha })

@@ -204,6 +204,7 @@ export function statusText(s) {
   list('beta → stable', s.betaToStable ?? [])
   if (s.candidate) out.push(`beta candidate: ${s.candidate.sha.slice(0, 8)} CI ${s.candidate.ci}${s.candidate.hoursOnMaster !== null ? `, on master for ${s.candidate.hoursOnMaster} h` : ''}${s.candidate.note ? ` (${s.candidate.note})` : ''}`)
   else out.push('beta candidate: none (no commit with green checks found)')
+  if (s.stableCandidate) out.push(s.stableCandidate.tag ? `stable candidate: ${s.stableCandidate.tag} (${s.stableCandidate.hours} h on beta)` : `stable candidate: none (${s.stableCandidate.reason})`)
   out.push(`open bugs since the last beta: ${s.bugs?.length ?? 0}`)
   for (const b of s.bugs ?? []) out.push(`  - #${b.number} ${b.title}`)
   out.push(`open regressions (block the train): ${s.regressions?.length ?? 0}`)
