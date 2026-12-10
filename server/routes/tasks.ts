@@ -7,7 +7,7 @@ import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
 import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
-import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
+import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonGz, readBody, route } from './router.ts';
@@ -470,6 +470,8 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
  * (with the person's note), Not now drops it. Only the task's owner decides, never an agent: Send posts in public in
  * their name. The agent learns it from a note on its next turn (the pick itself reaches it as the card's answer).
  */
+const posting = new Set<string>();
+
 export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boolean, note: string): Promise<{ status: number; body: unknown }> {
   if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this task approves what goes to GitHub.' } };
   const s = getStored(card.report!);
@@ -480,8 +482,11 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boole
     return { status: 200, body: { ok: true } };
   }
   if (!s?.draft) return { status: 410, body: { error: 'This text is gone (older than 7 days). Ask the agent to put it up again.' } };
-  if (s.status !== 'offered') return { status: 409, body: { error: 'This text was already sent.' } };
-  const g = await startGithubReport(ctx, s.report, task, s.id, note);
+  // Taken in the same tick as the check: two Sends at once (web and phone, a double tap) start one task, not two.
+  if (s.status !== 'offered' || posting.has(s.id)) return { status: 409, body: { error: 'This text was already sent.' } };
+  posting.add(s.id);
+  // The note is the person's own text, but it goes into a public issue: masked like the draft.
+  const g = await startGithubReport(ctx, s.report, task, s.id, mask(note)).finally(() => posting.delete(s.id));
   if ('error' in g) return { status: g.status, body: { error: g.error } };
   activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
   updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Taskdesk started the task ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
@@ -920,9 +925,13 @@ export function register(router: Router) {
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;
           // An agent's issue text for GitHub (bugreport.ts offerDraft): the person's Send is the approval and Taskdesk
           // starts the task that posts it; then the pick goes to the agent like any answer to its card.
-          if (found?.report && !found.proposal && !found.answered && /^report-(send|no)$/.test(picked.split('\n\n')[0])) {
+          let draftAnswer: unknown;
+          if (found?.report && !found.proposal && /^report-(send|no)$/.test(picked.split('\n\n')[0])) {
+            // A second click (another device, a double tap) or a card already closed: nothing goes to the agent.
+            if (found.answered) return json(res, 409, { error: found.closed ? 'This card is closed.' : 'This card was already answered.' });
             const r = await answerDraft(ctx, task, found, picked.split('\n\n')[0] === 'report-send', [picked.split('\n\n').slice(1).join('\n\n'), note].filter(Boolean).join('\n\n'));
             if (r.status >= 400) return json(res, r.status, r.body);
+            draftAnswer = r.body;
           }
           const card = found?.proposal ? found : undefined;
           if (card && card.options.some((o) => (o.reply ?? o.label) === picked)) {
@@ -948,7 +957,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
-          return json(res, 200, { ok: true });
+          return json(res, 200, draftAnswer ?? { ok: true });
         }
         if (action === 'explain') {
           // "Explain" under an option or a next step: the agent explains it in the chat; nothing is picked and

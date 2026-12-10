@@ -84,3 +84,17 @@ test('the posting task gets exactly the approved text, and no second card', () =
   assert.match(p, /Do not merge/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'bug', note: '', report: '{}' }), /before you post/, 'the old flow is unchanged');
 });
+
+test('review follow-ups: another task\'s agent, a second Send, a closed card', async () => {
+  const t = store.createTask({ prompt: 'w', cwd: dir, model: 'opus' });
+  const other = store.createTask({ prompt: 'v', cwd: dir, model: 'opus' });
+  const foreign = await callApi(agentOf(other.id), 'POST', '/api/bug-reports/offer', { task: t.id, kind: 'bug', title: 'T', text: 'B' });
+  assert.equal(foreign.status, 403, 'another task\'s agent puts no card into this task');
+  assert.equal(draftCard(t.id), undefined);
+  await callApi(agentOf(t.id), 'POST', '/api/bug-reports/offer', { task: 'self', kind: 'bug', title: 'T', text: 'B' });
+  const card = draftCard(t.id)!;
+  store.patchEvent(t.id, card.id, { answered: true, closed: 'Replaced by a newer card.' });
+  const late = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-send', askId: card.id });
+  assert.equal(late.status, 409, 'a closed card posts nothing and sends nothing to the agent');
+  assert.equal(br.getStored(card.report!)?.status, 'offered');
+});
