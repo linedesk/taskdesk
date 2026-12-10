@@ -2230,6 +2230,10 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .todos-head-row:has(.todos-add:focus-visible) .count, .bots-head:has(.bots-fold:focus-visible, .bots-hire:focus-visible) .count { visibility: hidden; }
 /* Above the hovered row button (a hovered tooltip owner is lifted to z-index 80). */
 .bots-head .bots-fold, .bots-head .bots-hire, .todos-head-row .todos-add { z-index: 81; }
+/* While hidden they take no pointer: at z-index 81 they sit above Settings (z-index 45), and a hover through Settings
+   would show them there. Only a hover on their own row (which Settings covers) or keyboard focus makes them active. */
+.bots-head .bots-fold, .bots-head .bots-hire, .todos-head-row .todos-add { pointer-events: none; }
+.bots-head:hover .bots-fold, .bots-head:hover .bots-hire, .todos-head-row:hover .todos-add, .bots-fold:focus-visible, .bots-hire:focus-visible, .todos-add:focus-visible { pointer-events: auto; }
 /* Bots follow the rows above at the same 4 px step (the action block ends with 8 px). */
 .side-actions.compact + .bots-side { margin-top: -4px; }
 
