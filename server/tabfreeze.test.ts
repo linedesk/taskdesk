@@ -241,12 +241,15 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   await view.cdp.call('Page.startScreencast', { format: 'jpeg', quality: 50, maxWidth: 640, maxHeight: 640, everyNthFrame: 1 }, sv);
   const d = await obs.draws(a);
   if (!d.ok) {
-    // Tells a frozen-then-thawed tab apart from a machine where a tab brought to the front does not draw at all.
-    const c = await newTab(agent.cdp, 'control');
-    await sleep(500);
-    await view.cdp.call('Target.activateTarget', { targetId: c });
-    const dc = await obs.draws(c);
-    assert.fail(`the thawed tab does not draw: ${JSON.stringify({ ...d, counts: await obs.grows(a, 'n') })}; a never frozen tab brought to the front: ${JSON.stringify(dc)}`);
+    // Tells a frozen-then-thawed tab apart from a machine where a hidden tab brought to the front does not draw at all:
+    // b is as old as a and never painted either, but was never frozen.
+    const shot = await view.cdp.call('Page.captureScreenshot', { format: 'jpeg', quality: 30 }, sv, 5_000).then(() => 'ok', (e) => String(e));
+    const afterShot = await obs.draws(a, 1_000);
+    await view.cdp.call('Target.activateTarget', { targetId: b });
+    const db = await obs.draws(b, 3_000);
+    await view.cdp.call('Target.activateTarget', { targetId: a });
+    const back = await obs.draws(a, 3_000);
+    assert.fail(`the thawed tab does not draw: ${JSON.stringify({ ...d, counts: await obs.grows(a, 'n'), shot, afterShot: afterShot.ok })}; the never frozen tab b brought to the front: ${JSON.stringify(db)}; a again after b: ${JSON.stringify(back)}`);
   }
   assert.equal(await obs.read(a, 'document.visibilityState'), 'visible');
   assert.ok(await obs.grows(a, 'n'));
