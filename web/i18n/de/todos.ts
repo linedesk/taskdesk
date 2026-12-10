@@ -463,4 +463,6 @@ export const DE_TODOS: Record<string, string> = {
   "Star or unstar (in a mail)": "Markieren oder Markierung entfernen (in einer Mail)",
   "Labels (in a mail)": "Labels (in einer Mail)",
   "Move to trash (in a mail)": "In den Papierkorb (in einer Mail)",
+  "Added the label {label}": "Label {label} hinzugefügt",
+  "Removed the label {label}": "Label {label} entfernt",
 };

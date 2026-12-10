@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { blocked, checkPath, fetchable, fetchImage, imageLinks, imagePath, serveMailImage } from './mailimg.ts';
+import { EventEmitter } from 'node:events';
+import os from 'node:os';
+import { blocked, checkPath, fetchable, fetchImage, imageLinks, imagePath, proxyLoad, serveMailImage } from './mailimg.ts';
 
 test('imageLinks: every remote image of a mail, as the DOM reads it, signed for that person only', () => {
   const html = `<img src="https://cdn.example.com/a.png?x=1&amp;y=2"><td background='http://example.com/bg.jpg'>
@@ -28,7 +30,10 @@ test('fetchable / blocked: only public http(s) addresses on usual ports', () => 
   assert.ok(blocked('64:ff9b::7f00:1'));
   assert.ok(blocked('2002:7f00:1::1'));
   assert.ok(blocked('192.168.1.1'));
-  assert.ok(!blocked('203.0.113.10'));
+  assert.ok(!blocked('1.1.1.1')); // private-scan: allow a well-known public resolver as the public example
+  for (const ip of ['203.0.113.10', '198.18.0.1', '192.0.0.8', 'fec0::1', '::ffff:1.1.1.1', '2001:0:4136::1', '100::1']) assert.ok(blocked(ip), ip); // private-scan: allow mapped public example
+  // This machine's own addresses, public ones too.
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) assert.ok(blocked(i.address.replace(/%.*$/, '')), i.address);
   assert.ok(!blocked('2606:2800:220:1:248:1893:25c8:1946'));
 });
 
@@ -41,8 +46,9 @@ test('fetchImage refuses internal addresses before any connection', async () => 
 
 function fakeRes() {
   const out: { status?: number; headers?: Record<string, unknown>; body?: unknown } = {};
-  const res = {
+  const res = Object.assign(new EventEmitter(), {
     headersSent: false,
+    writableFinished: false,
     writeHead(status: number, headers?: Record<string, unknown>) {
       out.status = status;
       out.headers = headers;
@@ -50,10 +56,11 @@ function fakeRes() {
     },
     end(body?: unknown) {
       out.body = body;
+      res.writableFinished = true;
       return res;
     },
-  };
-  return { res: res as unknown as ServerResponse, out };
+  });
+  return { res: res as unknown as ServerResponse, out, emitter: res };
 }
 
 test('serveMailImage: a valid signature gets the image with safe headers; anything else 403, fetch errors as status only', async () => {
@@ -79,3 +86,33 @@ test('serveMailImage: a valid signature gets the image with safe headers; anythi
   await serveMailImage('alice', { method: 'POST' } as IncomingMessage, d.res, p, ok);
   assert.equal(d.out.status, 405);
 });
+
+test('serveMailImage: at most 6 fetches per person at once; a browser that goes away stops its fetch', async () => {
+  const get = { method: 'GET' } as IncomingMessage;
+  const signals: AbortSignal[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>((r) => (release = r));
+  const slow = async (_a: string, signal?: AbortSignal) => {
+    signals.push(signal!);
+    await Promise.race([hold, new Promise((r) => signal?.addEventListener('abort', r))]);
+    return { status: 200, type: 'image/png', body: Buffer.from('x') };
+  };
+  const runs = Array.from({ length: 8 }, (_, i) => {
+    const r = fakeRes();
+    return { r, done: serveMailImage('carol', get, r.res, imagePath('carol', `https://example.com/${i}.png`), slow) };
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(signals.length, 6);
+  assert.equal(proxyLoad().active, 6);
+  // The first browser goes away: its fetch is aborted and one waiting fetch takes its slot.
+  runs[0].r.emitter.emit('close');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(signals[0].aborted, true);
+  assert.equal(signals.length, 7);
+  release();
+  await Promise.all(runs.map((x) => x.done));
+  assert.equal(runs[0].r.out.status, undefined);
+  assert.deepEqual(runs.slice(1).map((x) => x.r.out.status), [200, 200, 200, 200, 200, 200, 200]);
+  assert.equal(proxyLoad().active, 0);
+});
+

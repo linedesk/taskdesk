@@ -1025,9 +1025,14 @@ export function InboxThreadPane(props: {
           return n;
         });
       set(add);
-      api.inboxGmail(t.id, "labels", add ? { add: [lid] } : { remove: [lid] }).catch((e: Error) => (set(!add), flash(e.message)));
+      const name = labelNames.find((l) => l.id === lid)?.name ?? "";
+      undoable(
+        add ? tr("Added the label {label}", { label: name }) : tr("Removed the label {label}", { label: name }),
+        () => api.inboxGmail(t.id, "labels", add ? { add: [lid] } : { remove: [lid] }),
+        () => (set(!add), api.inboxGmail(t.id, "labels", add ? { remove: [lid] } : { add: [lid] })),
+      ).catch((e: Error) => (set(!add), flash(e.message)));
     },
-    [t, flash],
+    [t, flash, tr, labelNames],
   );
   const openLabels = useCallback(() => {
     setLabeling(true);
