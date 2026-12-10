@@ -165,3 +165,11 @@ test('languagesOf / spokenLanguage: none picked = the app language; one = fixed;
   assert.equal(spokenLanguage({ language: 'auto', languages: ['en', 'de'] }, 'de'), 'auto');
   assert.equal(spokenLanguage({ language: 'fr', languages: ['en', 'de'] }, 'de'), 'fr');
 });
+
+test('Apple speech with several languages: the most confident text wins, the first on a tie', async () => {
+  const { scoreOf, bestScore } = await import('./apple.ts');
+  assert.deepEqual(scoreOf('0.9973\tHallo Welt', 'de-DE'), { confidence: 0.9973, text: 'Hallo Welt', locale: 'de-DE' });
+  assert.equal(scoreOf('Hallo', 'de-DE'), null);
+  assert.equal(bestScore([scoreOf('0.3531\tHello Velt', 'en-US'), scoreOf('0.9973\tHallo Welt', 'de-DE')])?.locale, 'de-DE');
+  assert.equal(bestScore([scoreOf('0.5\ta', 'en-US'), scoreOf('0.5\tb', 'de-DE')])?.locale, 'en-US');
+});
