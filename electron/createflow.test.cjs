@@ -394,3 +394,24 @@ test('a sure refusal (422) leaves no record: the next Create is a new request', 
   assert.equal(broken.posts(), 0);
   assert.ok(store.read(), 'kept for the next try');
 });
+
+test('an error after the provider made the server (its IP poll) keeps the record: the next Create takes that server', async () => {
+  const account = doAccount();
+  const inner = account.http;
+  let fail = true;
+  account.http = async (m, p, b) => {
+    if (fail && /^\/droplets\/\d+$/.test(p)) throw new cc.ProviderError('token', 'refused', 401);
+    return inner(m, p, b);
+  };
+  const store = memoryStore();
+  const { flow, created } = flowWith(account, { store });
+  await toPlan(flow);
+  // DigitalOcean's create answer has no IP, so the poll runs and fails.
+  await flow.act('create');
+  assert.equal(created.length, 0);
+  assert.equal(store.read().server.id, '100');
+  fail = false;
+  await flow.act('create');
+  assert.equal(account.posts(), 1);
+  assert.equal(created[0].server.id, '100');
+});

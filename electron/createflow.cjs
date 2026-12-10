@@ -222,7 +222,8 @@ function createFlow(deps) {
       if (ok) throw err;
       running = false;
       // Surely nothing made (the provider refused, or the call never went out): the next Create starts fresh.
-      if (rec && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
+      // A server id the provider gave (an error while waiting for its IP) always stays.
+      if (rec && !rec.server && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
       const maybe = err && err.maybeMade ? ` It may have made the server anyway: Create again checks for it first and never makes a second one.` : '';
       set({ step: 'plan', busy: '', error: (err?.message || String(err)) + maybe });
     }
