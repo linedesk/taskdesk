@@ -138,12 +138,7 @@ export const SubscriptionOrder = forwardRef<
   if (compact)
     return (
       <div className="mtop-line">
-        <span className="mtop-label">
-          {tr("Subscriptions")}
-          <span className="mtop-info" data-tip={note} aria-label={note} role="img">
-            <I.info />
-          </span>
-        </span>
+        <TopLabel label={tr("Subscriptions")} info={note} />
         <span className="mtop-ctl mtop-stack">
           <Segmented
             as="span"
@@ -214,3 +209,15 @@ export const SubscriptionOrder = forwardRef<
     </>
   );
 });
+
+/** A label of the AI models page's top box with its ⓘ: the explanation shows on hover and is read out by screen readers. */
+export function TopLabel({ label, info }: { label: string; info: string }) {
+  return (
+    <span className="mtop-label">
+      {label}
+      <span className="mtop-info" data-tip={info} aria-label={info} role="img">
+        <I.info />
+      </span>
+    </span>
+  );
+}

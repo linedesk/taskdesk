@@ -9,7 +9,7 @@ import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
-import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
+import { SubscriptionOrder, TopLabel, type OrderHandle } from './SubscriptionOrder.tsx';
 import { roomOf } from './suborder.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
@@ -562,10 +562,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="mtop">
         <div className="mtop-line">
-          <span className="mtop-label">{tr('New tasks use')}</span>
+          <TopLabel label={tr('Preferred AI model')} info={tr('The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there.')} />
           <span className="mtop-ctl">
             <span className="rowmenu" ref={pickerWrap}>
-              <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('The model new tasks start on · M')} aria-haspopup="dialog">
+              <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('Change the preferred model · M')} aria-haspopup="dialog">
                 {current && (() => {
                   const prov = providers.find((p) => p.id === current.provider);
                   const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
@@ -583,7 +583,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         </div>
         {isAutoPick(current) && (
           <div className="mtop-line">
-            <span className="mtop-label">{tr('Automatic leans to')}</span>
+            <TopLabel label={tr('Automatic leans to')} info={tr('How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model.')} />
             <span className="mtop-ctl">
               <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
             </span>
