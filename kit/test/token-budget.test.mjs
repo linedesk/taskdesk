@@ -207,19 +207,27 @@ test('taskdesk handoff --brief / --command / --open', () => {
   r = kit('handoff', '--brief', '--command')
   assert.match(r.stdout, /^cd '.*' && claude 'Coordinator mode: /)
   r = kit('handoff', '--brief', '--open')
-  assert.equal(r.status, 0, r.stderr)
-  const osa = fs.readFileSync(path.join(root, 'osa.log'), 'utf8')
-  assert.match(osa, /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
-  // Off macOS the same call throws before osascript. The fake stays on PATH, so a skipped check would open Terminal.
-  const offMac = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import { handoffCommand } from ${JSON.stringify(path.join(KIT, 'lib/status.mjs'))}
-    try { handoffCommand({ brief: true, open: true, platform: 'linux' }) }
-    catch (e) { console.log(e.message); process.exit(0) }
-    process.exit(1)
-  `], { cwd: root, env, encoding: 'utf8' })
-  assert.equal(offMac.status, 0, offMac.stderr)
-  assert.match(offMac.stdout, /^--open needs macOS \(Terminal\.app\); run this yourself:\ncd '.*' && claude 'Coordinator mode: /)
-  assert.equal(fs.readFileSync(path.join(root, 'osa.log'), 'utf8'), osa)
+  const osaPath = path.join(root, 'osa.log')
+  const macOSMessage = /^--open needs macOS \(Terminal\.app\); run this yourself:\ncd '.*' && claude 'Coordinator mode: /
+  if (process.platform === 'darwin') {
+    assert.equal(r.status, 0, r.stderr)
+    const osa = fs.readFileSync(osaPath, 'utf8')
+    assert.match(osa, /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+    // The command above takes this machine, so a Mac never reaches the Linux stop. Call it with linux while the fake osascript stays on PATH: a skipped check would open Terminal.
+    const offMac = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { handoffCommand } from ${JSON.stringify(path.join(KIT, 'lib/status.mjs'))}
+      try { handoffCommand({ brief: true, open: true, platform: 'linux' }) }
+      catch (e) { console.log(e.message); process.exit(0) }
+      process.exit(1)
+    `], { cwd: root, env, encoding: 'utf8' })
+    assert.equal(offMac.status, 0, offMac.stderr)
+    assert.match(offMac.stdout, macOSMessage)
+    assert.equal(fs.readFileSync(osaPath, 'utf8'), osa)
+  } else {
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, macOSMessage)
+    assert.equal(fs.existsSync(osaPath), false)
+  }
   assert.notEqual(kit('handoff').status, 0, 'needs --brief')
   fs.rmSync(path.join(coord, 'HANDOFF.md'))
   r = kit('handoff', '--brief')
