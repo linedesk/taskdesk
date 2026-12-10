@@ -146,7 +146,14 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
                 if (c.secret != true) TextButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") tr("Run on computer") else tr("Run"), fontWeight = FontWeight.SemiBold) }
             }
         }
-        card.approval?.takeIf { it.done == null }?.let { ap -> Button(onClick = { a.openUrl(ap.url) }) { Text(ap.label?.let { tr("Approve: {label}", "label" to it) } ?: tr("Open the approval page")) } }
+        card.approval?.takeIf { it.done == null }?.let { ap ->
+            val clock = { ms: Double -> java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms.toLong())) }
+            if (ap.gone()) Text(tr("The request expired at {time}. Pick New request below for a fresh one.", "time" to clock(ap.expires ?: ap.expired ?: 0.0)), style = MaterialTheme.typography.bodySmall, color = p.warn)
+            else {
+                Button(onClick = { a.openUrl(ap.url) }) { Text(ap.label?.let { tr("Approve: {label}", "label" to it) } ?: tr("Open the approval page")) }
+                ap.expires?.let { Text(tr("Valid until {time}.", "time" to clock(it)), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+            }
+        }
         card.browser?.let { u -> LiveBrowserButton(u) { a.openBrowser(u) } }
         Links(card, a)
     }
@@ -236,7 +243,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?) {
         answer == null && e.answered != true -> tr("Not answered")
         answer == null -> tr("Answered")
         answer.picked.isNotEmpty() -> "→ " + answer.picked.joinToString(", ") { opts[it].label }
-        else -> tr("Answered in your message below")
+        else -> tr("You replied below")
     }
     Column(
         Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),

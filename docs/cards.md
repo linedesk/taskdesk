@@ -29,7 +29,7 @@ happened. There is no pinned dock and no Questions column: the open card is the 
 - **Past cards** stay where they were in the chat. An older done card folds to the summary's first sentence and the
   picked step(s) with the note; a click shows it whole (`DoneCard` in `web/Chat.tsx`, `doneAnswers` in `web/dock.ts`). The
   message that picked the step is not shown again as a bubble. A past question card (so the person sees how they interacted with the cards) folds to the
-  question and how it was answered: the picked option(s) with the note, "Answered in your message below" for a
+  question and how it was answered: the picked option(s) with the note, "You replied below" for a
   written answer, or "No longer needed · reason". A click shows the whole card with its options, the pick ticked, the
   note below (`AskCard`; `cardAnswers`/`readAnswer` in `web/dock.ts`). A message that only picked an option is not
   shown again as a bubble; a written answer stays a message. The iPhone does the same (`FoldedCard`, `PastAnswer`).
@@ -91,7 +91,7 @@ On the iPhone, the one place in a task that needs the person: pinned between the
   newest, then the next after an answer.
 - **iPhone: the dock sits between the chat and the reply box** (`ios/Taskdesk/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
-  pick with the note (or "Answered in your message below", or "No longer needed · reason"); a tap unfolds them.
+  pick with the note (or "You replied below", or "No longer needed · reason"); a tap unfolds them.
 - **The reply box answers the open card** (send its `askId`), also with a side question (see "One open card").
 
 ### Question card in the dock
@@ -119,7 +119,7 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 
 ### Approval cards (passkey)
 
-A card with `approval` ({url, label, check}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
+A card with `approval` ({url, label, check, expires | minutes}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
 another site: a production guard, a release OK, a shell window. The passkey belongs to that page's origin, so Taskdesk
 cannot sign itself; the page opens in a window of its own on the device the person uses.
 
@@ -132,9 +132,18 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   so the app raises it (`frontScript`) and first closes a window of the same request from an earlier click; iPhone: Safari's
   in-app view as a sheet (`ApprovalButton` in `Dock.swift`, SFSafariViewController: Safari's passkeys for that origin).
   The card shows on every device, so the person approves where they are.
-- Closes by itself: while the card is open Taskdesk asks `check` every 5 s (for 3 h); a 2xx answers the card
+- Closes by itself: while the card is open Taskdesk asks `check` (every 5 s for 3 h, then every minute); a 2xx answers the card
   (`approval.done`), the agent gets a message and goes on, and the window this device opened closes again (desktop app: the
   Chrome window on that page; iPhone: the sheet). The folded card reads "✓ Approved with your passkey".
+- The site's request has a life of its own (a production guard's shell request lasts an hour), and a card tapped later
+  would open a page with nothing to approve. The agent gives `expires` (ISO time) or `minutes` when the site says how long
+  a request lasts, and a `check` that answers **410 Gone** says the request ended. Taskdesk then marks the card
+  `approval.expired` (an activity row, no message to the agent: a new request now would run out too while nobody looks).
+  The card stays open; every client turns the passkey button off and says "The request expired at 09:00", and the
+  window this device opened closes. Every approval card has a second option **New request** (also without `expires` or
+  `check`: the person sees an empty page and taps it): it asks the agent for a fresh request and a new card. While the
+  request is valid the hint says "valid until 09:00". `check` is asked every 5 s for 3 h, then every minute while the
+  card is open.
 - The lists show a "Passkey" badge (`Task.approval`, kept by `syncAsking`); the push says "<label> waits for your
   passkey" and has no one-tap answer. The orchestrator never answers such a card.
 
@@ -179,11 +188,12 @@ Answer cards are gone):
   own: the text waits as a reply;
 - Q on the web opens the reply box as a question field that sends `wait` (the agent only answers, the task stays where
   it was); the reply box sends `continue`;
-- a turn that ends with plain text and shows no card (no question, done card or proposal on the screen; the task waits
-  as a reply, or for a card that is not shown) gets a small Archive under that text (web `replyArchiveOf` in `dock.ts`,
-  iPhone `replyArchive`): such chats often just end there, and a task under Needs you is never a dead end. E archives too.
-  A reply whose text asks the person something (a "?" outside code and links: "Should I merge it?") gets none: the
-  chat does not end there.
+- whenever the agent is idle (the task waits for the person, whatever its last turn was: a reply, also one that asks
+  something like "Which demo do you mean?", a stop, an error, a card that is not shown) and no card is open, the agent's
+  last text gets a small Archive under it (web `replyArchiveOf` in `dock.ts`, iPhone `replyArchive`, Android
+  `Cards.replyArchive`): such chats often just end there, and the person can always end a task in one click. An open
+  question card keeps the place to itself. E archives too, and the header's Archive is always there (web: in the quick
+  actions, or as its own icon with Later when the header is narrow or on a phone, `head-compact`).
 - a question in the reply box (`continue`, with a "?") that the agent only answers: the task goes back to its done card
   and the service stamps the message `asks`, so every client keeps the done card open under the answer (like Explain).
 

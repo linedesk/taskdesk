@@ -90,6 +90,7 @@ cat > "$PLIST" <<PL
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array><string>$NODE</string><string>$ROOT/server/index.ts</string></array>
+  <key>AssociatedBundleIdentifiers</key><array><string>dev.taskdesk.app</string></array>
   <key>WorkingDirectory</key><string>$ROOT</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -157,6 +158,37 @@ if [ "$(cat "$LOGINS_BIN.build" 2>/dev/null)" != "$LOGINS_STAMP" ] || [ ! -x "$L
     ok "Website logins: Touch ID on this Mac"
   else
     warn "Website logins: swiftc missing (xcode-select --install); logins on request stay on the iPhone"
+  fi
+fi
+
+# 1a''. The signed logins helper (docs/logins.md, "Bound to the signed helper"): each desktop release publishes the
+# helper signed with Taskdesk's Developer ID and its keychain group (scripts/mac-sign.mjs step 7). Its key lives in
+# that group, so no other program on this Mac can use it, and its Touch ID approvals count without the Computer
+# guard. The release whose zip names this checkout's helper source is fetched once and checked (signature, notarized
+# Developer ID, the group); the service prefers it (server/loginsmac.ts). Until a release has this source (a new
+# helper is released within the hour), a signed helper of before stays. TASKDESK_SIGNED_LOGINS=0 skips it.
+LOGINS_APP="$HOME/.taskdesk/bin/TaskdeskLogins.app"
+LOGINS_SHORT="$(printf %s "$LOGINS_STAMP" | cut -c1-12)"
+if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/dev/null)" != "$LOGINS_SHORT" ]; then
+  LARCH="$(uname -m)"; [ "$LARCH" = x86_64 ] && LARCH=x64
+  LNAME="TaskdeskLogins-$LOGINS_SHORT-darwin-$LARCH.zip"
+  LURL="$(curl -fsSL --max-time 20 "https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases?per_page=30" 2>/dev/null \
+    | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
+  if [ -n "$LURL" ]; then
+    LTMP="$(mktemp -d)"
+    if curl -fsSL --max-time 120 "$LURL" -o "$LTMP/h.zip" && ditto -x -k "$LTMP/h.zip" "$LTMP/x" \
+      && codesign --verify --strict "$LTMP/x/TaskdeskLogins.app" 2>/dev/null \
+      && codesign -dv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Identifier=dev.taskdesk.app.logins$' \
+      && codesign -dvv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Authority=Developer ID Application:' \
+      && codesign -d --entitlements - --xml "$LTMP/x/TaskdeskLogins.app" 2>/dev/null | grep -q 'dev.taskdesk.logins' \
+      && spctl -a -t exec -vv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q 'source=Notarized Developer ID'; then
+      rm -rf "$LOGINS_APP.new" && mv "$LTMP/x/TaskdeskLogins.app" "$LOGINS_APP.new" && rm -rf "$LOGINS_APP" && mv "$LOGINS_APP.new" "$LOGINS_APP"
+      printf '%s\n' "$LOGINS_SHORT" > "$LOGINS_APP.build"
+      ok "Website logins: Taskdesk's signed helper (its key stays with it)"
+    else
+      warn "Website logins: the signed helper of the release did not pass its checks; the one built here stays"
+    fi
+    rm -rf "$LTMP"
   fi
 fi
 

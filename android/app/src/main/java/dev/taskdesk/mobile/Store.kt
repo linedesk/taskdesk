@@ -77,6 +77,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         list = prefs.getBoolean("issueList", false),
         lane = runCatching { IssueRules.Lane.valueOf(prefs.getString("issueLane", null) ?: "") }.getOrDefault(IssueRules.Lane.PEOPLE),
         who = runCatching { IssueRules.Who.valueOf(prefs.getString("issueWho", null) ?: "") }.getOrDefault(IssueRules.Who.ALL),
+        order = runCatching { IssueRules.OrderBy.valueOf(prefs.getString("issueOrder", null) ?: "") }.getOrDefault(IssueRules.OrderBy.PRIORITY),
     ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
@@ -87,8 +88,12 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A connector's sign-in page sent the browser back (taskdesk://logins): the Connectors page shows how it went. */
     val loginReturn = MutableStateFlow<LoginReturn?>(null)
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
-    /** What another app shared to Taskdesk (the share sheet): it starts a new task with it. */
+    /** What New task opens with: a share sent to New task ("Share to…"), or a new task that did not start. */
     val shared = MutableStateFlow<Shared?>(null)
+    /** What another app shared to Taskdesk (the share sheet), while "Share to…" (ui/SharePickerScreen.kt) asks where it goes. */
+    val sharePick = MutableStateFlow<Shared?>(null)
+    /** A share sent into one of my tasks: that task's chat puts it into its reply box (ChatScreen `sharedIn`). */
+    val sharedInto = MutableStateFlow<Pair<String, Shared>?>(null)
     /** Settings › Behavior: open the next task in Needs you after Archive or a reminder (this device, off by default). */
     val autoNext = MutableStateFlow(prefs.getBoolean("autoNext", false))
     /** Settings › Bug reports: the sent reports and whether Taskdesk offers reports on errors. */
@@ -121,7 +126,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     enum class Tab { TASKS, TODOS, ISSUES, BROWSER, SETTINGS }
     data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
-    data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who)
+    data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY)
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
@@ -249,6 +254,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         // The demo answers /api/vault itself (its card payment asks for an approval).
         vault.start()
         if (poller?.isActive == true) return
+        // What the app knew before it went away is old: sends wait for the connection (Api.sendRaw) instead of being
+        // refused as view only, until a list load that waited and failed says the server is really away.
+        offline.value = false
         updating.value = true
         poller = viewModelScope.launch {
             // The phone changed networks (MeshNode.changed): load the list and the open chat at once and a few times
@@ -497,7 +505,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setIssueView(v: IssueView) {
         issueView.value = v
-        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).apply()
+        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).putString("issueOrder", v.order.name).apply()
     }
 
     fun loadIssues() {
@@ -604,8 +612,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Another app shared text or files (the share sheet): a new task with them. */
-    fun share(s: Shared) { shared.value = s }
+    /** Another app shared text or files (the share sheet): "Share to…" asks for New task or one of my tasks. */
+    fun share(s: Shared) { sharePick.value = s }
+    /** "Share to…" picked New task. */
+    fun shareToNew() { val s = sharePick.value ?: return; sharePick.value = null; shared.value = s }
+    /** "Share to…" picked one of my tasks: its chat opens with the share in the reply box. */
+    fun shareInto(id: String) {
+        val s = sharePick.value ?: return
+        sharePick.value = null
+        sharedInto.value = id to s
+        open(id)
+    }
 
     data class Toast(val text: String, val undo: (() -> Unit)? = null, val next: String? = null, val at: Long = System.currentTimeMillis())
 
@@ -928,6 +945,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         archiveMore.value = true
     }
 
+    /** The text and id of the last new task that did not start (`newTask`). */
+    private var keptNewTask: Pair<String, String>? = null
+
     private fun withStarting(list: List<TaskItem>): List<TaskItem> =
         starting.values.filter { s -> list.none { it.id == s.id } } + list
 
@@ -941,9 +961,12 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
         if (voice != null) { newVoiceTask(prompt, cwd, place, provider, model, files, voice, done); return }
-        val id = NewTaskRules.newId()
-        val now = System.currentTimeMillis().toDouble()
         val text = prompt.trim()
+        // The same text as a task that did not start keeps its id (and so its Idempotency-Key): if that one did start
+        // and only its answer was lost, the server answers with it instead of starting a second task (#984).
+        val id = keptNewTask?.takeIf { it.first == text && files.isEmpty() }?.second ?: NewTaskRules.newId()
+        keptNewTask = null
+        val now = System.currentTimeMillis().toDouble()
         starting[id] = TaskItem(id = id, title = NewTaskRules.title(text), cwd = if (cwd == "auto" || incognito) "~" else cwd, status = "working", busy = true, updatedAt = now, incognito = incognito.takeIf { it })
         tasks.value = withStarting(tasks.value)
         shared.value = null
@@ -958,9 +981,12 @@ class Store(app: Application) : AndroidViewModel(app) {
                 starting.remove(id)
                 refreshNow()
             } catch (e: Exception) {
+                // The answer may be what got lost: when the server knows the id, the task did start.
+                if (Api(p).taskExists(id) == true) { starting.remove(id); refreshNow(); return@launch }
                 starting.remove(id)
                 tasks.value = tasks.value.filter { it.id != id }
                 if (openTask.value == id) open(null)
+                if (files.isEmpty()) keptNewTask = text to id
                 notStarted.value = NotStarted(tr("The task did not start: {error}", "error" to (e.message ?: tr("no answer."))), Shared(prompt, files))
             }
         }

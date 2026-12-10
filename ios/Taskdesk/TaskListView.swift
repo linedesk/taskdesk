@@ -27,6 +27,10 @@ struct TaskListView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var section: Section4 = .input
     @State private var showNew = false
+    /// "Share to…" (SharePicker.swift): something another app shared, for New task or one of my tasks.
+    @State private var showShare = false
+    /// What "Share to…" picked, done once its sheet is gone (New task is a sheet of its own).
+    @State private var afterShare: (() -> Void)?
     @State private var showSettings = false
     @State private var showLogins = false
     @State private var showVault = false
@@ -159,12 +163,34 @@ struct TaskListView: View {
             if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
         }
         .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
-        // Text, links or files shared from another app (TaskdeskShare): New task with them, as on Android.
+        // Text, links or files shared from another app (TaskdeskShare): "Share to…" picks New task or one of my tasks,
+        // like WhatsApp's chat picker (as on Android). A share while New task is open goes into it (NewTaskView).
         .onChange(of: store.shared, initial: true) { _, s in
-            guard s != nil, !showNew else { return }
+            guard s != nil, !showNew, !showShare else { return }
             showSettings = false; showLogins = false; showVault = false; showMac = false
             tab = .tasks
-            showNew = true
+            showShare = true
+        }
+        .sheet(isPresented: $showShare, onDismiss: {
+            let then = afterShare
+            afterShare = nil
+            if let then { then() } else if store.shared != nil { store.dropShared() }
+        }) {
+            if let s = store.shared {
+                SharePicker(share: s, newTask: {
+                    afterShare = { showNew = true }
+                    showShare = false
+                }, into: { id in
+                    store.sharedInto = Store.SharedInto(task: id, draft: s)
+                    store.shared = nil
+                    afterShare = {
+                        section = chipOf(store.task(id)?.view ?? .input)
+                        open(id)
+                    }
+                    showShare = false
+                }, cancel: { showShare = false })
+                .environmentObject(store)
+            }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
@@ -412,11 +438,27 @@ struct TaskListView: View {
     @ViewBuilder private var rows: some View {
         picker
         if store.multiplayer { whoseFilter }
-        if store.updating {
+        if store.shadowing {
+            // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
+            ForEach(0 ..< 8, id: \.self) { i in
+                TaskRowSkeleton(index: i)
+                    .listRowBackground(Palette.surface)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
+            }
+            .transition(.opacity)
+        } else {
+            listRows
+        }
+    }
+
+    @ViewBuilder private var listRows: some View {
+        if !store.offline, let since = store.staleSince() {
+            StaleNote(since: since).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        } else if store.updating {
             Label(tr("Updating…"), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(Palette.inkMuted)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if store.offline {
-            OfflineNote().listRowBackground(Color.clear).listRowSeparator(.hidden)
+            OfflineNote(since: store.staleSince()).listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if let err = store.error {
             Label(err, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -571,6 +613,8 @@ struct TaskListView: View {
     @AppStorage("todoGroupFilter") private var todoFilter = "all"
     /// Folded headings of the to-do list (Overdue, Today, …), "|"-separated, on this device.
     @AppStorage("todoFoldedBuckets") private var foldedBuckets = ""
+    /// By due date (default) or by priority (web/todos.ts `todos:by`), on this device.
+    @AppStorage("todoGroupBy") private var todoBy = "due"
     /// Folded groups of the Bots section (a company, or "Bots" while there are no companies), "|"-separated, on this device.
     @AppStorage("botFoldedGroups") private var foldedBotGroups = ""
 
@@ -583,8 +627,18 @@ struct TaskListView: View {
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .listRowBackground(Color.clear).listRowSeparator(.hidden)
         let now = Date()
-        ForEach(TodoRules.buckets, id: \.self) { b in
-            let inB = rows.filter { TodoRules.bucket($0.due, now: now) == b }
+        let byPrio = todoBy == "priority"
+        if !rows.isEmpty {
+            Picker(tr("Group the to-dos"), selection: $todoBy) {
+                Text(tr("By due date")).tag("due")
+                Text(tr("By priority")).tag("priority")
+            }
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+        ForEach(byPrio ? TodoRules.prioBuckets : TodoRules.buckets, id: \.self) { b in
+            let inB = rows.filter { (byPrio ? TodoRules.prioBucket($0.priority) : TodoRules.bucket($0.due, now: now)) == b }
             if !inB.isEmpty {
                 let folded = foldedBuckets.split(separator: "|").contains { $0 == b }
                 Button {
@@ -600,7 +654,7 @@ struct TaskListView: View {
                         if folded { Text("\(inB.count)").font(.caption) }
                         Spacer()
                     }
-                    .foregroundStyle(b == "Overdue" ? Palette.danger : Palette.inkFaint)
+                    .foregroundStyle(b == "Overdue" || b == "Urgent" ? Palette.danger : Palette.inkFaint)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -725,6 +779,25 @@ struct TaskListView: View {
         let d = UserDefaults.standard
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
+        // `-demoShare <text>` (with `-demoShareFile <path>`): "Share to…" as after a share from another app; `-demoShareInto
+        // <task id>` then picks that task (SHOTS_ONLY=share).
+        if let text = d.string(forKey: "demoShare"), store.shared == nil {
+            var files: [URL] = []
+            if let f = d.string(forKey: "demoShareFile") {
+                let to = FileManager.default.temporaryDirectory.appendingPathComponent((f as NSString).lastPathComponent)
+                try? FileManager.default.removeItem(at: to)
+                if (try? FileManager.default.copyItem(at: URL(fileURLWithPath: f), to: to)) != nil { files.append(to) }
+            }
+            let share = Store.SharedDraft(text: text, files: files)
+            if let id = d.string(forKey: "demoShareInto") {
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    store.sharedInto = Store.SharedInto(task: id, draft: share)
+                    section = chipOf(store.task(id)?.view ?? .input)
+                    open(id)
+                }
+            } else { store.shared = share }
+        }
         // `-demoCloseWatch 1`: the open task closes when the file `demoCloseNow` turns up in the app's tmp folder, as back,
         // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes); the file
         // `demoTabNow` switches the tab.
@@ -816,7 +889,7 @@ struct TaskListView: View {
         }
             .listRowBackground(rowCard(t.id))
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
-            .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + 38 }
+            .listRowSeparator(.hidden)
             .swipeActions(edge: .trailing) {
                 if !own {
                     EmptyView()

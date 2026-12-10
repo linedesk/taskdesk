@@ -14,7 +14,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
-import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
@@ -22,18 +22,20 @@ import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
-import { jsonCached, requestUrl } from './routes/router.ts';
+import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
+import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
 import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
-import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel } from './pwstore.ts';
-import { failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
+import { macSignedKey, failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
+import { shareToPhone } from './computerkey.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
-import { approveOnPhone } from './itemsonmac.ts';
+import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
 import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
 
@@ -373,7 +375,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       const g = macGuardShown(ctx.person);
       const queued = unpairQueued(ctx.person);
       const platform = new URL(req.url ?? '/', 'http://x').searchParams.get('platform') === 'android' ? 'android' : 'ios';
-      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? phoneView(person) : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? (macKeyOf(person)?.publicKey ?? null) : null } });
+      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null } });
     }
     // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
     if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
@@ -440,7 +442,14 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       }
       // The paired Mac's logins key (right after the pairing): the phone signed it (Face ID) and sealed the on-request
       // tokens to it itself.
-      if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'approve') return json(res, 200, { mac: setMacKey(person, { publicKey: body.publicKey, text: body.text, signature: body.signature, sealed: body.sealed }) });
+      if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'approve') {
+        const mac = setMacKey(person, { publicKey: body.publicKey, text: body.text, signature: body.signature, sealed: body.sealed });
+        // Linking: the phone's own vault copies, sealed to the computer key on the phone (newer phone apps), and the
+        // computer's vaults the phone has no copy of yet (one Touch ID on the computer).
+        const kept = setKeepMac(person, body.keep);
+        void shareToPhone(person, true);
+        return json(res, 200, { mac, kept });
+      }
       if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'remove') {
         const ok = removeMacKey(person);
         dismissAllOnMac(person);
@@ -471,7 +480,10 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       // A Taskdesk vault goes with the vault itself (Settings › Passwords), never as a website-logins entry.
       if (parts.length === 4 && parts[3] === 'remove') {
         if (isOwnVault(person, body.vault)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords.' });
-        return json(res, 200, { ok: removeVault(person, body.vault) });
+        const ok = removeVault(person, body.vault);
+        // The computer forgets its token for it too (now, or when it connects next).
+        if (ok && typeof body.vault === 'string') forgetOnMac(person, [body.vault]);
+        return json(res, 200, { ok });
       }
       if (parts.length === 5 && parts[4] === 'approve') return json(res, 200, { grant: await approveOnPhone(person, parts[3], body as Record<string, unknown>) });
       if (parts.length === 5 && parts[4] === 'deny') return json(res, 200, { grant: denyLogin(person, parts[3]) });
@@ -539,6 +551,8 @@ export async function previewCtx(req: http.IncomingMessage, whois: Whois): Promi
 export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = tailscaleWhois): http.RequestListener {
   return (req, res) => {
     if (!fromTailnet(req)) return void req.socket.destroy();
+    // Before anything awaits: the body's hash, so a repeated send with another body is told apart (idempotency.ts).
+    if (req.headers['idempotency-key']) tapBody(req);
     const url = requestUrl(req);
     if (!url) return void res.writeHead(400).end();
     // A task's files in the phone's web view (preview.ts): a web view cannot send the bearer token with a page's
@@ -559,6 +573,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
     mobileCtxFor(req, whois)
       .then((ctx) => {
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });
+        // Tells the phone this server dedups repeated sends (idempotency.ts), so it may send a lost one again.
+        res.setHeader(IDEMPOTENT_SERVER_HEADER, '1');
         if (!(url.pathname.startsWith('/api/push/remove'))) notePhoneSeen(ctx.person);
         const limit = url.pathname === '/api/dictate' || url.pathname === '/api/voice' ? AUDIO_LIMIT : url.pathname === '/api/upload' ? UPLOAD_LIMIT : BODY_LIMIT;
         if (Number(req.headers['content-length'] ?? 0) > limit) return json(res, 413, { error: 'Too large' });
@@ -568,7 +584,9 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
         // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
         const listed = (t: Task) => { const s = slimTask(t); const preview = previewOf(t); return preview ? { ...s, preview } : s; };
-        if (url.pathname === '/api/tasks' && method === 'GET') return void jsonCached(req, res, listOf(shownTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
+        // Built once per change of a task (store.ts tasksVersion) for all phones: they poll every 4 s each. The
+        // previews follow the task's changes too (push.ts previewOf, cached by updatedAt).
+        if (url.pathname === '/api/tasks' && method === 'GET') return void jsonCachedBy(req, res, `phone|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(shownTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const page = archivePage(shownTasks(), archiveQuery(url));
           return void jsonCached(req, res, { tasks: page.tasks.map(listed), next: page.next });
@@ -585,10 +603,14 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
           return json(res, 200, slimEvents(getEvents(task.id)));
         }
-        if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
-        if (parts[0] === 'api' && parts[1] === 'vault' && parts.length <= 5) return vaultRoute(ctx, req, res, method, parts);
-        if (!allowed(method, parts)) return json(res, 404, { error: 'Not found' });
-        return Promise.resolve(api(ctx, req, res, url));
+        // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
+        // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
+        return idempotent(ctx.person ?? '', req, res, () => {
+          if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
+          if (parts[0] === 'api' && parts[1] === 'vault' && parts.length <= 5) return vaultRoute(ctx, req, res, method, parts);
+          if (!allowed(method, parts)) return json(res, 404, { error: 'Not found' });
+          return api(ctx, req, res, url);
+        });
       })
       .catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
   };

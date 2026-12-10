@@ -356,5 +356,19 @@
   "{n} of {total}": "{n} von {total}",
   "{open} open, {fixed} fixed": "{open} offen, {fixed} behoben",
   "{share} of cost": "{share} der Kosten",
-  "{time} before": "{time} vorher"
+  "{time} before": "{time} vorher",
+  "Ordering": "Reihenfolge",
+  "Manual": "Manuell",
+  "Due date": "Fälligkeit",
+  "Created": "Erstellt",
+  "Updated": "Geändert",
+  "Group the to-dos": "To-dos gruppieren",
+  "By due date": "Nach Fälligkeit",
+  "By priority": "Nach Priorität",
+  "Share to…": "Teilen mit…",
+  "Search tasks": "Aufgaben suchen",
+  "Add to a task": "Zu einer Aufgabe hinzufügen",
+  "No task matches “{query}”.": "Keine Aufgabe passt zu „{query}“.",
+  "1 file": "1 Datei",
+  "{count} files": "{count} Dateien"
 }

@@ -64,6 +64,8 @@ import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
 import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
+import { triggerDetail } from "./modeloptions.ts";
+import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
@@ -78,6 +80,7 @@ import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
+import { ProviderWizard } from "./ProviderWizard.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -93,7 +96,7 @@ import { autoHideMs, ended, serverBefore, serverFeed, type ServerBefore, type Up
 import { Toast, type ToastState } from "./Toast.tsx";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
-import { FEATURES, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
+import { FEATURES, featureOfSection, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -103,14 +106,16 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { WHO } from "./issues.ts";
+import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
+import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
+import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
+import { MailCompose } from "./MailCompose.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
@@ -152,6 +157,8 @@ type DesktopUpdater = {
   setUpdateChannel?: (c: UpdateChannel) => Promise<UpdateChannel | null>;
   updateProgress?: () => Promise<UpdateFeed | null>;
   onUpdateProgress?: (cb: (p: UpdateFeed | null) => void) => () => void;
+  /** This app's version as a person reads it, "0.3.3 (build 195)" (electron/appversion.cjs). */
+  appVersion?: () => Promise<{ version: string; build: number | null; label: string } | null>;
 };
 const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater }).taskdeskApp;
 const macUpdater = () => desktopUpdater()?.updateNow;
@@ -170,7 +177,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { behindLabel, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 
@@ -182,7 +189,7 @@ const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 // Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
-type ServerApp = { changeServer?: () => Promise<boolean> };
+type ServerApp = { changeServer?: () => Promise<boolean>; openCreateServer?: (preset: { provider?: string; size?: string }) => Promise<boolean> };
 const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
 const changeServer = () => void changeServerApp()?.();
 // Private sessions (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
@@ -303,6 +310,17 @@ export function App() {
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
   const tasks = useMemo(() => forLists(tasksAll.filter((t) => !t.channel || (t.channel === "inbox" && t.listed))), [tasksAll]);
+  // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
+  // as in the task lists (the wave while it works, "?" when it is their turn); none for an untouched or archived session.
+  const inboxMark = useCallback(
+    (id: string) => {
+      const t = tasksAll.find((x) => x.id === id);
+      if (!t?.listed || t.status === "archived") return null;
+      const m = rowMark(t, viewOf(t, Date.now()), needsYou(t));
+      return m === "archived" || m === "idle" ? null : m;
+    },
+    [tasksAll],
+  );
   const [loaded, setLoaded] = useState(false);
   // Tab and open task survive a reload (a new UI build reloads the page): the person stays where they were.
   const [tabRaw, setTab] = useState<View>(() => {
@@ -387,6 +405,8 @@ export function App() {
   const [help, setHelp] = useState(false);
   // Report a bug (web/BugReport.tsx): open with its picture, taken before the dialog shows.
   const [report, setReport] = useState<ReportOpen | null>(null);
+  // The add-provider wizard (ProviderWizard.tsx), from ⌘K and the model picker's +.
+  const [addingProvider, setAddingProvider] = useState(false);
   const openReport = useCallback(async (o: { task?: string | null; offer?: string | null; kind?: "bug" | "idea" } = {}) => {
     const desktopShot = !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture;
     // The desktop app pictures the whole window, so the dialog waits for it; the web draws the page without the dialog.
@@ -531,7 +551,7 @@ export function App() {
   const [keepAwake, setKeepAwake] = useState(true);
   // Below keep awake: also for the server's sessions here, and for computer use (a lease, server/awakelease.ts).
   const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
-  // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Chrome next to the app, no Electron menu.
+  // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Electron menu.
   const [server, setServer] = useState(false);
   // Private sessions (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
   const [privateSide, setPrivateSide] = useState(false);
@@ -630,10 +650,16 @@ export function App() {
   // first vault could never be made: whoever goes there (Settings, the setup checklist's "Open passwords", a link, ⌘K,
   // an agent's "Settings › Passwords") turns it on instead of landing on General.
   const pwEntry = passwordsEntry(server, passwordsOn);
+  // The Inbox and the messengers are the same: a module that is off has no page in the lists, so whoever goes there (a
+  // link, the setup list, ⌘K, a key, an agent's "Settings › WhatsApp") turns it on: an off module is never a dead end.
   const routeSection = route.page === "settings" ? route.section : null;
+  const routeFeature = route.page === "inbox" ? ("inbox" as const) : routeSection ? featureOfSection(routeSection) : null;
+  const routeFeatureOn = routeFeature ? featOn(routeFeature) : true;
   useEffect(() => {
-    if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
-  }, [server, featuresLoaded, routeSection, passwordsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!featuresLoaded || !routeFeature || routeFeatureOn) return;
+    if (routeFeature === "passwords" && !server) return;
+    setFeature(routeFeature, true);
+  }, [server, featuresLoaded, routeFeature, routeFeatureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -911,6 +937,18 @@ export function App() {
     setTimeout(() => composerRef.current?.focus(), 0);
   }, []);
   const closeComposer = useCallback(() => setComposing(false), []);
+  // ⌘⇧M / ⌘⇧E while the reply box is folded: open it, then its model picker (ModelPicker.tsx handles them once open).
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (composing || !selected || !(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.code !== "KeyM" && e.code !== "KeyE")) return;
+      e.preventDefault();
+      openComposer();
+      const ev = e.code === "KeyE" ? OPEN_MODEL_EFFORT : OPEN_MODEL_PICKER;
+      setTimeout(() => window.dispatchEvent(new Event(ev)), 50);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [composing, selected, openComposer]);
   // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
   const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
@@ -1117,6 +1155,11 @@ export function App() {
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
   const [localVersion, setLocalVersion] = useState<(VersionInfo & { channel?: UpdateChannel }) | null>(null);
+  // The desktop app's own version (Settings › Care › Version), the same name as the server's: "0.3.3 (build 195)".
+  const [desktopVersion, setDesktopVersion] = useState<{ version: string; build: number | null } | null>(null);
+  useEffect(() => {
+    desktopUpdater()?.appVersion?.().then((v) => setDesktopVersion(v ?? null)).catch(() => {});
+  }, []);
   useEffect(() => {
     if (server) return;
     const load = () => api.version().then(setLocalVersion).catch(() => {});
@@ -1935,8 +1978,10 @@ export function App() {
     const connect = () => {
       if (retry) clearTimeout(retry);
       retry = null;
-      ws = new WebSocket(wsUrl("/ws"));
+      ws = new WebSocket(wsUrl("/ws?batch=1"));
       ws.onopen = () => {
+        // Reached the service once: the desktop app stops waiting to show its start page (electron/connect.cjs afterLoad).
+        document.documentElement.dataset.live = "1";
         attempt = 0;
         since = null;
         lastMsg = Date.now();
@@ -1955,7 +2000,12 @@ export function App() {
       ws.onclose = lost;
       ws.onmessage = (e) => {
         lastMsg = Date.now();
-        const msg = JSON.parse(e.data);
+        // `?batch=1` (server/index.ts): the messages of a few dozen ms come as one array, handled in order in one go.
+        const data = JSON.parse(e.data);
+        for (const msg of Array.isArray(data) ? data : [data]) onMessage(msg);
+      };
+      // A live message as the service sends it (JSON.parse gave `any` here before, too).
+      const onMessage = (msg: any) => {
         if (msg.type === "hb") {
           heartbeats = true;
           return;
@@ -2027,6 +2077,11 @@ export function App() {
         } else if (msg.type === "mac") {
           // My Mac connected, left, asks to be paired, or the allow list changed (server/macchannel.ts).
           window.dispatchEvent(new Event(MAC_EVENT));
+        } else if (msg.type === "create-server") {
+          // The setup agent opens "Create my server" (routes/setup.ts): only the desktop app has that page.
+          const open = (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.openCreateServer;
+          if (open) void open(msg.preset ?? {}).catch(() => {});
+          else if (inElectron) flashRef.current(tr("Create my server needs a newer desktop app: update it (⇧U)"));
         } else if (msg.type === "chromebridge") {
           // My Chrome extension connected, disconnected, or tab claims changed (server/chromebridge.ts).
           window.dispatchEvent(new Event(CHROME_BRIDGE_EVENT));
@@ -3179,12 +3234,47 @@ export function App() {
           showTodos();
         },
       })),
+      // The To-dos page's Display (web/issues.ts; D on the page opens it): ordering by one field (more keys in the
+      // popover) and the grouping of the layout on screen, saved and sent to the page.
+      {
+        id: "todos-display",
+        label: tr("To-dos: display options (layout, grouping, ordering)"),
+        group: "Tasks",
+        keys: "D",
+        hint: tr("On the To-dos page"),
+        run: () => {
+          showTodos();
+          setTimeout(() => window.dispatchEvent(new Event(TODOS_DISPLAY)), 0);
+        },
+      },
+      ...ORDER_FIELDS.map((o) => ({
+        id: `todos-order-${o.id}`,
+        label: tr("To-dos: order by {name}", { name: tr(o.name).toLowerCase() }),
+        group: "Tasks",
+        run: () => {
+          store.set("issues:orderBy", o.id);
+          store.set("issues:orderDir", "asc");
+          window.dispatchEvent(new CustomEvent(TODOS_ORDER, { detail: o.id }));
+          showTodos();
+        },
+      })),
+      ...GROUPINGS.map((g) => ({
+        id: `todos-group-${g.id}`,
+        label: g.id === "none" ? tr("To-dos: no grouping") : tr("To-dos: group by {name}", { name: tr(g.name).toLowerCase() }),
+        group: "Tasks",
+        run: () => {
+          // The layout on screen takes it (the board has no "no grouping": the list shows then).
+          if (store.get("issues:view") === "board" && g.id !== "none") store.set("issues:boardBy", g.id);
+          else (store.set("issues:listBy", g.id), store.set("issues:view", "list"));
+          window.dispatchEvent(new CustomEvent(TODOS_GROUP, { detail: g.id }));
+          showTodos();
+        },
+      })),
       {
         id: "inbox",
         label: tr("Inbox: mail and chats"),
         group: "Tasks",
         keys: "G M",
-        when: inboxOn,
         run: () => showInbox(),
       },
       {
@@ -3519,9 +3609,21 @@ export function App() {
         id: "model",
         label: tr("Model…"),
         group: "This task",
+        keys: "⌘ ⇧ M",
         when: !!task,
         hint: task ? models.taskLabel(task) : undefined,
-        run: () => !denied(task, "model") && setTaskModel(true),
+        // The picker lives in the reply box: open it first, then the picker once it is there.
+        run: () => { if (denied(task, "model")) return; openComposer(); setTimeout(() => window.dispatchEvent(new Event(OPEN_MODEL_PICKER)), 50); },
+      },
+      {
+        id: "effort",
+        label: tr("Reasoning…"),
+        group: "This task",
+        keys: "⌘ ⇧ E",
+        hint: task ? tr(triggerDetail(optionsOf(models.models, models.providers, { provider: task.provider || "claude", model: task.model }), task.traits) || "Default") : undefined,
+        when: !!task && optionsOf(models.models, models.providers, { provider: task.provider || "claude", model: task.model }).length > 0,
+        // The picker lives in the reply box: open it first, then the picker once it is there.
+        run: () => { if (denied(task, "model")) return; openComposer(); setTimeout(() => window.dispatchEvent(new Event(OPEN_MODEL_EFFORT)), 50); },
       },
       {
         id: "place",
@@ -3634,6 +3736,13 @@ export function App() {
               group: "Taskdesk",
               hint: tr("An export file of another password manager (Settings › Passwords, I there)"),
               run: () => (setSettings("passwords"), vaultAction("import")),
+            },
+            {
+              id: "vault-computer",
+              label: tr("Set up this computer for passwords"),
+              group: "Taskdesk",
+              hint: tr("Its own key for your vaults, approves with Touch ID; linked with your phone, both show the same vaults (Settings › Passwords, C there)"),
+              run: () => (setSettings("passwords"), vaultAction("computer")),
             },
             {
               id: "dictation-install",
@@ -3802,11 +3911,11 @@ export function App() {
       {
         id: "add-provider",
         label: tr("Add a provider…"),
-        hint: tr("Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio"),
+        hint: tr("Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI and other coding agents"),
         group: "Taskdesk",
-        // Multiplayer: ⇧A shows the team's Claude accounts; P opens the providers, where A adds one.
-        keys: mp ? "⇧ A, P, A" : "⇧ A, A",
-        run: () => (mp ? setProviders(true) : setAccounts(true)),
+        // The wizard at once; in Settings › Models (⇧A) A opens the same.
+        keys: "⇧ A, A",
+        run: () => setAddingProvider(true),
       },
       {
         id: "update",
@@ -4010,6 +4119,16 @@ export function App() {
         run: installMacApp,
       },
       {
+        // Extra usage and free limit resets have no API: they are on claude.ai's usage page (default browser).
+        id: "claude-more-usage",
+        label: tr("Get more Claude usage…"),
+        group: "AI",
+        keys: undefined,
+        when: true,
+        hint: tr("claude.ai › Settings › Usage: extra usage and limit resets"),
+        run: () => void window.open("https://claude.ai/settings/usage", "_blank", "noreferrer"),
+      },
+      {
         id: "report-bug",
         label: task ? tr("Report a bug in this task…") : tr("Report a bug…"),
         group: "Taskdesk",
@@ -4060,7 +4179,7 @@ export function App() {
         group: "Taskdesk",
         keys: "⇧ H",
         hint: wa?.linked ? waStateText(wa).text : tr("Talk to your agent from WhatsApp"),
-        when: waOn && assistantOn,
+        when: waOn,
         run: () => setSettings("whatsapp"),
       },
       {
@@ -4069,7 +4188,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: tg?.linked ? tr("Your agent's Telegram bot") : tr("Talk to your agent from Telegram"),
-        when: !!tg && assistantOn,
+        when: !!tg,
         run: () => setSettings("telegram"),
       },
       {
@@ -4078,7 +4197,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: sl?.linked ? tr("Your agent's Slack app") : tr("Talk to your agent from Slack"),
-        when: !!sl && assistantOn,
+        when: !!sl,
         run: () => setSettings("slack"),
       },
       {
@@ -4087,7 +4206,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: dc?.linked ? tr("Your agent's Discord bot") : tr("Talk to your agent from Discord"),
-        when: !!dc && assistantOn,
+        when: !!dc,
         run: () => setSettings("discord"),
       },
       {
@@ -4096,7 +4215,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: em?.linked ? tr("Your agent's mailbox") : tr("Talk to your agent by email"),
-        when: !!em && assistantOn,
+        when: !!em,
         run: () => setSettings("email"),
       },
       {
@@ -4526,6 +4645,9 @@ export function App() {
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
           (document.activeElement as HTMLElement).blur();
+        // An inbox conversation opened as a task (task list, Next task): Esc goes back to the Inbox, like its Inbox button
+        // says. InboxThreadPane leaves Esc to this chain then, so the reply box, a quote and dialogs close first.
+        else if (taskThread && !inboxThread && !document.querySelector(".scrim")) go({ page: "inbox" }, true);
         return;
       }
       // Z undoes in Settings too (a switch, a pick there), as long as no dialog is open over it.
@@ -4586,7 +4708,7 @@ export function App() {
           setSettings("load");
           return;
         }
-        if (k === "m" && inboxOn) {
+        if (k === "m") {
           e.preventDefault();
           showInbox();
           return;
@@ -4622,7 +4744,7 @@ export function App() {
       else if (sk === "D" && server) act(() => setMacOpen(true));
       else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
-      else if (sk === "H" && waOn && assistantOn) act(() => setSettings("whatsapp"));
+      else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
       else if (sk === "S") act(() => openSetupTask());
       else if (sk === "N" && botsShown) act(() => setHire({}));
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
@@ -4680,6 +4802,9 @@ export function App() {
     devOn,
     toggleSide,
     navGo,
+    taskThread,
+    inboxThread,
+    go,
     phone,
     togglePreview,
     showSide,
@@ -5046,6 +5171,20 @@ export function App() {
                       )}
                     </SetRow>
                   )}
+                  {(() => {
+                    // One version name on every platform (docs/RELEASING.md, "Version names"): the server's (or this
+                    // computer's) Taskdesk with the commit it runs, and this desktop app's with its build.
+                    const v = server ? srvUpdate?.version : localVersion;
+                    const running = serverVersionLabel(v?.version, v?.commit);
+                    const app = desktopVersion ? appVersionLabel(desktopVersion.version, desktopVersion.build) : null;
+                    if (!running && !app) return null;
+                    return (
+                      <SetRow label={tr("Version")} tip={tr("The Taskdesk version: the same on the server, the desktop app and the phone apps; the build counts up per platform")}>
+                        {running && <code>{server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })}</code>}
+                        {app && <code>{tr("Desktop app {version}", { version: app })}</code>}
+                      </SetRow>
+                    );
+                  })()}
                   {!server && localVersion?.channel && (
                     <ChannelPicker
                       value={localVersion.channel}
@@ -5415,6 +5554,7 @@ export function App() {
       now={now}
       onOpen={(id) => go({ page: "inbox", thread: id })}
       flash={flash}
+      markOf={inboxMark}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
     <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
@@ -5446,7 +5586,11 @@ export function App() {
       .map((t) => ({ id: `pr-task:${t.id}`, label: t.title, group: "Tasks", hint: (t.prs ?? []).filter((p) => hasPr([p], pr)).join(", ") }));
   };
   const paletteExtra = (q: string): PaletteCommand[] => [...prTaskCommands(q), ...settingCommands(q)];
+  // ⌘K in the Inbox (inboxcommands.ts): the commands for the selected conversation come first, each with its key.
+  const paletteCommands = (): PaletteCommand[] =>
+    inboxPage ? [...inboxCommands(inboxSel()).map((c) => ({ id: `inbox:${c.act}`, label: c.label, group: tr("Inbox"), keys: c.keys, hint: c.hint })), ...commands] : commands;
   const runPalette = (id: string) => {
+    if (id.startsWith("inbox:")) return void window.dispatchEvent(new CustomEvent(INBOX_ACT, { detail: id.slice("inbox:".length) }));
     if (id.startsWith("pr-task:")) {
       const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));
       if (!t) return;
@@ -6140,9 +6284,12 @@ export function App() {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
-            if (id === "passwords" && server && !passwordsOn) {
-              setFeature("passwords", true);
-              setSettings("passwords");
+            // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
+            const f = featureOfSection(id);
+            const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;
+            if (f && offered && !featOn(f)) {
+              setFeature(f, true);
+              setSettings(id as SettingsId);
               return true;
             }
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
@@ -6170,6 +6317,7 @@ export function App() {
         </SidePane>
       )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
+      {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
       {report && (
         <BugReport
           open={report}
@@ -6239,9 +6387,10 @@ export function App() {
           }}
         />
       )}
+      {inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {palette && (
         <CommandPalette
-          commands={commands}
+          commands={paletteCommands()}
           extra={paletteExtra}
           onRun={runPalette}
           onClose={() => setPalette(false)}

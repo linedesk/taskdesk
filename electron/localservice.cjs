@@ -97,6 +97,10 @@ function serviceEnv({ bundle, home, port = DEFAULT_PORT, version, base = {}, pla
   return env;
 }
 
+// The app's bundle id: macOS' Login Items and its "can run in the background" notice then name the job Taskdesk, with
+// its icon, instead of the signer of the bundled node ("Node.js Foundation").
+const APP_ID = 'dev.taskdesk.app';
+
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** The launchd job of the app's service (the same label and log as install.sh's, ~/.taskdesk/service.log). */
@@ -111,6 +115,7 @@ function launchdPlist({ bundle, env, home }) {
 <plist version="1.0"><dict>
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array><string>${xml(bundle.node)}</string><string>${xml(bundle.index)}</string></array>
+  <key>AssociatedBundleIdentifiers</key><array><string>${APP_ID}</string></array>
   <key>WorkingDirectory</key><string>${xml(bundle.root)}</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -177,7 +182,10 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   const fsx = deps.fs || fs;
   const port = portOf(url);
   const helpers = {};
-  for (const [k, f] of [['guard', 'taskdesk-guard'], ['logins', 'taskdesk-logins']]) {
+  // The logins helper is a signed bundle (its keychain group binds the key to it, docs/logins.md); an older build had a
+  // plain binary.
+  for (const [k, f] of [['guard', 'taskdesk-guard'], ['logins', 'TaskdeskLogins.app/Contents/MacOS/taskdesk-logins'], ['logins', 'taskdesk-logins']]) {
+    if (helpers[k]) continue;
     const p = path.join(bundle.bin, f);
     if (platform === 'darwin' && fsx.existsSync(p)) helpers[k] = p;
   }

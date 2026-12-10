@@ -119,14 +119,12 @@ struct TaskDetailView: View {
         guard let last = events.lastIndex(where: { $0.kind == "user" && $0.explain != true && $0.by != "system" && $0.by != "orchestrator" && $0.voice?.state == "pending" }) else { return [] }
         return Set(events[..<last].filter { $0.kind == "ask" && $0.answered != true && $0.closed == nil && $0.proposal == nil }.map(\.id))
     }
-    /// A turn that ended with plain text and no card shows: a small Archive under it, since the chat often just ends
-    /// there. Also when the task waits for a done card or a question that is not on the screen: never a dead end. A
-    /// reply whose text asks the person something gets none (web/dock.ts `replyArchiveOf`).
+    /// The agent is idle and no card is open: a small Archive under its last text, whatever the turn ended with (a
+    /// reply, also one that asks something, a stop, an error, a card not on the screen), so the person can always end
+    /// the task in one click; an open question card keeps the place to itself (web/dock.ts `replyArchiveOf`).
     private var replyArchive: Bool {
-        guard own, !isWorking, task?.status == "input", ["reply", "done", "ask"].contains(task?.pending ?? ""), openAsks.isEmpty, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
-        guard let last = events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) }), last.kind == "assistant" else { return false }
-        // A reply that asks the person something is not an end: no Archive yet.
-        return !(task?.pending == "reply" && PastAnswer.asksSomething(last.text ?? ""))
+        guard own, !isWorking, task?.status == "input", openAsks.isEmpty, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
+        return events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
     }
 
     // MARK: The dock (docs/cards.md §1)
@@ -318,9 +316,6 @@ struct TaskDetailView: View {
                 // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
                 VStack(alignment: .leading, spacing: 14) {
                     Color.clear.frame(height: 0).id("top")
-                    if let t = task, let brief = t.brief {
-                        Text(brief).font(.footnote).foregroundStyle(Palette.inkFaint).padding(.bottom, 2)
-                    }
                     if showSkeleton { ChatSkeleton().transition(.opacity) }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
@@ -679,6 +674,19 @@ struct TaskDetailView: View {
         }
         .onChange(of: draft) { _, t in Drafts.set(taskId, t) }
         .onChange(of: quote) { _, q in QuoteDrafts.set(taskId, q) }
+        // Shared into this task ("Share to…", SharePicker.swift): the files attached, the text in the box, ready for my message.
+        .onChange(of: store.sharedInto, initial: true) { _, s in takeShared(s) }
+    }
+
+    private func takeShared(_ s: Store.SharedInto?) {
+        guard let s, s.task == taskId else { return }
+        store.sharedInto = nil
+        if !s.draft.text.isEmpty { draft = draft.isEmpty ? s.draft.text : draft + "\n\n" + s.draft.text }
+        if !s.draft.files.isEmpty {
+            files.addFiles(s.draft.files, api: store.api)
+            for f in s.draft.files { try? FileManager.default.removeItem(at: f) }
+        }
+        focused = true
     }
 
     // MARK: Reply to one message (Quote.swift)
@@ -719,7 +727,10 @@ struct TaskDetailView: View {
                 Text(now.text).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 if let step = now.stepText { Text("· \(step)").font(.caption).foregroundStyle(Palette.inkFaint).fixedSize() }
             } else {
-                Text(busy ? tr("Working…") : tr("Waiting for the orchestrator…")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                // Between turns: a message no turn has picked up yet (a new task) is a turn starting; after the
+                // agent's own text it is the orchestrator deciding (web Chat.tsx `turnStarting`).
+                let starting = events.last(where: { ["user", "assistant", "ask", "done", "tool"].contains($0.kind) }).map { $0.kind == "user" } ?? true
+                Text(busy ? tr("Working…") : starting ? tr("Starting…") : tr("Waiting for the orchestrator…")).font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             Spacer(minLength: 6)
             if task?.placeWait != nil, task?.busy != true {
@@ -1398,6 +1409,8 @@ struct TaskDetailView: View {
             error = nil
         } catch {
             if error is DecodingError { ErrorLog.add("Chat did not decode: \(error)") }
+            // A load the view itself ended (it closed) is no failure.
+            if error is CancellationError { return }
             self.error = error.localizedDescription
         }
     }
@@ -1848,7 +1861,7 @@ struct AskCard: View {
                             .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
                     }
                 } else {
-                    Text(tr("Answered in your message below")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                    Text(tr("You replied below")).font(.footnote).foregroundStyle(Palette.inkMuted)
                 }
             }
             // Video, links and commands stay after the answer, as on the Mac; only the answer buttons go.

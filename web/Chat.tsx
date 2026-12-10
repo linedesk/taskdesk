@@ -32,7 +32,7 @@ import { widgetVersions } from "./widget.ts";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { ModelLabel, providerCan, useModels } from "./Models.tsx";
+import { providerCan, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
@@ -45,6 +45,7 @@ import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
+import { ModelTrigger } from "./ModelPicker.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
@@ -611,7 +612,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // Artifacts get their own card above.
   const links = all.filter((l) => !isArtifact(l.url));
   if (!links.length) return null;
-  // Server mode: a click asks where to open the link (the server browser or Chrome on this device), unless the
+  // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
   // person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
@@ -809,7 +810,7 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   // A written answer stays a message of its own, right below the card.
-  return <div className="fold-answer muted">{tr("Answered in your message below")}</div>;
+  return <div className="fold-answer muted">{tr("You replied below")}</div>;
 }
 
 /** A question card that is no longer open (answered or closed): it stays in the chat, folded to the question and what
@@ -1877,8 +1878,8 @@ export function Chat(props: {
     }
   };
   // Instant: the message goes from the chat at once (App's onCancelQueued); a failed call brings it back.
-  // Send now answers at once: the message shows "Sent now" (no spinner, no wait for the call) until the agent reads it
-  // (the server marks it too). Only a real failure brings Send now back; "the agent has it already" is no failure.
+  // Send now answers at once: the button goes and the message shows as a normal one (no label, no wait for the call;
+  // the server marks it too). Only a real failure brings Send now back; "the agent has it already" is no failure.
   const [sendingNow, setSendingNow] = useState<Set<string>>(() => new Set());
   const sendNow = (eventId: string) => {
     setSendingNow((s) => new Set(s).add(eventId));
@@ -2106,6 +2107,13 @@ export function Chat(props: {
     [events, live],
   );
 
+  // Between turns (status working, not busy): a message no turn has picked up yet (a new task, a reply while the
+  // placement decides) is a turn starting; after the agent's own text it is the orchestrator deciding.
+  const turnStarting = useMemo(() => {
+    const last = [...(events ?? [])].reverse().find((e) => !e.hidden && (e.kind === "user" || e.kind === "assistant" || e.kind === "ask" || e.kind === "done" || e.kind === "tool"));
+    return !last || last.kind === "user";
+  }, [events]);
+
   // The turn answers an "Explain" click: the open card stays below, the label says what runs.
   const explaining = useMemo(() => {
     const last = [...(events ?? [])].reverse().find((e): e is Ev<"user"> => e.kind === "user" && e.by !== "system");
@@ -2270,7 +2278,7 @@ export function Chat(props: {
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="muted">{task.placeWait ? tr("Waiting for room…") : tr("Waiting for the orchestrator…")}</span>
+            <span className="muted">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
           </div>
         )}
     </>
@@ -2342,9 +2350,6 @@ export function Chat(props: {
           <div className="msg-actions show">
             <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
           </div>
-        )}
-        {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
-          <span className="queued-send busy" data-tip={tr("The agent's current step is being stopped; it reads this at once")}>{tr("Sent now")}</span>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
@@ -2435,6 +2440,36 @@ export function Chat(props: {
       return null;
   }
   };
+
+  // Later and Archive as header buttons: in the quick actions while the header has room, else as `head-compact`.
+  const laterArchive = (cls: string): ReactNode => (
+    <>
+      {task.status !== "archived" && (
+        <button
+          type="button"
+          className={cls}
+          onClick={props.onRemindCustom}
+          disabled={!canDo(task, "remind")}
+          data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
+          data-hint="later"
+          aria-label={tr("Later")}
+        >
+          <I.clock />
+        </button>
+      )}
+      <button
+        type="button"
+        className={cls}
+        onClick={props.onArchive}
+        disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
+        data-hint={task.status === "archived" ? undefined : "archive"}
+        data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
+        aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
+      >
+        <I.archive />
+      </button>
+    </>
+  );
 
   return (
     <div className="chat" {...files.dropProps}>
@@ -2575,6 +2610,9 @@ export function Chat(props: {
               <span className="chip-text">{props.closedPreview.label || tr("Preview")}</span>
             </button>
           )}
+          {/* Later and Archive stay one click away when the quick actions are hidden (a narrow header, a phone): an idle
+              task always offers Archive, whatever its last message was (docs/cards.md). */}
+          {laterArchive("icon-btn head-compact")}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
             {props.next && (
@@ -2582,30 +2620,7 @@ export function Chat(props: {
                 {tr("Next##step")} <kbd>{props.next.keys}</kbd>
               </button>
             )}
-            {task.status !== "archived" && (
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={props.onRemindCustom}
-                disabled={!canDo(task, "remind")}
-                data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
-                data-hint="later"
-                aria-label={tr("Later")}
-              >
-                <I.clock />
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={props.onArchive}
-              disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
-              data-hint={task.status === "archived" ? undefined : "archive"}
-              data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
-              aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
-            >
-              <I.archive />
-            </button>
+            {laterArchive("icon-btn")}
             {props.onServerBrowser && (
               <button type="button" className="icon-btn" onClick={props.onServerBrowser} data-tip={tr("Server browser · ⇧B")} aria-label={tr("Server browser")}>
                 <I.server />
@@ -2917,10 +2932,8 @@ export function Chat(props: {
                   <I.clip />
                 </button>
                 <VoiceMic voice={voice} />
-                {/* Model names are Developer detail (features.ts): hidden with it off, `dev-only` in styles.css. */}
-                <span className="dev-only">
-                  <ModelLabel task={task} button />
-                </span>{" "}
+                {/* The model and its reasoning, in the reply box (T3 Code's composer control). */}
+                <ModelTrigger task={task} align="start" />
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">

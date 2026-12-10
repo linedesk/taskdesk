@@ -7,6 +7,8 @@
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 //   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+//   POST /api/setup/create-server      { provider?, size? }: opens "Create my server" in the person's open desktop app
+//                                      (also for the setup agent); 409 with the docs/deploy.md way when none is open
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,7 +48,8 @@ import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubLoginSettled } from '../github.ts';
 import { openTerminal } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
 function whatsappState(person: string | null): Detected {
@@ -118,7 +121,9 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (taskdesk add chrome-devtools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
     out.dictation = dictationStatus().installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not installed (the setup session installs it)' };
-    out.cua = await cuaState(s.connections.some((c) => /cua/i.test(c)));
+    // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
+    // macOS attribute app access to Taskdesk, and its notice came in the middle of the first-start tour.
+    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
     out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
   }
   return out;
@@ -164,8 +169,10 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (open && open.status === 'working') return { task: open };
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-  const todo = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
-  if (!todo.length) return { error: 'Nothing open on the checklist.' };
+  const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
+  if (!left.length) return { error: 'Nothing open on the checklist.' };
+  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest later" at its end.
+  const { ask: todo, later } = want ? { ask: left, later: [] } : sessionItems(left, { platform, developer: getSettings(ctx.person ?? null).features.developer });
   // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
   const use = defaultProvider(ctx.person);
   const provider = use.provider;
@@ -173,7 +180,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (model === null) return { error: `Pick a model for ${getProvider(provider).name} first.` };
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, name, only: !!want }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
     ...origin(ctx),
@@ -193,12 +200,12 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
 export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string; copy: (taskId: string) => void }): Promise<Task> {
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-  const todo = openItems(items, states);
+  const { ask: todo, later } = sessionItems(openItems(items, states), { platform, developer: getSettings(ctx.person ?? null).features.developer });
   const use = defaultProvider(ctx.person);
   const model = (await modelFor(getProvider(use.provider), use.model)) ?? '';
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, name }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -258,7 +265,7 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const u = usesOf(value);
       if (!u) throw new Refused('value: {everyday: boolean, dev: boolean} with at least one true (or "everyday", "dev", "both").', 400);
-      saveSettings({ features: featuresOf({ ...getSettings().features, developer: u.dev }) });
+      saveSettings({ features: featuresOf({ ...getSettings(ctx.person ?? null).features, developer: u.dev }) }, ctx.person ?? null);
       return u;
     }
     case 'install': {
@@ -431,4 +438,19 @@ export function register(router: Router) {
     }
     return false;
   });
+  // "Create my server" (electron/createpage.cjs) in the person's desktop app: the window gets `create-server` and asks
+  // the app (preload openCreateServer). The provider token is still pasted there by the person, never through here.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;
+    const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+    const preset = createServerPreset(body);
+    const person = ctx.person ?? null;
+    if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });
+    broadcast({ type: 'create-server', preset, ...(person ? { person } : {}) });
+    return json(res, 200, { ok: true, preset, note: 'Sent to the open desktop app: its window now shows Create my server. The person picks or confirms the provider there and pastes the API token on that page (never in the chat). If the window still shows Taskdesk, the desktop app is older than this call: walk them through docs/deploy.md instead.' });
+  });
 }
+
+const NO_DESKTOP =
+  'Create my server is a page of the Taskdesk desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at taskdesk.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';

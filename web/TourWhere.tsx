@@ -41,6 +41,7 @@ export type SetupApp = {
   serverSetupForget?: () => Promise<boolean>;
 };
 const inElectron = typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron');
+const onMac = inElectron && /Mac/.test(navigator.platform || navigator.userAgent);
 export const setupApp = (): SetupApp | undefined => (inElectron ? (window as Window & { taskdeskApp?: SetupApp }).taskdeskApp : undefined);
 
 type Part = 'pick' | 'server' | 'provider' | 'watch';
@@ -265,7 +266,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
             <TourChoice on k="1" title={tr('Self-hosted')} icon={<I.server />} onPick={pickServer}>
               {tr('Your own small server at a provider you pick. We guide every step.')}
               <span className="tw-facts">
-                <span>{tr('About 10 minutes')}</span>
+                <span>{tr('About 15 minutes')}</span>
                 <span>{tr('You pay the provider directly')}</span>
                 <span>{tr('Your data on your own server')}</span>
               </span>
@@ -276,6 +277,8 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
               <span className="tw-cta">{tr('Tell me when ready')}</span>
             </TourChoice>
           </div>
+          {/* The app's service starts with the app, so macOS has shown its background notice by now (its Login Items). */}
+          {onMac && <p className="tour-note">{tr('macOS may show a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
           <div className="tour-foot">
             <Button variant="ghost" size="sm" className="tw-local" kbd="H" onClick={() => setWarn(true)} tip={tr('Agents run only while this computer is on (H)')}>
               {tr('Not recommended: only use Taskdesk on this computer for now')}
