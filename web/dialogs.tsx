@@ -75,6 +75,10 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['A', 'Ask this conversation’s agent about it'],
     ['E', 'Archive (with its session)'],
     ['H', 'Later (with its session)'],
+    ['C', 'New mail: ⌘↵ sends, Esc closes and keeps the draft'],
+    ['U', 'Mark read or unread (in the list)'],
+    ['⇧O', 'Open in Gmail or Slack'],
+    ['⌘K', 'Inbox commands for the selected conversation'],
     ['#Scheduled page', ''],
     ['J / K, ↵', 'Move, open its task'],
     ['R', 'Run now'],
@@ -191,6 +195,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧W', 'Keep awake'],
     ['⌥⌘P', 'Private sessions'],
     ['#Settings pages', ''],
+    ['J / K   or   ↑ / ↓  (AI models)', 'Next or previous provider'],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],
     ['M  (Usage)', 'One calendar month'],
     ['← / →  (Usage, month)', 'Month before / after'],
@@ -310,6 +315,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
         <Bar label="5 h" w={usage.fiveHour} />
       )}
       <Bar label={tr('Week')} w={usage.sevenDay} />
+      {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} />)}
     </span>
   );
 }
