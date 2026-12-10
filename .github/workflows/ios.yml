@@ -60,7 +60,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: brew install xcodegen
+      # A team Mac's CI user does not own Homebrew: xcodegen is installed there already.
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Apple speech helper (native/applespeech.swift)
         # The Mac's on-device speech to text (server/speech/apple.ts). Built like install.sh and the Mac app build it
         # (scripts/desktop-mac.mjs: macOS 12 target, so its availability checks must hold); this runner has Xcode 26.
