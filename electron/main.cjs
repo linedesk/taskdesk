@@ -1753,7 +1753,7 @@ function tourSetupModel() {
   if (!setupModel || setupModel.mode !== 'watch') return { active: false, saved: !!readSetup() };
   const { token, cloud, bash, watchUrl, view, joining, trusted } = setupModel;
   const providers = setupClaim.CREATE.map((p) => {
-    const data = setupClaim.pasteFor(token, p.id);
+    const data = setupClaim.pasteFor(token, p.id, updater.updateChannel());
     // In the person's language (i18n.cjs): the steps, where it runs and "Other provider". The prompt stays English: an agent reads it.
     return { ...p, name: i18n.t(p.name), where: i18n.t(p.where), steps: setupClaim.createSteps(p.id, i18n.t), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
   });
@@ -1800,7 +1800,7 @@ function openSetup(token, { trusted = true, fresh = false, error = '', tour = fa
   watcher?.stop();
   saveSetup(token, trusted);
   const madeView = made && cloudCreate.PROVIDERS[made.provider] ? { providerName: cloudCreate.PROVIDERS[made.provider].name, name: made.name || '', ip: made.ip || '', price: made.price || '' } : null;
-  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token), bash: setupClaim.userData(token, 'bash'), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
+  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token, 'cloud', updater.updateChannel()), bash: setupClaim.userData(token, 'bash', updater.updateChannel()), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
   renderSetup();
   let reported = false;
   watcher = setupWatch.createWatcher({
@@ -1959,7 +1959,8 @@ function openCreate(preset) {
   createFlow ??= createFlowMod.createFlow({
     emit: renderCreate,
     makeToken: () => setupClaim.makeToken(),
-    userData: (claim, kind) => setupClaim.userData(claim, kind),
+    // The new server installs and follows this app's update channel (a beta app makes a beta server, #1104).
+    userData: (claim, kind) => setupClaim.userData(claim, kind, updater.updateChannel()),
     publicKeys,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     // One Create at a time, kept across a restart: the request id that finds the server of an unfinished try.
