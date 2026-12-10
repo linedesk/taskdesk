@@ -140,10 +140,10 @@ export function checkWav(): Buffer {
   return wav;
 }
 
-export type KeyCheck = { ok: true } | { ok: false; reason: 'refused' | 'permission' | 'credit' | 'unreachable'; message: string };
+export type KeyCheck = { ok: true } | { ok: false; reason: 'refused' | 'permission' | 'credit' | 'unreachable' | 'address'; message: string };
 
-/** What a provider's answer to the check says about the key. Pure (tested): any answer past the sign-in (also one that
- *  refuses the quiet audio) means the key works. */
+/** What a provider's answer to the check says about the key. Pure (tested): an answer past the sign-in (2xx, or one that
+ *  refuses the quiet audio itself: 400, 413, 415, 422, a rate limit) means the key works; nothing else counts. */
 export function keyCheckOf(provider: CloudProvider, status: number, body: string): KeyCheck {
   const name = CLOUD_LABELS[provider];
   if (status === 402 || (status === 429 && /insufficient|credit|balance|quota|billing/i.test(body))) return { ok: false, reason: 'credit', message: `${name} accepted the key, but the account has no credit left.` };
@@ -155,7 +155,9 @@ export function keyCheckOf(provider: CloudProvider, status: number, body: string
   // Some services answer a wrong key with 400 and say so in words (xAI: "Incorrect API key provided").
   if (status === 400 && /(incorrect|invalid|wrong|unknown)[^."]{0,20}(api[ _-]?)?key/i.test(body)) return { ok: false, reason: 'refused', message: `${name} refused this key.` };
   if (status >= 500 || status === 0) return { ok: false, reason: 'unreachable', message: `${name} did not answer (${status || 'no connection'}). Try again in a moment.` };
-  return { ok: true };
+  if ((status >= 200 && status < 300) || [400, 413, 415, 422, 429].includes(status)) return { ok: true };
+  if (provider === 'custom' && (status === 404 || status === 405)) return { ok: false, reason: 'address', message: 'Nothing answers speech to text at this address. Check the address.' };
+  return { ok: false, reason: 'unreachable', message: `${name} answered ${status}, not a speech-to-text answer. Try again in a moment.` };
 }
 
 /** Sends one second of quiet audio with `key`: does the key work for speech to text? Nothing is saved. */

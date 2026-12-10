@@ -199,6 +199,10 @@ test('keyCheckOf: a refused, limited, unpaid or working key from the services\' 
   assert.equal((keyCheckOf('xai', 400, '{"error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}') as { reason: string }).reason, 'refused');
   assert.equal((keyCheckOf('openrouter', 402, 'credits') as { reason: string }).reason, 'credit');
   assert.equal((keyCheckOf('openai', 503, '') as { reason: string }).reason, 'unreachable');
+  assert.equal((keyCheckOf('custom', 404, '') as { reason: string }).reason, 'address');
+  assert.equal((keyCheckOf('openai', 302, '') as { reason: string }).reason, 'unreachable');
+  assert.equal((keyCheckOf('openai', 404, '') as { reason: string }).reason, 'unreachable');
+  assert.equal(keyCheckOf('openai', 429, 'rate limited').ok, true);
 });
 
 test('checkWav: one second of 16 kHz mono 16-bit audio', async () => {
