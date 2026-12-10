@@ -96,7 +96,7 @@ import { autoHideMs, ended, serverBefore, serverFeed, type ServerBefore, type Up
 import { Toast, type ToastState } from "./Toast.tsx";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
-import { FEATURES, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
+import { FEATURES, featureOfSection, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -133,7 +133,7 @@ import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { stepFromLeft, upNext } from "./inbox.ts";
 
 /**
@@ -354,12 +354,17 @@ export function App() {
   const eventsRef = useRef(serverEvents);
   eventsRef.current = serverEvents;
   // What the chat shows: the service's events plus my messages and answers it does not have yet (instant UI).
-  const { events, send: sendNow, patch: patchNow } = useOptimisticEvents(serverEvents);
+  // Text of messages still "Not sent" when the page goes: back into the reply box (keepDraft, below).
+  const keepRef = useRef<(taskId: string, text: string) => void>(() => {});
+  const keepUnsent = useCallback((taskId: string, text: string) => keepRef.current(taskId, text), []);
+  const { events, send: sendNow, patch: patchNow, retry: retryUnsent, discard: discardUnsent, loaded: chatLoaded, forget: forgetUnsent } = useOptimisticEvents(serverEvents, keepUnsent);
+  const chatLoadedRef = useRef(chatLoaded);
+  chatLoadedRef.current = chatLoaded;
   const selectedRef = useRef(selected);
   const switchTabRef = useRef<(v: View) => void>(() => {});
   selectedRef.current = selected;
   // Loads of chat events: at most two at a time, the open task jumps the queue.
-  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0 });
+  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>() });
   const loadEvents = useCallback((id: string, first = false, again = false) => {
     const q = evLoads.current;
     if (q.busy.has(id)) {
@@ -379,15 +384,24 @@ export function App() {
         const before = new Set((eventsRef.current[next] ?? []).map((e) => e.id));
         api
           .events(next)
-          .then((evs) =>
+          .then((evs) => {
             setEvents((all) => {
               // Live events that came while this load ran are not in its answer yet: keep them.
               const have = new Set(evs.map((e) => e.id));
               const extra = (all[next] ?? []).filter((e) => !have.has(e.id) && !before.has(e.id));
               return { ...all, [next]: extra.length ? [...evs, ...extra] : evs };
-            }),
-          )
-          .catch(() => {})
+            });
+            // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
+            chatLoadedRef.current(next);
+            q.tries.delete(next);
+          })
+          .catch(() => {
+            // A load after a reconnect must not get lost (the service may still be starting): try again a few times.
+            const n = (q.tries.get(next) ?? 0) + 1;
+            if (!again || n > 5) return void q.tries.delete(next);
+            q.tries.set(next, n);
+            setTimeout(() => loadEvents(next, next === selectedRef.current, true), 1000 * 2 ** n);
+          })
           .finally(() => {
             q.running--;
             q.busy.delete(next);
@@ -650,10 +664,16 @@ export function App() {
   // first vault could never be made: whoever goes there (Settings, the setup checklist's "Open passwords", a link, ⌘K,
   // an agent's "Settings › Passwords") turns it on instead of landing on General.
   const pwEntry = passwordsEntry(server, passwordsOn);
+  // The Inbox and the messengers are the same: a module that is off has no page in the lists, so whoever goes there (a
+  // link, the setup list, ⌘K, a key, an agent's "Settings › WhatsApp") turns it on: an off module is never a dead end.
   const routeSection = route.page === "settings" ? route.section : null;
+  const routeFeature = route.page === "inbox" ? ("inbox" as const) : routeSection ? featureOfSection(routeSection) : null;
+  const routeFeatureOn = routeFeature ? featOn(routeFeature) : true;
   useEffect(() => {
-    if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
-  }, [server, featuresLoaded, routeSection, passwordsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!featuresLoaded || !routeFeature || routeFeatureOn) return;
+    if (routeFeature === "passwords" && !server) return;
+    setFeature(routeFeature, true);
+  }, [server, featuresLoaded, routeFeature, routeFeatureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -956,7 +976,11 @@ export function App() {
   useEffect(() => {
     type Field = HTMLTextAreaElement | HTMLInputElement;
     type Live = { el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
+    // The newest dictation, and each one by its recording id: a dictation that still finishes (clean-up) while the next
+    // one already records puts its text at its own place, never into the newer one's (that left both texts behind).
+    // Events without an id (an older desktop app) go to the newest.
     let live: Live | null = null;
+    const byId = new Map<string, Live>();
     const isField = (a: Element | null): a is Field =>
       a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && /^(text|search|url|email)$/.test(a.type));
     const mark = (el: Field | null, cls: string | null) => {
@@ -993,12 +1017,15 @@ export function App() {
       const before = el.value.slice(0, start);
       Object.assign(l, { el, start, sep: before && !/\s$/.test(before) ? " " : "" });
       mark(el, "dictating");
-      if (l.pending) apply(l.pending.phase, l.pending.text);
+      if (l.pending) apply(l, l.pending.phase, l.pending.text);
     };
     // What happened, for the Mac app: it logs this and copies the text when no box took it.
     const report = (state: string) => ((window as unknown as { __dictation?: string }).__dictation = state);
-    const apply = (phase: string, text: string) => {
-      const l = live;
+    const done = (l: Live) => {
+      if (live === l) live = null;
+      for (const [k, v] of byId) if (v === l) byId.delete(k);
+    };
+    const apply = (l: Live | null, phase: string, text: string) => {
       if (!l) {
         // No live box (it started elsewhere): insert the result like typing.
         if (phase !== "final") return;
@@ -1012,7 +1039,7 @@ export function App() {
       }
       if (phase === "final" && (!l.el || l.off || !l.el.isConnected)) {
         mark(l.el, null);
-        live = null;
+        done(l);
         return void report(l.off ? "edited" : "no-box");
       }
       if (!l.el) return void (l.pending = { phase, text });
@@ -1024,22 +1051,22 @@ export function App() {
       } else if (phase === "final" || phase === "cancel") {
         put(l, phase === "final" ? l.sep + text : "");
         mark(l.el, null);
-        live = null;
+        done(l);
         report(phase === "final" ? (l.off ? "edited" : "inserted") : "cancel");
       }
     };
     const onLive = (e: Event) => {
-      const { phase, text } = (e as CustomEvent<{ phase: string; text: string }>).detail;
-      if (phase !== "start") return apply(phase, text);
-      if (live) mark(live.el, null);
+      const { phase, text, id } = (e as CustomEvent<{ phase: string; text: string; id?: string }>).detail;
+      if (phase !== "start") return apply(id ? (byId.get(id) ?? null) : live, phase, text);
       const l: Live = { el: null, start: 0, sep: "", text: "", pending: null, off: false };
       live = l;
+      if (id) byId.set(id, l);
       const a = document.activeElement;
       if (isField(a)) return void (attach(l, a), report(`field:${a.tagName}`));
       // The New task form is open: its text box, not the reply box of the task behind it.
       const fresh = document.querySelector<HTMLTextAreaElement>(".new-inner textarea");
       if (fresh) return void (fresh.focus(), attach(l, fresh), report("new-task"));
-      if (!selected) return void ((live = null), report("no-task"));
+      if (!selected) return void (done(l), report("no-task"));
       openComposer();
       report("opening");
       // The reply box mounts on the next render; wait for it a little.
@@ -1371,7 +1398,8 @@ export function App() {
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
       made.catch((e: Error) => {
-        // Failed: the task goes, the draft comes back in the composer with the error.
+        // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
+        if (e instanceof KeptUnsent) forgetUnsent(t.id);
         try {
           localStorage.setItem("new-draft", text);
         } catch {
@@ -1381,7 +1409,7 @@ export function App() {
         setCreating(true);
       });
     },
-    [sendNow, addNow],
+    [sendNow, addNow, forgetUnsent],
   );
   // Fork: the new task (chat up to the message, the message in its reply box) shows and opens at once.
   const forkTask = useCallback(
@@ -2791,6 +2819,7 @@ export function App() {
     }
     window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: t } }));
   }, []);
+  keepRef.current = keepDraft;
   // Z on a message: a message the agent has not read yet (queued) is taken back and goes into the reply box again;
   // one it read cannot be (undo.ts).
   const patchNowRef = useRef(patchNow);
@@ -2967,6 +2996,7 @@ export function App() {
       await mutate(task.id, step.kind === "new" ? patches.archive() : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
+        if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);
         flash((e as Error).message);
       });
@@ -3025,6 +3055,8 @@ export function App() {
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       await p.catch((e) => {
+        // Still in the chat as "Not sent" with Retry: no copy in the reply box.
+        if (e instanceof KeptUnsent) return;
         keepDraft(task.id, text);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
@@ -3052,6 +3084,7 @@ export function App() {
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       void p.catch((e) => {
+        if (e instanceof KeptUnsent) return;
         if (text) keepDraft(task.id, text);
         flash(tr("Voice message not sent: {error}", { error: (e as Error).message }));
 
@@ -3069,6 +3102,7 @@ export function App() {
       void mutate(task.id, patches.reply("continue"), () =>
         sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
       ).catch((e) => {
+        if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
@@ -3269,7 +3303,6 @@ export function App() {
         label: tr("Inbox: mail and chats"),
         group: "Tasks",
         keys: "G M",
-        when: inboxOn,
         run: () => showInbox(),
       },
       {
@@ -4174,7 +4207,7 @@ export function App() {
         group: "Taskdesk",
         keys: "⇧ H",
         hint: wa?.linked ? waStateText(wa).text : tr("Talk to your agent from WhatsApp"),
-        when: waOn && assistantOn,
+        when: waOn,
         run: () => setSettings("whatsapp"),
       },
       {
@@ -4183,7 +4216,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: tg?.linked ? tr("Your agent's Telegram bot") : tr("Talk to your agent from Telegram"),
-        when: !!tg && assistantOn,
+        when: !!tg,
         run: () => setSettings("telegram"),
       },
       {
@@ -4192,7 +4225,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: sl?.linked ? tr("Your agent's Slack app") : tr("Talk to your agent from Slack"),
-        when: !!sl && assistantOn,
+        when: !!sl,
         run: () => setSettings("slack"),
       },
       {
@@ -4201,7 +4234,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: dc?.linked ? tr("Your agent's Discord bot") : tr("Talk to your agent from Discord"),
-        when: !!dc && assistantOn,
+        when: !!dc,
         run: () => setSettings("discord"),
       },
       {
@@ -4210,7 +4243,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: em?.linked ? tr("Your agent's mailbox") : tr("Talk to your agent by email"),
-        when: !!em && assistantOn,
+        when: !!em,
         run: () => setSettings("email"),
       },
       {
@@ -4703,7 +4736,7 @@ export function App() {
           setSettings("load");
           return;
         }
-        if (k === "m" && inboxOn) {
+        if (k === "m") {
           e.preventDefault();
           showInbox();
           return;
@@ -4739,7 +4772,7 @@ export function App() {
       else if (sk === "D" && server) act(() => setMacOpen(true));
       else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
-      else if (sk === "H" && waOn && assistantOn) act(() => setSettings("whatsapp"));
+      else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
       else if (sk === "S") act(() => openSetupTask());
       else if (sk === "N" && botsShown) act(() => setHire({}));
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
@@ -5462,6 +5495,8 @@ export function App() {
       onCommand={runCommand}
       onFork={(evId) => forkTask(task, evId)}
       onCancelQueued={(evId) => void patchNow(task.id, evId, { hidden: "cancelled" }, () => api.cancelQueued(task.id, evId)).catch((e: Error) => flash(e.message))}
+      onRetryUnsent={(evId) => void retryUnsent(task.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message })))}
+      onDiscardUnsent={(evId) => discardUnsent(task.id, evId)}
       onArchive={() => void archive()}
       onBack={phone ? () => setPhoneChat(false) : undefined}
       onNext={(i, note) => void pickNext(i, note)}
@@ -6279,9 +6314,12 @@ export function App() {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
-            if (id === "passwords" && server && !passwordsOn) {
-              setFeature("passwords", true);
-              setSettings("passwords");
+            // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
+            const f = featureOfSection(id);
+            const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;
+            if (f && offered && !featOn(f)) {
+              setFeature(f, true);
+              setSettings(id as SettingsId);
               return true;
             }
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
