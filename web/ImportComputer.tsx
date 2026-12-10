@@ -12,8 +12,9 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
 import { firstTicks, partKeys } from "./importcomputer.ts";
-import { Notice, Badge } from "./ui.tsx";
+import { Notice, Badge, Kbd } from "./ui.tsx";
 import { useT } from "./i18n.ts";
+import { ariaKeys } from "./keys.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
 export type ImportControls = { ticked: number; busy: boolean; results: ImportResult[] | null; run: () => void };
@@ -191,8 +192,8 @@ export function ImportComputer({
         title={tr("On {name}", { name: computer.name })}
         note={scan && !compact ? tr("Read {when}: names and counts only. Keys go only into this server's key store.", { when: ago(scan.at) }) : undefined}
         actions={
-          <Button size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
-            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <kbd>S</kbd>
+          <Button size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()} kbd="S">
+            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")}
           </Button>
         }
       >
@@ -208,12 +209,12 @@ export function ImportComputer({
                 <Badge>{tr("Not ticked")}</Badge>
               ) : p.importable ? (
                 <label className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
-                  <kbd>{keys[p.id]}</kbd>
-                  <input type="checkbox" checked={ticks.has(p.id)} disabled={!!busy} onChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
+                  <Kbd hint>{keys[p.id]}</Kbd>
+                  <input type="checkbox" checked={ticks.has(p.id)} disabled={!!busy} onChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} aria-keyshortcuts={ariaKeys(keys[p.id])} />
                 </label>
               ) : p.look && !results ? (
-                <Button size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
-                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")} <kbd>L</kbd>
+                <Button size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)} kbd="L">
+                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")}
                 </Button>
               ) : p.here ? (
                 <Badge tone="ok">{tr("Ready here")}</Badge>
@@ -260,8 +261,8 @@ export function ImportComputer({
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? tr("{n} ticked", { n: ticked.length }) : tr("Tick what to import")}</span>
-          <Button variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
-            {busy === "run" ? tr("Importing…") : tr("Import")} <kbd>⌘↵</kbd>
+          <Button variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run} kbd="⌘↵">
+            {busy === "run" ? tr("Importing…") : tr("Import")}
           </Button>
         </div>
       )}

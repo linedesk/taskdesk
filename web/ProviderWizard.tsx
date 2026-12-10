@@ -43,6 +43,7 @@ import {
   type Values,
   type WizardStep,
 } from './providerwizard.ts';
+import { ariaKeys } from './keys.ts';
 
 /** An older server without the catalog: the kinds it always had (a function: dialogs.tsx imports this file too). */
 const fallback = (): ProviderCatalog => ({
@@ -196,11 +197,11 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           />
           <div className="wiz-grid" role="radiogroup" aria-label={tr('Provider')}>
             {shown.map((e, i) => (
-              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)}>
+              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} aria-keyshortcuts={ariaKeys(i < 9 && i + 1)} onMouseEnter={() => setActive(i)} onClick={() => choose(e)}>
                 <span className="wiz-card-top">
                   <Logo kind={logoKey({ kind: e.kind, agent: e.agent })} size={18} />
                   <span className="wiz-card-name">{tr(e.label)}</span>
-                  {i < 9 && <Kbd>{i + 1}</Kbd>}
+                  {i < 9 && <Kbd hint>{i + 1}</Kbd>}
                 </span>
                 <span className="wiz-card-hint">{serverText(e.hint)}</span>
                 {(added(e) || e.installed === false) && (
@@ -214,8 +215,8 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
             {!shown.length && <p className="acct-note">{tr('No provider or agent matches “{q}”.', { q: query })}</p>}
           </div>
           {!query && moreCount(catalog.entries) > 0 && (
-            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')}>
-              {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd>M</Kbd>
+            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')} aria-keyshortcuts={ariaKeys('M')}>
+              {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd hint>M</Kbd>
             </Chip>
           )}
         </>
@@ -505,7 +506,7 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
       <div className="dialog-bar">
         <Button variant="ghost" kbd="esc" onClick={onBack}>{tr('Back')}</Button>
         {docs && (
-          <a className={buttonClass('ghost')} href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')}>{tr('Open docs')} <Kbd>D</Kbd></a>
+          <a className={buttonClass('ghost')} href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')} aria-keyshortcuts={ariaKeys('D')}>{tr('Open docs')} <Kbd hint>D</Kbd></a>
         )}
         <Button variant="ghost" kbd="R" onClick={check} tip={tr('Check the status again · R')}>{tr('Check again')}</Button>
         <span className="mrow-fill" />

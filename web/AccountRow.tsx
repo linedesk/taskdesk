@@ -6,7 +6,8 @@ import { I } from './icons.tsx';
 import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
 import { personColor } from './team.ts';
-import { Menu, MenuSep } from './ui.tsx';
+import { Menu, MenuSep, Kbd } from './ui.tsx';
+import { ariaKeys } from './keys.ts';
 
 /** How long the open side menu stays while the pointer is on its way to it. */
 const SUB_DELAY = 300;
@@ -55,10 +56,10 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
   }, [open]);
   const go = (fn: () => void) => () => (setOpen(false), fn());
   const item = (icon: ReactNode, label: string, run: () => void, key?: string) => (
-    <button type="button" role="menuitem" onClick={go(run)} onMouseEnter={() => hover(null)}>
+    <button type="button" role="menuitem" onClick={go(run)} onMouseEnter={() => hover(null)} aria-keyshortcuts={ariaKeys(key)}>
       <span className="acct-menu-icon">{icon}</span>
       <span className="acct-menu-label">{label}</span>
-      {key && <kbd>{key}</kbd>}
+      {key && <Kbd hint>{key}</Kbd>}
     </button>
   );
   return (
@@ -67,10 +68,10 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
         <Menu className="acct-menu">
           {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
           {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
-          <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => hover(null)} data-hint="help">
+          <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => hover(null)} data-hint="help" aria-keyshortcuts={ariaKeys("?")}>
             <span className="acct-menu-icon"><I.keyboard /></span>
             <span className="acct-menu-label">{t('Shortcuts')}</span>
-            <kbd>?</kbd>
+            <Kbd hint>?</Kbd>
           </button>
           <div className="acct-menu-sub" onMouseEnter={() => hover('language')} onMouseLeave={() => hover(null)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'language'} className={sub === 'language' ? 'on' : ''} onClick={() => setSub('language')}>
@@ -110,9 +111,9 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
                 <button type="button" role="menuitem" onClick={go(onTour)}>
                   <span className="acct-menu-label">{t('Welcome tour')}</span>
                 </button>
-                <button type="button" role="menuitem" onClick={go(onReport)}>
+                <button type="button" role="menuitem" onClick={go(onReport)} aria-keyshortcuts={ariaKeys("⇧Q")}>
                   <span className="acct-menu-label">{t('Report a bug')}</span>
-                  <kbd>⇧Q</kbd>
+                  <Kbd hint>⇧Q</Kbd>
                 </button>
               </Menu>
             )}

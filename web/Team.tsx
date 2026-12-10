@@ -9,8 +9,9 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
 import { isTyping } from './typing.ts';
-import { Notice, Chip } from "./ui.tsx";
+import { Notice, Chip, Kbd } from "./ui.tsx";
 import { useT } from './i18n.ts';
+import { ariaKeys } from "./keys.ts";
 
 /** A small round badge with the person's initial in their colour. */
 export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
@@ -208,8 +209,8 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             autoComplete="off"
             aria-label={tr("Email of the Claude account")}
           />
-          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
-            {busy ? tr('Starting…') : tr('Next##step')} <kbd>↵</kbd>
+          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")} aria-keyshortcuts={ariaKeys("↵")}>
+            {busy ? tr('Starting…') : tr('Next##step')} <Kbd hint>↵</Kbd>
           </button>
         </div>
       )}
@@ -245,8 +246,8 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
               autoComplete="off"
               aria-label={tr("Code")}
             />
-            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
-              {busy ? tr('Checking…') : tr('Finish')} <kbd>↵</kbd>
+            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")} aria-keyshortcuts={ariaKeys("↵")}>
+              {busy ? tr('Checking…') : tr('Finish')} <Kbd hint>↵</Kbd>
             </button>
           </div>
         </>

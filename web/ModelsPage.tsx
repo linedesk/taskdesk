@@ -26,7 +26,7 @@ import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
-import { Badge, Button, Chip, Dot, Notice, Segmented } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Notice, Segmented, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
@@ -621,10 +621,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>
-          <span className="hint-item"><kbd>M</kbd> {tr('default')}</span>
-          <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>
-          <span className="hint-item"><kbd>J</kbd><kbd>K</kbd> {tr('provider')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>
+          <span className="hint-item"><Kbd>M</Kbd> {tr('default')}</span>
+          <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>
+          <span className="hint-item"><Kbd>J</Kbd><Kbd>K</Kbd> {tr('provider')}</span>
         </span>
         <span className="mrow-fill" />
         <CloseButton onClose={onClose} />

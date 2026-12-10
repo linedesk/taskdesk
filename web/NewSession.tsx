@@ -22,7 +22,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip } from "./ui.tsx";
+import { Notice, Empty, Chip, Kbd } from "./ui.tsx";
 import { chipClass } from "./ui/classes.ts";
 
 /**
@@ -658,9 +658,9 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
             </div>
             {error && <Notice tone="danger" inline className="new-error">{error}</Notice>}
             <div className="composer-hint">
-              <span className="hint-item"><kbd>↵</kbd> {tr('start')}</span>
-              <span className="hint-item"><kbd>⇧↵</kbd> {tr('new line')}</span>
-              <span className="hint-item"><kbd>esc</kbd> {tr('back')}</span>
+              <span className="hint-item"><Kbd>↵</Kbd> {tr('start')}</span>
+              <span className="hint-item"><Kbd>⇧↵</Kbd> {tr('new line')}</span>
+              <span className="hint-item"><Kbd>esc</Kbd> {tr('back')}</span>
             </div>
           </div>
         </div>

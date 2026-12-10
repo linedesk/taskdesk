@@ -11,7 +11,7 @@ import {
   type Parts,
 } from "./bugreport.ts";
 import { CloseButton } from "./surface.tsx";
-import { Notice, Segmented } from "./ui.tsx";
+import { Notice, Segmented, Kbd } from "./ui.tsx";
 import { useT, useTN } from "./i18n.ts";
 
 export type ReportOpen = {
@@ -295,8 +295,8 @@ export function BugReport({
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <kbd>⌘</kbd>
-            <kbd>↵</kbd> {onGithub ? "GitHub" : tr("send")}
+            <Kbd>⌘</Kbd>
+            <Kbd>↵</Kbd> {onGithub ? "GitHub" : tr("send")}
           </span>
           <button type="button" className="btn ghost" onClick={onClose}>
             {tr("Cancel")}

@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
-import { Menu } from './ui.tsx';
+import { Menu, Kbd } from './ui.tsx';
+import { ariaKeys } from './keys.ts';
 
 /** `keys`: the item's key, shown at its right (keyboard first). `icon`: a short sign for the direct button
  * (↑ ↓), the label then goes into its tooltip. `disabled`: shown greyed as a direct button (keeps the
@@ -91,9 +92,10 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
                 setArmed(null);
                 it.run();
               }}
+              aria-keyshortcuts={ariaKeys(it.keys && armed !== it.label && it.keys)}
             >
               {armed === it.label ? it.confirm : it.label}
-              {it.keys && armed !== it.label && <kbd>{it.keys}</kbd>}
+              {it.keys && armed !== it.label && <Kbd hint>{it.keys}</Kbd>}
             </button>
           ))}
         </Menu>
