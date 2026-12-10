@@ -4600,6 +4600,9 @@ export function App() {
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
           (document.activeElement as HTMLElement).blur();
+        // An inbox conversation opened as a task (task list, Next task): Esc goes back to the Inbox, like its Inbox button
+        // says. InboxThreadPane leaves Esc to this chain then, so the reply box, a quote and dialogs close first.
+        else if (taskThread && !inboxThread && !document.querySelector(".scrim")) go({ page: "inbox" }, true);
         return;
       }
       // Z undoes in Settings too (a switch, a pick there), as long as no dialog is open over it.
@@ -4754,6 +4757,9 @@ export function App() {
     devOn,
     toggleSide,
     navGo,
+    taskThread,
+    inboxThread,
+    go,
     phone,
     togglePreview,
     showSide,
