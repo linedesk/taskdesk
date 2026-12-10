@@ -36,6 +36,13 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
   const before = useRef(new Map<string, { x: number; y: number }>());
   const refocus = useRef<string | null>(null);
   const shown = preview?.order ?? ids;
+  // The latest order while dragging, for the window's listeners (a render's closure would be stale).
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  // The window's listeners of the drag in progress. Not pointer capture: React moves the chip in the DOM as the order
+  // changes, and the browser drops the capture of a moved element, which ended the drag in the middle of it.
+  const unlisten = useRef<(() => void) | null>(null);
+  useEffect(() => () => unlisten.current?.(), []);
 
   const chips = () => Array.from(list.current?.children ?? []) as HTMLElement[];
   /** FLIP, first step: where every chip is before the order changes. */
@@ -86,7 +93,8 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
     d.started = true;
     d.slots = chips().map(boxOf);
     if (d.touch) navigator.vibrate?.(8);
-    setPreview({ id: d.id, order: ids });
+    previewRef.current = { id: d.id, order: ids };
+    setPreview(previewRef.current);
     follow();
   };
   const end = (commit: boolean) => {
@@ -94,6 +102,8 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
     if (!d) return;
     if (d.timer) clearTimeout(d.timer);
     drag.current = null;
+    unlisten.current?.();
+    unlisten.current = null;
     const li = chips().find((x) => x.dataset.id === d.id);
     if (!d.started) return;
     if (li) {
@@ -101,7 +111,7 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
       li.style.transition = reduced() ? "none" : "";
       li.style.transform = "";
     }
-    const order = preview?.order ?? ids;
+    const order = previewRef.current?.order ?? ids;
     if (!commit && order.join() !== ids.join()) remember();
     setPreview(null);
     if (commit && order.join() !== ids.join()) onOrder(order);
@@ -112,14 +122,24 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
     const touch = e.pointerType !== "mouse";
     const box = list.current!.getBoundingClientRect();
     drag.current = { id, from: i, pointer: e.pointerId, touch, started: false, timer: null, sx: e.clientX - box.left, sy: e.clientY - box.top, px: e.clientX - box.left, py: e.clientY - box.top, slots: [] };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // A pointer the browser does not track (a synthetic event): the moves still reach this chip.
-    }
+    const pointer = e.pointerId;
+    const onMove = (ev: globalThis.PointerEvent) => handlers.current.move(ev);
+    const onUp = (ev: globalThis.PointerEvent) => ev.pointerId === pointer && handlers.current.end(true);
+    const onCancel = (ev: globalThis.PointerEvent) => ev.pointerId === pointer && handlers.current.end(false);
+    const onKey = (ev: globalThis.KeyboardEvent) => ev.key === "Escape" && (ev.preventDefault(), ev.stopPropagation(), handlers.current.end(false));
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
+    unlisten.current = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+    };
     if (touch) drag.current.timer = window.setTimeout(lift, LONG_PRESS);
   };
-  const move = (e: PointerEvent<HTMLLIElement>) => {
+  const move = (e: globalThis.PointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.pointer) return;
     const box = list.current!.getBoundingClientRect();
@@ -134,11 +154,14 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
     }
     e.preventDefault();
     const order = moveTo(ids, d.from, dropIndex(d.slots, d.px, d.py));
-    if (order.join() !== (preview?.order ?? ids).join()) {
+    if (order.join() !== (previewRef.current?.order ?? ids).join()) {
       remember();
-      setPreview({ id: d.id, order });
+      previewRef.current = { id: d.id, order };
+      setPreview(previewRef.current);
     } else follow();
   };
+  const handlers = useRef({ move, end });
+  handlers.current = { move, end };
   const key = (e: KeyboardEvent<HTMLLIElement>, i: number, id: string) => {
     if (auto || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
     e.preventDefault();
@@ -166,10 +189,6 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
             aria-label={`${i + 1}. ${name}${auto ? "" : ` · ${tr("Drag to reorder · ⌥← ⌥→")}`}`}
             data-tip={left != null ? `${tip} · ${tr("{n} % left", { n: left })}` : tip}
             onPointerDown={(e) => down(e, id, ids.indexOf(id))}
-            onPointerMove={move}
-            onPointerUp={() => end(true)}
-            onPointerCancel={() => end(false)}
-            onLostPointerCapture={() => end(true)}
             onContextMenu={(e) => drag.current?.touch && e.preventDefault()}
             onKeyDown={(e) => key(e, ids.indexOf(id), id)}
           >
