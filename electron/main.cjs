@@ -12,6 +12,7 @@ const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
 const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
+const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
 const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
@@ -606,6 +607,14 @@ ipcMain.handle('app:start-at-login', () => {
 });
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
+// The app's own update, downloaded in the background (Windows, the Mac app, the Linux AppImage; updater.cjs): the page
+// shows that it is ready and is applied when the app restarts (web/App.tsx, #1180), as the File menu's "Restart to
+// Update" does. { version } while one waits, else null.
+function appUpdateState() {
+  if (upd?.state() !== 'ready') return null;
+  return { version: upd.shown?.() || upd.version() || null };
+}
+ipcMain.handle('update:app-state', (e) => (fromTaskdesk(e) ? appUpdateState() : null));
 
 ipcMain.handle('dictation:toggle', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -769,7 +778,8 @@ function meshHeaders() {
 const quitGuard = createQuitGuard({ log: (t) => console.log('[quit]', t) });
 const quitting = () => quitGuard.quitting();
 function ensureMesh() {
-  if (!MESH || meshNode || quitting()) return Promise.resolve();
+  // Never while a join runs: it holds (and may log out and replace) the state folder of this network.
+  if (!MESH || meshNode || quitting() || joining) return Promise.resolve();
   meshStarting ??= (async () => {
     try {
       // The saved port is taken by another program: take a free one, save it and start again on it (the page's own
@@ -823,6 +833,13 @@ function stopMesh() {
   meshNode = null;
   if (MAC && MESH) mesh.removeLive(MESH_LIVE);
 }
+/** stopMesh, and wait (up to 5 s) until the helper is gone and lets go of its state folder. */
+async function stopMeshAndWait() {
+  const child = meshNode?.child;
+  const ended = child && child.exitCode === null && child.signalCode === null ? new Promise((r) => child.once('exit', r)) : null;
+  stopMesh();
+  if (ended) await Promise.race([ended, new Promise((r) => setTimeout(r, 5000))]);
+}
 
 /**
  * A join code (pasted on the start page, or a taskdesk://join link): this computer joins the server's Taskdesk network
@@ -851,12 +868,21 @@ async function joinServer(code) {
   showingOffline = false;
   showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'joining' }, mac: MAC }), host: mesh.serverName(j.target) });
   let node = null;
+  let state = null;
   try {
-    const prev = MESH && MESH.control === j.control ? MESH.port : null;
+    const same = !!MESH && MESH.control === j.control;
+    // A start of the same network's helper still under way (the app's first load, a retry) ends first, so the stop
+    // below finds it and it cannot take the port and folder in the middle of the join.
+    if (same) await meshStarting?.catch(() => {});
+    const prev = same ? MESH.port : null;
     const port = await mesh.freePort(prev || mesh.randomPort());
-    // The running helper of the same network holds the state folder: end it first.
-    if (MESH && MESH.control === j.control) stopMesh();
-    node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: mesh.stateDir(app.getPath('userData'), j.control), port, log: (l) => console.log('[mesh]', l) });
+    // The running helper of the same network holds the state folder: end it first (its logout below needs the folder).
+    if (same) await stopMeshAndWait();
+    // A join code always makes a new node, in a fresh folder: the old node's keys there would make the helper ignore
+    // the key and stay the old node, as the person it joined as before (#1112). The old folder stays until it worked.
+    state = mesh.stateDir(app.getPath('userData'), j.control);
+    const fresh = mesh.freshJoinDir(state);
+    node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: fresh, port, log: (l) => console.log('[mesh]', l) });
     // The app showed its own service until now (the welcome tour, the setup session): hand what the person set up here
     // to the server while the join helper is up, so the server goes on where this computer stopped instead of
     // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
@@ -889,6 +915,14 @@ async function joinServer(code) {
       } catch {}
       await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
     }
+    // The node this computer had on that network (an earlier join, maybe as another person) leaves it, and the new
+    // node's folder takes its place. A failed logout does not stop the join: the server then lists the old node.
+    if (mesh.hasNode(state)) {
+      const out = await mesh.logout({ bin: mesh.helperPath(__dirname), control: j.control, state });
+      console.log(`[mesh] old node ${out.ok ? 'logged out' : `not logged out: ${out.why}`}`);
+    }
+    mesh.replaceState(state);
+    state = null;
     // A server this app created (Create my server): keep where it is (provider, id; never a token) for "Delete this server".
     const cloud = readSetup()?.cloud;
     server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port, cloud });
@@ -899,6 +933,12 @@ async function joinServer(code) {
     forgetSetup(); // a server set up without SSH: done once this computer is in
   } catch (err) {
     node?.stop();
+    // A join that did not work leaves the old node's folder as it was; its own fresh folder goes (once the helper ended).
+    if (state) setTimeout(() => {
+      try {
+        mesh.removeDir(mesh.joinDir(state));
+      } catch {}
+    }, 4000).unref?.();
     return fail(err);
   }
   // The smoke test (CI) checks the join on its own and starts the app again itself.
@@ -1013,7 +1053,9 @@ function keepDockIcon() {
   setInterval(fix, 30_000).unref?.();
 }
 
+let mainOpened = false; // the main window was opened in this run (lifecycle.afterAllClosed)
 function createWindow() {
+  mainOpened = true;
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
   taskbarDetails(win);
   win.once('ready-to-show', () => {
@@ -1104,10 +1146,19 @@ function createWindow() {
   win.on('closed', () => {
     win = null;
     createFlow?.leave(); // the provider token lives only as long as the window
+    // Windows and Linux: no tray, no Dock, and the hidden dictation overlay holds back window-all-closed, so the app
+    // would run on invisibly (#1164). Closing the window quits it there (lifecycle.cjs); the Mac keeps its Dock.
+    if (lifecycle.afterMainClosed({ platform: process.platform, quitting: quitting() }) === 'quit') app.quit();
   });
   // Show "Connecting…" at once (the window would stay hidden while a slow first try runs), then connect.
   showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' }, mac: MAC, selfService: SELF_SERVICE, mesh: MESH }));
   load();
+  // A link that came while there was no window (before the first one, or after it closed on the Mac): open it now.
+  if (pendingLink) {
+    const l = pendingLink;
+    pendingLink = null;
+    setTimeout(() => void openProtocol(l), 1500);
+  }
 }
 
 // The private window: the Mac's own Taskdesk service (server/private.ts). Its tasks, chats, memory and connectors stay
@@ -1639,10 +1690,15 @@ function menu() {
     },
     {
       label: L('Window'),
+      // role 'window' makes it the Mac's Window menu: macOS adds its own entries (Move & Resize, Fill, Center) and the
+      // window list. Zoom and Bring All to Front exist only on the Mac.
+      ...(MAC ? { role: 'window' } : {}),
       submenu: [
         ...(PRIVATE_URL ? [{ label: L('Private Sessions (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
         role('minimize', 'Minimize'),
+        ...(MAC ? [role('zoom', 'Zoom')] : []),
         role('close', 'Close Window'),
+        ...(MAC ? [{ type: 'separator' }, role('front', 'Bring All to Front')] : []),
       ],
     },
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
@@ -1654,11 +1710,19 @@ function menu() {
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', (_e, argv) => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
+// A second start always shows a window: the one there, or a new one when it was closed (the Mac keeps running without
+// one; #1164 had a Windows app that ran on with none and could not be brought back).
+function reopen() {
+  const act = lifecycle.onReopen({ ready: app.isReady(), hasWindow: !!win, minimized: !!win?.isMinimized(), blocked: !!installWin, quitting: quitting() });
+  if (act === 'create') createWindow();
+  else if (act === 'restore' || act === 'show') {
+    if (act === 'restore') win.restore();
+    win.show();
     win.focus();
-  }
+  } else if (installWin) installWin.focus();
+}
+app.on('second-instance', (_e, argv) => {
+  reopen();
   // Windows and Linux hand a taskdesk:// link to the running app as an argument; the Mac through open-url.
   if (!MAC) openProtocol(linux.protocolUrl(argv));
 });
@@ -2342,11 +2406,6 @@ app.whenReady().then(async () => {
   const joinCode = process.env.TASKDESK_JOIN;
   delete process.env.TASKDESK_JOIN;
   if (joinCode) setTimeout(() => void joinServer(joinCode), 500);
-  if (pendingLink) {
-    const l = pendingLink;
-    pendingLink = null;
-    setTimeout(() => void openProtocol(l), 1500);
-  }
   try {
     startComputer();
   } catch (err) {
@@ -2399,6 +2458,7 @@ app.whenReady().then(async () => {
       onChange: (s, v) => {
         menu();
         windowsUpdateState(s, v);
+        win?.webContents.send('update:app-state', appUpdateState());
       },
       onProgress: ({ received, total }) => {
         if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.shown?.() || upd?.version() || undefined, received, total });
@@ -2421,6 +2481,7 @@ app.whenReady().then(async () => {
       onChange: (s, v) => {
         menu();
         windowsUpdateState(s, v);
+        win?.webContents.send('update:app-state', appUpdateState());
       },
       onProgress: ({ received, total }) => {
         if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.shown?.() || upd?.version() || undefined, received, total });
@@ -2465,5 +2526,11 @@ app.whenReady().then(() =>
   ),
 );
 app.on('activate', () => {
-  if (!win && !installWin) createWindow();
+  if (lifecycle.onReopen({ ready: app.isReady(), hasWindow: !!win, blocked: !!installWin, quitting: quitting() }) === 'create') createWindow();
+});
+// Every window closed (with the dictation overlay this only comes after it closed too): the same rule as the main
+// window's close; the Mac's "Install Taskdesk" window closed before any main window still quits, as before. Without
+// this listener Electron would quit on the Mac as well, against its Dock behaviour.
+app.on('window-all-closed', () => {
+  if (lifecycle.afterAllClosed({ platform: process.platform, quitting: quitting(), hadMain: mainOpened }) === 'quit') app.quit();
 });

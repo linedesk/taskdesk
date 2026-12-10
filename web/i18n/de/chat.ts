@@ -375,7 +375,6 @@ export const DE_CHAT: Record<string, string> = {
   'area': 'Bereich',
 
   // Voice messages (Voice.tsx)
-  'Allow the microphone for Taskdesk.': 'Erlaube Taskdesk das Mikrofon.',
   'Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R': 'Sprachnachricht: sprechen und gleich senden; Taskdesk schreibt sie auf · ⌃⌥R',
   'Record a voice message': 'Sprachnachricht aufnehmen',
   'Recording a voice message': 'Sprachnachricht wird aufgenommen',
@@ -518,4 +517,6 @@ export const DE_CHAT: Record<string, string> = {
   "Command not run": "Befehl nicht ausgeführt",
   "{n} of {count} commands not run": "{n} von {count} Befehlen nicht ausgeführt",
   "The card was answered without running this command": "Die Karte wurde beantwortet, ohne diesen Befehl auszuführen",
+  // Offline: the reply box keeps its text, nothing is sent
+  "Offline: your reply stays in the box. Send it once Taskdesk is reachable again.": "Offline: Deine Antwort bleibt im Feld. Sende sie, sobald Taskdesk wieder erreichbar ist.",
 };
