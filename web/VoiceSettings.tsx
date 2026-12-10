@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Button, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Badge, Button, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
@@ -15,18 +15,8 @@ import { VOICE_SETTING } from "./Voice.tsx";
 import { browserLanguages, downloadPercent, formatSize } from "./speech.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
-const MicOff = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.9-.7" />
-    <path d="M19 10v2a7 7 0 0 1-.9 3.4M5 10v2a7 7 0 0 0 11.6 5.3M12 19v3M3 3l18 18" />
-  </svg>
-);
-const Grip = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    {[6, 12, 18].flatMap((y) => [9, 15].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
-  </svg>
-);
 const XaiMark = () => (
+  // design-lint: allow (the brand mark of xAI, another product)
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
     <path d="M4 4l16 16M20 4l-6.5 6.5M4 20l6.5-6.5" />
   </svg>
@@ -156,7 +146,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       ? [{ value: "h:apple", label: tr("On this Mac"), heading: true, disabled: true }, { value: "apple", label: APPLE, icon: <I.laptop /> }]
       : [];
   const options: SelectOption[] = [
-    { value: "off", label: tr("Off"), icon: <MicOff /> },
+    { value: "off", label: tr("Off"), icon: <I.micOff /> },
     ...appleOptions,
     ...(s.supported && local.length
       ? [
@@ -350,24 +340,24 @@ function Microphones() {
             <span className="speech-mic-n">{i + 1}</span>
             <span className="speech-mic-name">
               <span className="speech-mic-label">{m === DEFAULT_MIC ? tr("System default") : m}</span>
-              {m === inUse && <span className="speech-mic-use">{tr("In use")}</span>}
-              {!connected.has(m) && <span className="speech-mic-gone">{tr("Not connected")}</span>}
+              {m === inUse && <Badge tone="ok" size="sm">{tr("In use")}</Badge>}
+              {!connected.has(m) && <Badge size="sm">{tr("Not connected")}</Badge>}
             </span>
             <span className="speech-mic-grip" aria-hidden="true" data-tip={tr("Drag to change the order")}>
-              <Grip />
+              <I.grip />
             </span>
-            <button type="button" className="speech-mic-btn" disabled={i === 0} aria-label={tr("Move up")} data-tip={tr("Move up")} onClick={() => change(moveEntry(list, i, -1))}>
+            <IconButton size="xs" className="speech-mic-btn" disabled={i === 0} label={tr("Move up")} onClick={() => change(moveEntry(list, i, -1))}>
               <I.arrowUp />
-            </button>
-            <button type="button" className="speech-mic-btn down" disabled={i === list.length - 1} aria-label={tr("Move down")} data-tip={tr("Move down")} onClick={() => change(moveEntry(list, i, 1))}>
+            </IconButton>
+            <IconButton size="xs" className="speech-mic-btn down" disabled={i === list.length - 1} label={tr("Move down")} onClick={() => change(moveEntry(list, i, 1))}>
               <I.arrowUp />
-            </button>
+            </IconButton>
             {m === DEFAULT_MIC ? (
               <span className="speech-mic-btn-space" />
             ) : (
-              <button type="button" className="speech-mic-btn" aria-label={tr("Remove {name}", { name: m })} data-tip={tr("Remove {name}", { name: m })} onClick={() => change(list.filter((x) => x !== m))}>
+              <IconButton size="xs" className="speech-mic-btn" label={tr("Remove {name}", { name: m })} onClick={() => change(list.filter((x) => x !== m))}>
                 <I.close />
-              </button>
+              </IconButton>
             )}
           </li>
         ))}
@@ -466,9 +456,9 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
           {p.words.map((w) => (
             <span className="speech-word" key={w.term}>
               {w.term}
-              <button type="button" className="speech-word-x" aria-label={tr("Remove {name}", { name: w.term })} data-tip={tr("Remove {name}", { name: w.term })} onClick={() => void save({ words: p.words.filter((x) => x.term !== w.term) })}>
+              <IconButton size="xs" className="speech-word-x" label={tr("Remove {name}", { name: w.term })} onClick={() => void save({ words: p.words.filter((x) => x.term !== w.term) })}>
                 <I.close />
-              </button>
+              </IconButton>
             </span>
           ))}
         </div>
