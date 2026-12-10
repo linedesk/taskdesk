@@ -254,6 +254,12 @@ export const DE_SERVER: Record<string, string> = {
   'Running · {models}': 'Läuft · {models}',
   'Not running at {url}': 'Läuft nicht unter {url}',
   'Signed in · {models}': 'Angemeldet · {models}',
+  // ACP agents (server/providers.ts acpStatus, server/acpprobe.ts)
+  'Signed in': 'Angemeldet',
+  'Not signed in: {hint}': 'Nicht angemeldet: {hint}',
+  '{name} does not start: {error}': '{name} startet nicht: {error}',
+  '{name} is not installed on this server (sudo scripts/install-acp-agent.sh {id})': '{name} ist auf diesem Server nicht installiert (sudo scripts/install-acp-agent.sh {id})',
+  '{name} is not installed on this computer (install its CLI, `{bin}`)': '{name} ist auf diesem Computer nicht installiert (installiere sein CLI, `{bin}`)',
 
   // Issue activity (server/issues.ts): shown after the person's name
   'made it': 'hat es angelegt',
