@@ -227,8 +227,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     return false;
   });
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog help" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="help" onClose={onClose}>
         <div className="help-head">
           <h2>{tr('Keyboard shortcuts')}</h2>
           <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
@@ -253,8 +252,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 

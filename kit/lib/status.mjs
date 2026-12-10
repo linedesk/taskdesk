@@ -292,8 +292,8 @@ export function handoffBrief(status, { cwd = process.cwd(), file } = {}) {
 export const shellQuote = t => `'${String(t).replace(/'/g, `'\\''`)}'`
 export const claudeCommand = (brief, cwd = process.cwd()) => `cd ${shellQuote(cwd)} && claude ${shellQuote(brief)}`
 
-/** `taskdesk handoff --brief [--command|--open]`. */
-export function handoffCommand({ brief, command, open } = {}) {
+/** `taskdesk handoff --brief [--command|--open]`. `platform` is this machine; a test can pass another. */
+export function handoffCommand({ brief, command, open, platform = process.platform } = {}) {
   if (!brief) throw new Error('taskdesk handoff --brief [--command|--open]  (create the file with: taskdesk status handoff)')
   const s = readStatus()
   const text = handoffBrief(s)
@@ -302,8 +302,22 @@ export function handoffCommand({ brief, command, open } = {}) {
   if (!command && !open) return console.log(text)
   const cmd = claudeCommand(text)
   if (!open) return console.log(cmd)
+  const blocked = handoffOpenBlock(platform, cmd)
+  if (blocked) throw new Error(blocked)
   const esc = cmd.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
   const r = spawnSync('osascript', ['-e', `tell application "Terminal" to do script "${esc}"`, '-e', 'tell application "Terminal" to activate'], { encoding: 'utf8' })
-  if (r.status !== 0) throw new Error(`Could not open a Terminal window (${(r.stderr || '').trim()}). Run it yourself:\n${cmd}`)
+  if (r.status !== 0) throw new Error(handoffOpenFailure(cmd, r))
   console.log(`Opened a new Terminal window with:\n${cmd}`)
+}
+
+/** Why `--open` cannot run on this platform, or null on macOS (Terminal.app). */
+export function handoffOpenBlock(platform, cmd) {
+  if (platform === 'darwin') return null
+  return `--open needs macOS (Terminal.app); run this yourself:\n${cmd}`
+}
+
+/** The error when osascript did not open Terminal. An empty failure stays out of the parentheses. */
+export function handoffOpenFailure(cmd, r) {
+  const why = String(r?.stderr || '').trim() || r?.error?.message || ''
+  return `Could not open a Terminal window${why ? ` (${why})` : ''}. Run it yourself:\n${cmd}`
 }

@@ -19,8 +19,8 @@ const RATE = 16000;
 const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, like Wispr Flow; hands-free is the toggle key)
 const PARTIAL_MS = 650; // how often the live text updates while the person speaks
 const TICK_MS = 100; // how often a finished piece or a pause is looked for (dictsegments.cjs)
-const SHOW_AFTER_MS = 200;
-const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const SHOW_AFTER_MS = 200; // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk
 const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
 
 // Keys that can start dictation. fn works on keyboards that report it (on by default, off in View › Dictation);
