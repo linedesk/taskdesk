@@ -640,6 +640,8 @@ test('fetchThread opens a Slack search hit as a conversation: a channel thread b
   assert.ok(asked.includes('conversations.history'), 'a DM reads its history')
   assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1' } }, { fetcher, dir })).ok, false, 'a channel needs its message')
   assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'nope' } }, { fetcher, dir })).ok, false)
+})
+
 test('gmailNew: a new mail with To, Cc and Bcc, no address twice, names quoted or encoded, the exact text', () => {
   const m = s.gmailNew({ to: 'Jane Doe <Jane@Example.com>, bob@example.com', cc: 'jane@example.com, "Weber, Max" <max@example.com>', bcc: 'Jörg <joerg@example.com>', subject: 'Plan\r\nBcc: evil@example.com', text: 'Hallo,\nbis morgen' })
   assert.deepEqual(m.to, ['Jane Doe <jane@example.com>', 'bob@example.com'])
