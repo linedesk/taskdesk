@@ -118,7 +118,7 @@ test('store: downloads with resume, checks the hash, refuses a wrong file', asyn
 test('clean-up without a pick: a cheap model of the main provider', async () => {
   const { mainCleanupModel } = await import('./llm.ts');
   const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
-  assert.deepEqual(mainCleanupModel(null, [prov('claude', 'claude')]), { provider: 'claude', model: 'sonnet' });
+  assert.deepEqual(mainCleanupModel(null, [prov('claude', 'claude')]), { provider: 'claude', model: 'haiku' });
   assert.deepEqual(mainCleanupModel(null, [prov('or', 'openrouter')], () => 'cheap/model'), { provider: 'or', model: 'cheap/model' });
   assert.deepEqual(mainCleanupModel(null, [prov('ol', 'ollama', ['qwen3'])]), { provider: 'ol', model: 'qwen3' });
   assert.equal(mainCleanupModel(null, [prov('cx', 'codex')]), null);

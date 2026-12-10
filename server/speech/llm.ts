@@ -12,7 +12,7 @@ const QUICK_KINDS = new Set(['claude', 'openrouter', 'ollama', 'lmstudio', 'anth
 export function cleanupChoices(): { provider: string; name: string; kind: string; models: string[] }[] {
   return listProviders()
     .filter((p) => QUICK_KINDS.has(p.kind))
-    .map((p) => ({ provider: p.id, name: p.name, kind: p.kind, models: p.kind === 'claude' ? ['sonnet', 'haiku'] : p.models.filter(Boolean) }));
+    .map((p) => ({ provider: p.id, name: p.name, kind: p.kind, models: p.kind === 'claude' ? ['haiku', 'sonnet'] : p.models.filter(Boolean) }));
 }
 
 async function anthropicCompatible(p: Provider, model: string, system: string, text: string, person: string | null | undefined, maxTokens: number): Promise<string> {
@@ -31,13 +31,13 @@ async function anthropicCompatible(p: Provider, model: string, system: string, t
 }
 
 /** The clean-up's model when the person picked none: a cheap model of their main provider (the default for new tasks,
- *  `defaultProvider`): Sonnet on Claude, the cheap open model on OpenRouter, the chosen model of a local or custom
+ *  `defaultProvider`): Haiku on Claude, the cheap open model on OpenRouter, the chosen model of a local or custom
  *  endpoint. null: the main provider has no quick call (Codex, Antigravity), then the older automatic path runs. */
 export function mainCleanupModel(person: string | null | undefined, providers: Provider[] = listProviders(), cheapOpen = () => openModel('cheap')): { provider: string; model: string } | null {
   const use = defaultProvider(person ?? null, providers);
   const p = providers.find((x) => x.id === use.provider);
   if (!p || !QUICK_KINDS.has(p.kind)) return null;
-  if (p.kind === 'claude') return { provider: p.id, model: 'sonnet' };
+  if (p.kind === 'claude') return { provider: p.id, model: 'haiku' };
   if (p.kind === 'openrouter') return { provider: p.id, model: cheapOpen() };
   const model = use.model || p.models.find(Boolean);
   return model ? { provider: p.id, model } : null;
@@ -52,7 +52,7 @@ export async function providerCleanup(choice: { provider: string; model: string 
   if (p.kind === 'claude') {
     // Imported here: runner.ts imports this module's callers.
     const { askSmall } = await import('../runner.ts');
-    out = await askSmall(system, `<transcript>\n${text}\n</transcript>`, undefined, { model: choice.model || 'sonnet' });
+    out = await askSmall(system, `<transcript>\n${text}\n</transcript>`, undefined, { model: choice.model || 'haiku' });
   } else out = await anthropicCompatible(p, choice.model || p.models.find(Boolean) || '', system, text, person, maxTokens);
   return out.replace(/<\/?transcript>/g, '').trim();
 }

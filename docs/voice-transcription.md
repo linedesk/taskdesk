@@ -1,6 +1,6 @@
 # Voice transcription
 
-How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Sonnet on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
+How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Haiku on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
 
 Maintainers: how the cloud models were picked and tested is in [maintainers/voice-transcription.md](maintainers/voice-transcription.md).
 
@@ -39,7 +39,7 @@ Every engine's text gets the same fixes:
 - **Silence filtering**: silence and noise are dropped before the model hears them (Silero VAD for local models, a loudness check before a cloud call), so no words are invented for them.
 - **Your dictionary**: names and words in your spelling, with aliases ("task desk" → Taskdesk). Local models that support it also get the words as vocabulary.
 - **Remove filler words**: um, uh, äh and the like, without a model.
-- **Clean-up**: a language model fixes punctuation and false starts, never translates. It runs on a cheap model of the person's main provider (the default for new tasks): Sonnet on Claude, the cheap open model on OpenRouter, the chosen model of Ollama, LM Studio or a custom endpoint (`mainCleanupModel` in `server/speech/llm.ts`). Codex or Antigravity as the main provider, or a failed call: the earlier path (the local Qwen model on a Mac, else OpenAI with the server's key). About 2 s on Sonnet.
+- **Clean-up**: a language model fixes punctuation and false starts, never translates. It runs on a cheap model of the person's main provider (the default for new tasks): Haiku on Claude, the cheap open model on OpenRouter, the chosen model of Ollama, LM Studio or a custom endpoint (`mainCleanupModel` in `server/speech/llm.ts`). Codex or Antigravity as the main provider, or a failed call: the earlier path (the local Qwen model on a Mac, else OpenAI with the server's key). Haiku is faster and cheaper than Sonnet and enough for this work.
 
 **Hardware** picks itself (GPU when there is one, the model leaves memory 15 minutes after the last use); an admin can change it through `POST /api/speech/machine`.
 

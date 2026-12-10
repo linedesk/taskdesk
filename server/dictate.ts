@@ -611,7 +611,7 @@ export async function cleanup(raw: string, person?: string | null): Promise<stri
   if (!p.cleanup.on) return text;
   if (text.split(/\s+/).length < 4) return text; // a few words: nothing to clean, no wait
   const names = [...p.words.map((w) => w.term), VOCAB].join(', ');
-  // The person's pick, else a cheap model of their main provider (Sonnet on Claude); the older automatic path (the
+  // The person's pick, else a cheap model of their main provider (Haiku on Claude); the older automatic path (the
   // local Qwen on a Mac, OpenAI with the server's key) only when the main provider has no quick call or it failed.
   const choice = p.cleanup.model ?? mainCleanupModel(person);
   if (choice) {
