@@ -7,6 +7,7 @@ import path from 'node:path';
 import { caps, isServer } from './mode.ts';
 import { getSettings } from './settings.ts';
 import { listProviders, readKeyFor } from './providers.ts';
+import { isMultiplayer } from './people.ts';
 import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechModel } from './speech/catalog.ts';
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
@@ -601,6 +602,8 @@ function keepCleaned(text: string, out: string): string {
 /** Polishes dictated text with the person's clean-up (Settings › Voice): off, a model of their providers with the
  *  default or their own instructions, or Automatic (the local model on a Mac, else OpenAI's small model with a key).
  *  Falls back to the raw text when the model is missing, slow or answers something else. */
+const SHARED_CLEANUP_MAX = 6000; // about 5 minutes of speech
+
 export async function cleanup(raw: string, person?: string | null): Promise<string> {
   const text = raw.trim();
   const p = speechPrefs(person);
@@ -611,7 +614,11 @@ export async function cleanup(raw: string, person?: string | null): Promise<stri
   // local Qwen on a Mac, OpenAI with the server's key) only when the main provider has no quick call or it failed.
   const choice = p.cleanup.model ?? mainCleanupModel(person);
   if (choice) {
-    const system = `${p.cleanup.prompt || DEFAULT_CLEANUP_PROMPT}\n\nThe transcript is inside <transcript> tags. Reply with the cleaned text only.\nNames and terms the speaker uses: ${names}`;
+    // On a shared server a Claude clean-up runs on the server's shared login (no task, no account of the person's own):
+    // there it only ever cleans up, with the default instructions and a dictation's length, so it is no free model call.
+    const shared = isMultiplayer() && listProviders().find((x) => x.id === choice.provider)?.kind === 'claude';
+    if (shared && text.length > SHARED_CLEANUP_MAX) return text;
+    const system = `${(!shared && p.cleanup.prompt) || DEFAULT_CLEANUP_PROMPT}\n\nThe transcript is inside <transcript> tags. Reply with the cleaned text only.\nNames and terms the speaker uses: ${names}`;
     try {
       const out = await providerCleanup(choice, system, text, person);
       if (out.trim()) return keepCleaned(text, out);

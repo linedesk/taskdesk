@@ -145,3 +145,14 @@ test('a custom speech address never gets the server key', { skip: process.env.TA
     else process.env.TASKDESK_SECRET_SPEECH_API_KEY = before;
   }
 });
+
+test('a custom speech address on a shared server: public only', async () => {
+  const { checkCustomHost } = await import('./cloud.ts');
+  const at = (address: string) => async () => [{ address, family: 4 }];
+  await checkCustomHost('http://127.0.0.1:8000/v1/audio/transcriptions', false, at('127.0.0.1'));
+  await checkCustomHost('https://stt.example.com/v1/audio/transcriptions', true, at('203.0.113.7'));
+  for (const ip of ['127.0.0.1', '10.0.0.2', '100.64.0.5', '169.254.169.254', '192.168.1.4']) {
+    await assert.rejects(checkCustomHost('https://stt.example.com/v1/audio/transcriptions', true, at(ip)), /public address/);
+  }
+  await assert.rejects(checkCustomHost('https://nowhere.invalid/v1', true, async () => []), /not found/);
+});

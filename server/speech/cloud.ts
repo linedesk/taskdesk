@@ -2,7 +2,10 @@
 // providers that keep no data, `zdr`), xAI, ElevenLabs, or any OpenAI-compatible endpoint the person runs (a
 // self-hosted faster-whisper/speaches, LocalAI, vLLM with an open model). The key is the person's own, in the key store
 // under the name below (the server's TASKDESK_SECRET_<NAME> works too); never sent back to an app.
+import dns from 'node:dns/promises';
 import { readKeyFor } from '../providers.ts';
+import { isMultiplayer } from '../people.ts';
+import { internalAddress } from '../email.ts';
 import type { Cloud, CloudProvider } from './prefs.ts';
 
 export const KEY_NAMES: Record<CloudProvider, string> = {
@@ -90,13 +93,26 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
   return { url, init: { method: 'POST', headers: key ? { authorization: `Bearer ${key}` } : {}, body: form } };
 }
 
+/** On a shared server a custom address must not be the server itself or a network behind it (its services, the
+ *  tailnet, the cloud's metadata): the request would come from the service. A person's own computer may use one. */
+export async function checkCustomHost(url: string, shared = isMultiplayer(), lookup = (h: string) => dns.lookup(h, { all: true })): Promise<void> {
+  if (!shared) return;
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  const all = await lookup(host).catch(() => []);
+  if (!all.length) throw new Error(`Custom endpoint: ${host} was not found.`);
+  if (all.some((a) => internalAddress(a.address))) throw new Error('Custom endpoint: on a shared server it must be a public address.');
+}
+
 /** Transcribes a WAV with the person's cloud choice. */
 export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[]): Promise<string> {
   const key = cloudKey(c.provider, person);
   if (!key && c.provider !== 'custom') throw new Error(`Add your ${CLOUD_LABELS[c.provider]} key in Settings › Voice.`);
   const { url, init } = cloudRequest(c, key, wav, language, words);
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(90_000) });
-  if (!res.ok) throw new Error(`${CLOUD_LABELS[c.provider]} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const custom = c.provider === 'custom';
+  if (custom) await checkCustomHost(url);
+  // A custom address follows no redirect (it could lead to an internal one) and its answer stays out of the error.
+  const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: AbortSignal.timeout(90_000) });
+  if (!res.ok) throw new Error(`${CLOUD_LABELS[c.provider]} ${res.status}${custom ? '' : `: ${(await res.text()).slice(0, 200)}`}`);
   const body = (await res.json()) as { text?: string };
   return (body.text ?? '').replace(/\s+/g, ' ').trim();
 }
