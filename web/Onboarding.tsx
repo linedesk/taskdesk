@@ -413,7 +413,7 @@ export function Onboarding({
   }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server, setUses]);
 
   const first = (setup?.name || '').split(/\s+/)[0];
-  const mascotLine = sayFor(screen, { installReady, ready, first });
+  const mascotLine = sayFor(screen, { installReady, ready, first, afterWhere: askWhere });
 
   return (
     <div className="tour">
@@ -639,12 +639,13 @@ export function Onboarding({
 
 
 /** The mascot's line on each screen: a friendly nudge, never something the screen does not say itself. */
-function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; first: string }): string {
+function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; first: string; afterWhere?: boolean }): string {
   switch (screen) {
     case 'where':
       return t('Hi! I’ll walk you through. First: where should your agents live?');
     case 'hello':
-      return t('Hi! First, a little about you.');
+      // After the 'where' screen the greeting has been said already.
+      return s.afterWhere ? t('Now a little about you.') : t('Hi! First, a little about you.');
     case 'github':
       return t('Optional: GitHub lets agents file issues and code for you.');
     case 'intro':

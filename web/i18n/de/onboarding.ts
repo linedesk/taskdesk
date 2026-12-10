@@ -653,6 +653,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Self-hosted": "Selbst gehostet",
   "Your own small server at a provider you pick. We guide every step.": "Dein eigener kleiner Server bei einem Anbieter deiner Wahl. Wir führen dich durch jeden Schritt.",
   "About 10 minutes": "Etwa 10 Minuten",
+  "About 15 minutes": "Etwa 15 Minuten",
   "You pay the provider directly": "Du zahlst direkt beim Anbieter",
   "Your data on your own server": "Deine Daten auf deinem eigenen Server",
   "Coming soon": "Kommt bald",
@@ -724,4 +725,5 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Repositories, branches and the terminal. Turns on the developer view; Settings › Features can change it.": "Repositories, Branches und das Terminal. Schaltet die Entwickleransicht ein, änderbar unter Einstellungen › Funktionen.",
   "When you continue, macOS shows a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.": "Wenn du weitermachst, zeigt macOS einen Hinweis, dass Taskdesk im Hintergrund laufen darf. Das ist gewollt: So arbeiten deine Agents weiter, auch wenn das Fenster zu ist.",
   "Hi! First, a little about you.": "Hi! Zuerst ein bisschen über dich.",
+  "Now a little about you.": "Jetzt ein bisschen über dich.",
 };
