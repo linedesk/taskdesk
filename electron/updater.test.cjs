@@ -245,23 +245,20 @@ test('channelOf reads the service channel words, trunk is edge', () => {
   assert.equal(channelOf(undefined), null);
 });
 
-test('updateChannel: env first, then the file, else stable (and a missing file is written with stable)', () => {
+test('updateChannel: env first, then the file, else stable, and it never writes the file', () => {
   const files = new Map();
   const fsx = {
     readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
-    writeFileSync: (f, t) => files.set(f, t),
+    writeFileSync: () => assert.fail('updateChannel writes nothing (#1203)'),
     mkdirSync: () => {},
   };
   assert.equal(updateChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'beta' }, file: '/c', fsx }), 'beta');
   assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'stable');
-  assert.equal(files.has('/c'), false, 'only with write');
-  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
-  assert.equal(files.get('/c'), 'stable\n');
+  assert.equal(files.has('/c'), false);
   files.set('/c', 'edge\n');
-  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'edge');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'edge');
   files.set('/c', 'garbage\n');
-  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
-  assert.equal(files.get('/c'), 'garbage\n', 'an existing file is never overwritten');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'stable');
 });
 
 test('setUpdateChannel writes the channel file, only a real channel, and says what the app follows', () => {
@@ -421,7 +418,7 @@ test('a release shows the name a person reads: the Taskdesk version and the buil
 });
 
 test('reading the channel at start writes nothing, so a new Beta install still starts on beta (#1099)', async () => {
-  const { ownChannel, firstChannel, updateChannel } = require('./updater.cjs');
+  const { ownChannel, firstChannel } = require('./updater.cjs');
   const mem = () => {
     const files = new Map();
     return {
@@ -441,7 +438,7 @@ test('reading the channel at start writes nothing, so a new Beta install still s
   assert.equal(fsx.files.get('/c'), 'beta\n');
   // Why it must not write: a stable file before the first check keeps the Beta install on stable for good.
   const before = mem();
-  updateChannel({ env: {}, file: '/c', fsx: before, write: true });
+  before.writeFileSync('/c', 'stable\n'); // what the start-up read did before (updateChannel with write)
   assert.equal(await firstChannel({ ...fresh, fsx: before }), 'stable');
 });
 
