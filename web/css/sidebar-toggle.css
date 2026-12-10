@@ -29,3 +29,9 @@
 .side-brand { margin-left: 100px; margin-right: auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); pointer-events: none; }
 .side-brand .side-logo { flex: none; width: 16px; height: 16px; color: var(--ink); }
 .side-brand > span { overflow: hidden; text-overflow: ellipsis; }
+/* The Mac app's window made narrower than 700 px gets the phone layout: no sidebar and no frame-nav, and its top
+   bars start at the left edge. Like the iPhone's safe area, the whole layout moves below a strip for the window
+   buttons (they sit at 16,16; --mac-titlebar in styles.css), and the strip is the drag area. One rule for every
+   page, no per-bar padding. */
+.electron.mac-app .app.phone { padding-top: var(--mac-titlebar); }
+.electron.mac-app .app.phone::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--mac-titlebar); -webkit-app-region: drag; }

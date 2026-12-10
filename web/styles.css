@@ -1815,7 +1815,7 @@ input.switch:disabled { opacity: 0.5; }
 @media (max-width: 520px) { .bug-parts { flex-direction: column; } .bug-shot { flex-basis: auto; } }
 
 /* Only the Mac app has the window buttons in the page's corner; Windows and Linux keep the system's title bar. */
-.electron.mac-app { --mac-buttons: 84px; }
+.electron.mac-app { --mac-buttons: 84px; --mac-titlebar: 40px; }
 .electron .lightbox-bar,
 .electron .settings-top,
 .electron .wdg-full-head,
