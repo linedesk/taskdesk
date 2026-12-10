@@ -41,7 +41,8 @@ function channelFile(env = process.env, home = require('node:os').homedir()) {
 
 /**
  * The channel the app updates on: TASKDESK_UPDATE_CHANNEL, else the channel file, else stable. With `write`, a missing
- * file is made with stable, so the channel shows and switches in Settings › Care.
+ * file is made with stable. Not for what the app reads at start (ipc 'update:channel' uses ownChannel): a stable file
+ * written before the first update check keeps a new Beta install on stable.
  */
 function updateChannel({ env = process.env, file = channelFile(env), fsx = fs, write = false } = {}) {
   const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);

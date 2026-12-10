@@ -419,3 +419,36 @@ test('a release shows the name a person reads: the Taskdesk version and the buil
   assert.equal(p.version, '0.3.195');
   assert.equal(p.shown, '0.3.3 (build 195)');
 });
+
+test('reading the channel at start writes nothing, so a new Beta install still starts on beta (#1099)', async () => {
+  const { ownChannel, firstChannel, updateChannel } = require('./updater.cjs');
+  const mem = () => {
+    const files = new Map();
+    return {
+      files,
+      readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+      writeFileSync: (f, t) => void files.set(f, t),
+      mkdirSync: () => {},
+    };
+  };
+  const pointer = async (n) => (n === 'stable' ? 'desktop-v0.3.60' : 'desktop-v0.3.64');
+  const fresh = { env: {}, file: '/c', pointer, current: '0.3.64' };
+  // What the app does now: the start-up read (ownChannel) and then the first update check.
+  const fsx = mem();
+  assert.equal(await ownChannel({ ...fresh, fsx }).get(), 'beta');
+  assert.equal(fsx.files.has('/c'), false, 'the read writes no file');
+  assert.equal(await firstChannel({ ...fresh, fsx }), 'beta');
+  assert.equal(fsx.files.get('/c'), 'beta\n');
+  // Why it must not write: a stable file before the first check keeps the Beta install on stable for good.
+  const before = mem();
+  updateChannel({ env: {}, file: '/c', fsx: before, write: true });
+  assert.equal(await firstChannel({ ...fresh, fsx: before }), 'stable');
+});
+
+test("main.cjs answers ipc 'update:channel' with ownChannel, which writes nothing", () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, 'main.cjs'), 'utf8');
+  const line = src.split('\n').find((l) => l.includes("ipcMain.handle('update:channel'"));
+  assert.ok(line, "no ipc 'update:channel' handler");
+  assert.match(line, /ownChannel\.get\(\)/);
+  assert.doesNotMatch(line, /write: true/);
+});
