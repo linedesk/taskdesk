@@ -988,6 +988,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .mcp-count { font-size: var(--fs-xs); white-space: nowrap; }
 .mcp-all { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--ink); }
 .mcp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mcp-builtins { align-items: center; }
 .chip-btn.missing { opacity: 0.6; text-decoration: line-through; }
 .mcp-local { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; }
 .mcp-add { margin-right: auto; }
