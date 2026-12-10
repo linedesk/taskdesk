@@ -6,7 +6,7 @@
 // last beta. Reads GitHub only (gh with GH_TOKEN or the person's own login), no Apple or Google key: the builds come
 // from the ios-b* and android-b* tags (android-v* before).
 // Usage: node scripts/release-status.mjs [--json] [--text]   (default: the JSON, then the text)
-import { allTags, androidInfo, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, openIssues, releaseDate, REPO, BRANCH } from './release-gh.mjs'
+import { allTags, androidInfo, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, openIssues, releaseDate, versionBumpState, REPO, BRANCH } from './release-gh.mjs'
 import { buildTags, compareVersions, hoursSince, newestBeta, newestStable, pickStableBeta, releaseTags, statusText } from './release-lib.mjs'
 
 const args = new Set(process.argv.slice(2))
@@ -66,6 +66,9 @@ const status = {
   betaToStable: beta ? commitsBetween(stable?.sha, beta.sha) : [],
   candidate,
   stableCandidate,
+  // After a stable: package.json on the branch still at the released version (the version bump pull request is not
+  // merged), so no beta can be made (docs/RELEASING.md, "Version names").
+  versionBump: versionBumpState(tags),
   hoursSinceBeta: beta?.hours ?? null,
   hoursSinceStable: stable?.hours ?? null,
   bugs,

@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   androidBuildOf, betaVersion, buildTags, desktopBuildOf, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
-  nextBetaNumber, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
-  marketingVersionOf, setMarketingVersion, versionLabel,
+  nextBetaNumber, nextMinor, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
+  marketingVersionOf, setMarketingVersion, versionLabel, versionGap, buildsLine,
 } from './release-lib.mjs'
 import { readFileSync } from 'node:fs'
 
@@ -15,6 +15,10 @@ test('versions: parse and order, a beta before its stable version', () => {
   const sorted = ['v0.3.1', 'v0.3.1-beta.10', 'v0.3.0', 'v0.3.1-beta.2', 'v0.10.0', 'v0.4.0-beta.1'].sort(compareVersions)
   assert.deepEqual(sorted, ['v0.3.0', 'v0.3.1-beta.2', 'v0.3.1-beta.10', 'v0.3.1', 'v0.4.0-beta.1', 'v0.10.0'])
   assert.equal(nextPatch('0.3.9'), '0.3.10')
+  // A regular stable raises the middle number; a hotfix the last (docs/RELEASING.md, "Versions").
+  assert.equal(nextMinor('0.4.0'), '0.5.0')
+  assert.equal(nextMinor('0.4.2'), '0.5.0')
+  assert.equal(nextMinor('1.9.0'), '1.10.0')
 })
 
 test('newest stable and beta tags ignore other tags', () => {
@@ -32,11 +36,30 @@ test('the next beta number counts up per version', () => {
   assert.equal(nextBetaNumber(tags, '0.4.0'), 1)
 })
 
-test('a beta version always sorts after the newest stable release', () => {
-  assert.equal(betaVersion('0.3.0', ['v0.3.0']), '0.3.1') // package.json not raised yet
+test('a beta is always package.json\'s version, and refused while that version is already a stable release', () => {
   assert.equal(betaVersion('0.3.1', ['v0.3.0']), '0.3.1')
   assert.equal(betaVersion('0.4.0', ['v0.3.0', 'v0.3.1-beta.2']), '0.4.0')
   assert.equal(betaVersion('0.1.0', []), '0.1.0')
+  // package.json not raised yet after the stable v0.4.0: no invented next version, a clear reason instead.
+  assert.throws(() => betaVersion('0.4.0', ['v0.4.0']), (e) => e.versionGap === true && /already released as the stable v0\.4\.0: merge the version bump first \(the pull request of the branch changelog-v0\.4\.0.*to 0\.5\.0\)/.test(e.message))
+  // A hotfix 0.4.1 (release branch) leaves master on 0.5.0: its betas go on.
+  assert.equal(betaVersion('0.5.0', ['v0.4.0', 'v0.4.1']), '0.5.0')
+  assert.throws(() => betaVersion('0.3.1', ['v0.3.2']), /already released/)
+  assert.throws(() => betaVersion('0.3.3-beta.1', []), /no plain version/)
+  assert.equal(versionGap('0.3.3', ['v0.3.2', 'v0.3.3-beta.1']), null)
+  assert.match(versionGap('0.3.2', ['v0.3.2', 'v0.3.2-beta.2']), /merge the version bump first/)
+})
+
+test('the builds line of release notes still reads with the old servers\' rule (server/track.ts before #1008)', () => {
+  const OLD_ANDROID = /Android:\s*[\d.]+\s*\((\d+)\)/
+  const OLD_IOS = /iPhone build:\s*(\d+)/
+  const line = buildsLine({ ios: { build: 2120 }, android: { versionName: '0.3.3', versionCode: 201, tag: 'android-b201' }, desktop: { tag: 'desktop-v0.3.120' } })
+  assert.equal(line, 'iPhone build: 2120. Android: 0.3.3 (201). Desktop app: desktop-v0.3.120.')
+  assert.equal(OLD_ANDROID.exec(line)?.[1], '201')
+  assert.equal(OLD_IOS.exec(line)?.[1], '2120')
+  assert.equal(buildsLine({}), 'iPhone build: -. Android: -. Desktop app: -.')
+  // Never "?": an Android build without a known version stops the release (before any tag).
+  assert.throws(() => buildsLine({ android: { versionName: null, versionCode: 201, tag: 'android-b201' } }), /android-b201 has no known version/)
 })
 
 test('build tags: iPhone build numbers and Android versionCodes', () => {
