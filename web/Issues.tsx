@@ -847,7 +847,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             }}
           >
             {shut ? (
-              <button type="button" className="is-lane-strip" onClick={() => toggleFold(key)} aria-label={tr("Show the column {name}", { name: c.title })} data-tip={tr("Show {name}", { name: c.title })}>
+              <button type="button" className="is-lane-strip" onClick={() => toggleFold(key)} aria-label={tr("Show the column {name}", { name: c.title })} data-tip={tr("Show {name}", { name: c.title })}>{/* design-lint: allow the same fold strip as the lanes' */}
                 <I.chevron />
                 <span className="n">{n}</span>
                 <span className="is-lane-vname">{title}</span>
