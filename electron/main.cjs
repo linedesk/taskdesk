@@ -22,12 +22,16 @@ const allowPanel = require('./allowpanel.cjs');
 const platform = require('./platform.cjs');
 const { externalAllowed } = require('./links.cjs');
 const updater = require('./updater.cjs');
+// The channel a server this app sets up installs and follows (#1104): the app's own, also on a new install before its
+// first update check (asked at the start, nothing written).
+const ownChannel = updater.ownChannel({ pointer: updater.releaseSource({ fetch: (u, o) => net.fetch(u, o) }).pointer, current: app.getVersion() });
 const { createQuitGuard } = require('./quitguard.cjs');
 const computerAgent = require('./computeragent.cjs');
 const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
+const oauthListen = require('./oauthcallback.cjs');
 const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
@@ -51,8 +55,19 @@ const LINUX_KIND = LINUX ? linux.installKind() : null;
 // The AppImage's runtime sets these for the app; they must not reach what the app starts (Chrome, the commands of
 // "Run on your computer"): a program started from there would take itself for this AppImage.
 const APPIMAGE = LINUX_KIND === 'appimage' ? process.env.APPIMAGE : null;
-// Every restart of the app goes through here: an AppImage starts again from its file, not its mount (linux.cjs).
-const relaunch = (opts) => app.relaunch(linux.relaunchOptions(APPIMAGE, opts));
+// Every restart of the app goes through here (a join, Change Server, a new port, the Allow panel's restart). Linux: a
+// waiter of its own starts the app (an AppImage from its file, not its mount) once this process is gone, and the app
+// quits the normal way (linux.cjs restartApp, #1110). Mac and Windows: Electron's relaunch, then exit.
+let restarting = false;
+function restart(opts) {
+  if (restarting) return;
+  restarting = true;
+  if (!LINUX) {
+    app.relaunch(opts);
+    return void app.exit(0);
+  }
+  linux.restartApp({ app, plan: linux.restartPlan({ appImage: APPIMAGE, args: opts?.args }), log: (t) => console.log('[restart]', t) });
+}
 if (LINUX) for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete process.env[k];
 
 // The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
@@ -329,6 +344,62 @@ ipcMain.handle('approval:close', async (e, raw) => {
   if (!script || !platform.findChrome()) return false;
   return (await osa(script)) !== null;
 });
+// A connector's sign-in on a server reached through its Taskdesk network: the browser cannot open the server's name
+// there, so this app receives the provider's answer on a one-shot loopback listener (oauthcallback.cjs) and hands it to
+// the server over the network. Null without the network: the browser comes back to the server's own name then.
+let oauthWait = null;
+let oauthSeq = 0;
+// The last listener's port: the next sign-in tries it first, so the kit keeps its client for the same redirect.
+let oauthPort = 0;
+const stopOauthWait = () => (oauthSeq++, oauthWait?.close(), (oauthWait = null));
+ipcMain.handle('oauth-callback:start', async (e, raw) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const connector = String(raw || '');
+  if (!MESH || !oauthListen.CONNECTOR_NAME.test(connector)) return null;
+  stopOauthWait();
+  const seq = oauthSeq;
+  const w = await oauthListen.listen({
+    connector,
+    port: oauthPort,
+    finish: async (url) => {
+      const r = await fetch(`${URL}/api/logins/finish`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-taskdesk': '1', ...meshHeaders() },
+        body: JSON.stringify({ name: connector, url }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const j = await r.json().catch(() => ({}));
+      return r.ok ? { ok: j.ok === true, error: j.error || '' } : { ok: false, error: j.error || `The server answered ${r.status}.` };
+    },
+    done: (result) => {
+      if (oauthWait === w) oauthWait = null;
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.webContents.send('oauth-callback:done', result);
+    },
+  });
+  // Another start or a cancel came while this one opened: it is not wanted any more.
+  if (seq !== oauthSeq) {
+    w.close();
+    return null;
+  }
+  oauthWait = w;
+  oauthPort = w.port;
+  return { redirect: w.redirect };
+});
+// The server started the sign-in with the listener's address: only the answer with its state counts.
+ipcMain.handle('oauth-callback:expect', (e, authorizeUrl) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const state = oauthListen.stateOf(authorizeUrl);
+  if (!oauthWait || !state) return false;
+  oauthWait.expect(state);
+  return true;
+});
+ipcMain.handle('oauth-callback:cancel', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  stopOauthWait();
+});
 // Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
 // public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
 let secureDnsWarned = false;
@@ -397,10 +468,7 @@ function onAllowEvent(ev, { name, cua }) {
   // Screen Recording counts only for a process started after the switch: "Restart …" in the panel.
   if (ev.event === 'restart') {
     if (cua) execFile(cua, ['stop'], { timeout: 15_000 }, () => {}); // the next session starts Cua Driver again
-    else {
-      relaunch();
-      app.exit(0);
-    }
+    else restart();
   }
 }
 
@@ -463,8 +531,7 @@ ipcMain.handle('server:join', (e, code) => {
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
-  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
-  app.exit(0);
+  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
   return { ok: true };
 });
 // The same tour screen's "Set up a new server": the setup page (File › Set Up a New Server…).
@@ -715,8 +782,7 @@ function ensureMesh() {
       if (port !== MESH.port) {
         server.writeMesh(SERVER_FILE, { ...MESH, port });
         console.log('[mesh] port taken, starting again on', port);
-        relaunch();
-        app.exit(0);
+        restart();
         return;
       }
       const node = await mesh.start({
@@ -840,8 +906,7 @@ async function joinServer(code) {
     console.log(`[smoke] joined ${mesh.serverName(j.target)}`);
     return void app.exit(0);
   }
-  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
-  app.exit(0);
+  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
 }
 
 async function load() {
@@ -929,8 +994,7 @@ function setServer(url) {
     showOffline({ ...state, body: String(err?.message || err), server: value });
     return;
   }
-  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
-  app.exit(0);
+  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
 }
 
 // Taskdesk is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
@@ -1753,7 +1817,7 @@ function tourSetupModel() {
   if (!setupModel || setupModel.mode !== 'watch') return { active: false, saved: !!readSetup() };
   const { token, cloud, bash, watchUrl, view, joining, trusted } = setupModel;
   const providers = setupClaim.CREATE.map((p) => {
-    const data = setupClaim.pasteFor(token, p.id);
+    const data = setupClaim.pasteFor(token, p.id, ownChannel.now());
     // In the person's language (i18n.cjs): the steps, where it runs and "Other provider". The prompt stays English: an agent reads it.
     return { ...p, name: i18n.t(p.name), where: i18n.t(p.where), steps: setupClaim.createSteps(p.id, i18n.t), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
   });
@@ -1800,7 +1864,7 @@ function openSetup(token, { trusted = true, fresh = false, error = '', tour = fa
   watcher?.stop();
   saveSetup(token, trusted);
   const madeView = made && cloudCreate.PROVIDERS[made.provider] ? { providerName: cloudCreate.PROVIDERS[made.provider].name, name: made.name || '', ip: made.ip || '', price: made.price || '' } : null;
-  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token), bash: setupClaim.userData(token, 'bash'), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
+  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token, 'cloud', ownChannel.now()), bash: setupClaim.userData(token, 'bash', ownChannel.now()), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
   renderSetup();
   let reported = false;
   watcher = setupWatch.createWatcher({
@@ -1959,7 +2023,8 @@ function openCreate(preset) {
   createFlow ??= createFlowMod.createFlow({
     emit: renderCreate,
     makeToken: () => setupClaim.makeToken(),
-    userData: (claim, kind) => setupClaim.userData(claim, kind),
+    // The new server installs and follows this app's update channel (a beta app makes a beta server, #1104).
+    userData: async (claim, kind) => setupClaim.userData(claim, kind, await ownChannel.get()),
     publicKeys,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     // One Create at a time, kept across a restart: the request id that finds the server of an unfinished try.
@@ -2246,6 +2311,7 @@ function startLocalService() {
 app.whenReady().then(async () => {
   // About Taskdesk: "Version 0.3.3 (build 195)", the version every platform shows (docs/RELEASING.md, "Version names").
   app.setAboutPanelOptions(appVersion.aboutOptions(appVersion.readShown(app)));
+  void ownChannel.get();
   if (process.env.TASKDESK_UPDATE_TEST === '1') return;
   if (await offerInstall()) return;
   ejectInstallImage();
@@ -2350,6 +2416,7 @@ app.whenReady().then(async () => {
       shell,
       kind: LINUX_KIND,
       appImage: APPIMAGE,
+      restart: () => restart(), // Update Now: the waiter starts the new AppImage (linux.cjs restartApp)
       log: (...a) => console.log('[update]', ...a),
       onChange: (s, v) => {
         menu();
@@ -2371,8 +2438,8 @@ app.whenReady().then(async () => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (quitGuard.begin('quit'), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
-// app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
+app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
+// app.exit() (a restart on the Mac and Windows: a join, Change Server, a new port; Linux's fallback) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {
   quitGuard.begin('exit');

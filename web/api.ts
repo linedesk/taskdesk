@@ -783,7 +783,7 @@ const rawApi = {
   passwordImportFromComputer: (slug: string, macPath: string, mac?: string, format?: string) => call<{ added: number; updated: number; failed: number; skipped: number }>('POST', '/api/passwords/import', { slug, macPath, mac, format }),
   /** Import from your computer (server/routes/computerimport.ts): the person's own click only (403 for agents). */
   importComputer: () => call<ImportComputerState>('GET', '/api/import-computer'),
-  importComputerScan: (mac?: string) => call<ImportScan>('POST', '/api/import-computer/scan', { mac }),
+  importComputerScan: (mac?: string, passwords?: boolean) => call<ImportScan>('POST', '/api/import-computer/scan', { mac, ...(passwords ? { passwords: true } : {}) }),
   importComputerRun: (parts: ImportPartId[], passwords?: { path: string; vault: string }, mac?: string) => call<{ results: ImportResult[]; summary: string; computer: ImportComputerInfo }>('POST', '/api/import-computer/run', { parts, passwords, mac }),
   /** Opens the import list (Settings › Import from your computer) in the person's open windows. Agents may call it (the setup checklist's `import` item); the import itself stays the person's click. Server only. */
   openImportComputer: () => call<{ ok: boolean; note: string }>('POST', '/api/import-computer/open', {}),
@@ -930,7 +930,7 @@ const rawApi = {
   kitSearch: (q: string) => call<{ results: KitSearchHit[] }>('GET', `/api/connectors/search?q=${encodeURIComponent(q)}`),
   kitAdd: (input: string, name?: string) => call<{ ok: boolean; output: string; connectors: KitConnector[] }>('POST', '/api/connectors/add', { input, ...(name ? { name } : {}) }),
   kitRemove: (name: string) => call<{ ok: boolean; connectors: KitConnector[] }>('POST', '/api/connectors/remove', { name }),
-  kitLogin: (name: string) => call<{ url: string; expiresAt?: string }>('POST', '/api/connectors/login', { name }),
+  kitLogin: (name: string, redirect?: string) => call<{ url: string; expiresAt?: string; loopback?: boolean }>('POST', '/api/connectors/login', { name, ...(redirect ? { redirect } : {}) }),
   keys: () => call<KitKeys>('GET', '/api/connectors/keys'),
   setKey: (name: string, value: string) => call<KitKeys & { ok: boolean }>('POST', '/api/connectors/keys', { name, value }),
   deleteKey: (name: string) => call<KitKeys & { ok: boolean }>('DELETE', `/api/connectors/keys/${encodeURIComponent(name)}`),
@@ -947,7 +947,8 @@ const rawApi = {
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
   loginsSummary: () => call<{ broken: number; at: string }>('GET', '/api/logins/summary'),
-  loginAgain: (name: string) => call<{ url: string; expiresAt?: string }>('POST', '/api/logins/login', { name }),
+  // redirect: the desktop app's own loopback listener, used only when the server has no public name (loopback: true).
+  loginAgain: (name: string, redirect?: string) => call<{ url: string; expiresAt?: string; loopback?: boolean }>('POST', '/api/logins/login', { name, ...(redirect ? { redirect } : {}) }),
   checkLogin: (target: { connector: string } | { service: string; name: string }) => call<LoginsPage & { result: { ok: boolean | null; error?: string; detail?: string } }>('POST', '/api/logins/check', target),
   replaceSecret: (service: string, name: string, value: string) => call<LoginsPage & { ok: boolean; result?: { ok: boolean | null; detail: string } }>('POST', '/api/logins/secret', { service, name, value }),
   // Multiplayer: Claude accounts with owners and sharing.
@@ -1175,6 +1176,8 @@ export type ImportPart = {
   vaults?: { slug: string; name: string }[];
   /** Connectors: what each local connector that is not a tested recipe would start on the server. */
   runs?: string[];
+  /** Passwords: a "Look for an export file" button ('again': "Look again"); on a Mac macOS asks for each folder then. */
+  look?: 'first' | 'again';
 };
 export type ImportScan = { computer: ImportComputerInfo; at: number; parts: ImportPart[] };
 export type ImportResult = { id: ImportPartId; state: 'done' | 'skipped' | 'failed'; detail: string };
