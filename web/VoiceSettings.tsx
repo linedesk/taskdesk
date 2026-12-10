@@ -215,9 +215,10 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       <SetRow label={tr("Remove filler words")} sub={tr("Drop “um” and “uh” from transcripts.")}>
         <Toggle on={p.removeFillers} label={tr("Remove filler words")} onChange={(on) => void save({ removeFillers: on })} />
       </SetRow>
-      <SetRow label={tr("Clean up transcripts")} sub={tr("Fixes punctuation and spoken corrections with a cheap, fast model of your main AI provider (Sonnet on Claude). Only text, never audio.")}>
+      <SetRow label={tr("Clean up transcripts")} sub={tr("Fixes punctuation and spoken corrections with a fast model. Only text, never audio.")}>
         <Toggle on={p.cleanup.on} label={tr("Clean up transcripts")} onChange={(on) => void save({ cleanup: { ...p.cleanup, on } })} />
       </SetRow>
+      {p.cleanup.on && <CleanupModel s={s} p={p} save={save} />}
     </>
   );
   const device = desktop?.setMics ? (isMac ? tr("This Mac") : tr("This computer")) : tr("This browser");
@@ -256,6 +257,40 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
 
 /** Settings › Voice › Microphone (like T3 Code's): this device's microphones in your order; voice input uses the first
  *  one that is connected (web/mics.ts; the desktop app's dictation gets the same order). */
+const modelName = (m: string) => (/^(sonnet|haiku|opus)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
+
+/** The clean-up's model: every quick model of the person's providers, the recommended one (a cheap model of the main
+ *  provider) preselected; picking it again goes back to automatic. */
+function CleanupModel({ s, p, save }: { s: SpeechStatus; p: SpeechPrefs; save: (patch: Partial<SpeechPrefs>) => Promise<unknown> | void }) {
+  const tr = useT();
+  const rec = s.cleanupDefault ?? null;
+  const key = (m: { provider: string; model: string }) => `${m.provider}\u0000${m.model}`;
+  const options: SelectOption[] = s.cleanupChoices.flatMap((c) => [
+    { value: `h:${c.provider}`, label: c.name, heading: true },
+    ...c.models.map((m) => {
+      const isRec = !!rec && rec.provider === c.provider && rec.model === m;
+      return { value: key({ provider: c.provider, model: m }), label: isRec ? tr("{model} (Recommended)", { model: modelName(m) }) : modelName(m), short: modelName(m) };
+    }),
+  ]);
+  if (!s.cleanupChoices.length) return null;
+  const current = p.cleanup.model ?? rec;
+  return (
+    <SetRow label={tr("Clean-up model")} sub={tr("Recommended: a cheap, fast model of your main AI provider.")}>
+      <Select
+        ariaLabel={tr("Clean-up model")}
+        value={current ? key(current) : ""}
+        placeholder={tr("Not set")}
+        options={options}
+        onChange={(v) => {
+          const [provider, model] = v.split("\u0000");
+          const auto = !!rec && rec.provider === provider && rec.model === model;
+          void save({ cleanup: { ...p.cleanup, model: auto ? null : { provider, model } } });
+        }}
+      />
+    </SetRow>
+  );
+}
+
 function Microphones() {
   const tr = useT();
   const [devices, setDevices] = useState<Mic[] | null>(null);

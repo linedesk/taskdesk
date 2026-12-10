@@ -412,6 +412,7 @@ export type SpeechStatus = {
   cloud: { id: SpeechCloudId; label: string; key: string; hasKey: boolean; defaultModel: string }[];
   keysHere: boolean;
   cleanupChoices: { provider: string; name: string; kind: string; models: string[] }[];
+  cleanupDefault?: { provider: string; model: string } | null;
   defaultPrompt: string;
 };
 

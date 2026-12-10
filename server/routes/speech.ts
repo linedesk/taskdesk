@@ -14,7 +14,7 @@ import { dictationStatus, speechRoute, transcribe } from '../dictate.ts';
 import { SPEECH_MODELS, recommend, speechModel } from '../speech/catalog.ts';
 import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
-import { cleanupChoices } from '../speech/llm.ts';
+import { cleanupChoices, mainCleanupModel } from '../speech/llm.ts';
 import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
 import { MODELS_DIR, cancel, download, ensureSilero, remove, stateOf, usedBytes } from '../speech/store.ts';
 
@@ -60,6 +60,8 @@ export function register(router: Router) {
         cloud: CLOUD_PROVIDERS.map((p) => ({ id: p, label: CLOUD_LABELS[p], key: KEY_NAMES[p], hasKey: !!cloudKey(p, person), defaultModel: DEFAULT_MODELS[p] })),
         keysHere: caps.keychain || isMultiplayer(),
         cleanupChoices: cleanupChoices(),
+        // The model the clean-up takes while the person picked none (shown as Recommended, preselected).
+        cleanupDefault: mainCleanupModel(person),
         defaultPrompt: DEFAULT_CLEANUP_PROMPT,
       });
     }

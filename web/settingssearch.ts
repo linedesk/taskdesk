@@ -92,6 +92,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Silence filtering", words: "vad voice activity silero noise hallucination" }, // i18n-ignore
   { section: "voice", label: "Remove filler words", words: "um uh äh filler" }, // i18n-ignore
   { section: "voice", label: "Clean up transcripts", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
+  { section: "voice", label: "Clean-up model", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
   { section: "voice", label: "Microphone", words: "mic microphone input headset airpods usb order", find: "Voice input uses the first" }, // i18n-ignore
   { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Transcribe with" }, // i18n-ignore
   { section: "voice", label: "Your dictionary", words: "dictionary custom words names vocabulary spelling" }, // i18n-ignore
