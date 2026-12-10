@@ -70,23 +70,27 @@ export function register(router: Router) {
       }
     }
     if (parts[1] === 'settings') {
+      const timeZoneReport = parts.length === 3 && parts[2] === 'time-zone';
+      if (timeZoneReport && method !== 'POST') return false;
       if (method === 'GET') return json(res, 200, getSettings());
       if (method === 'POST') {
         const body = await readBody(req);
+        // The phone listener allows only the dedicated route. Older web clients report through /api/settings.
+        if (timeZoneReport || (body.timeZone !== undefined && Object.keys(body).length === 1)) {
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person\'s app sets their time zone.' });
+          const tz = zoneOrNull(body?.timeZone);
+          if (!tz) return json(res, 400, { error: 'timeZone must be a time zone name like America/Los_Angeles' });
+          if (Object.keys(body).length !== 1) return json(res, 400, { error: 'Send only timeZone' });
+          let saved = getSettings();
+          if (saved.timeZone !== tz) {
+            saved = saveSettings({ timeZone: tz });
+            replanJobs(ctx.person);
+          }
+          return json(res, 200, timeZoneReport ? { timeZone: tz } : saved);
+        }
         // Multiplayer: name and keep awake stay the admin's. The end of the welcome tour is each person's own (their
         // settings file, the request runs in their scope), so it does not come back on every load.
         // The tour's end sends the name together with `onboarded`: the name is then ignored, so the end still counts.
-        // The person's time zone, as their app reports it on start (web/App.tsx): scheduled jobs without a zone of their
-        // own run on its wall clock (cronzone.ts, #1170). Only the person's app, never an agent.
-        if (body.timeZone !== undefined && Object.keys(body).length === 1) {
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person\'s app sets their time zone.' });
-          const tz = zoneOrNull(body.timeZone);
-          if (!tz) return json(res, 400, { error: 'timeZone must be a time zone name like America/Los_Angeles' });
-          const was = getSettings().timeZone;
-          const saved = saveSettings({ timeZone: tz });
-          if (was !== tz) replanJobs(ctx.person);
-          return json(res, 200, saved);
-        }
         // "Only my tasks" is each person's own too.
         if (typeof body.onlyMine === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ onlyMine: body.onlyMine }));
         // "Follow-ups in the same task" is each person's own too.

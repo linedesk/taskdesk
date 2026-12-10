@@ -22,6 +22,7 @@ import dev.taskdesk.mobile.api.ProviderUsage
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.TodosPage
 import dev.taskdesk.mobile.push.Push
+import java.util.TimeZone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -289,6 +290,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // The demo answers /api/vault itself (its card payment asks for an approval).
         vault.start()
         if (poller?.isActive == true) return
+        reportedTimeZone = null
         // What the app knew before it went away is old: sends wait for the connection (Api.sendRaw) instead of being
         // refused as view only, until a list load that waited and failed says the server is really away.
         offline.value = false
@@ -316,12 +318,30 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
+    private var reportedTimeZone: Pair<Pairing, String>? = null
+    private var timeZoneReport: Job? = null
+
+    /** The foreground list poll reports once per connection and zone, and tries again if a send fails. */
+    private fun reportTimeZone(p: Pairing, api: Api) {
+        if (poller?.isActive != true || pairing.value != p || p.isDemo || timeZoneReport?.isActive == true) return
+        val id = TimeZone.getDefault().id
+        val report = p to id
+        if (reportedTimeZone == report) return
+        reportedTimeZone = report
+        timeZoneReport = viewModelScope.launch {
+            val failure = runCatching { api.setTimeZone(id) }.exceptionOrNull()
+            // Older servers do not have the route. Retry only other errors.
+            if (failure != null && (failure as? ApiException)?.code != 404 && reportedTimeZone == report) reportedTimeZone = null
+        }
+    }
+
     private suspend fun refreshNow() {
         val p = pairing.value ?: return
         val gen = chatLoadGen
         val api = Api(p)
         try {
             val (got, etag) = api.tasks(listEtag)
+            reportTimeZone(p, api)
             listEtag = etag
             if (got != null) {
                 // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).

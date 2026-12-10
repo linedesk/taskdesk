@@ -307,6 +307,8 @@ class Api(private val pairing: Pairing) {
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
+    suspend fun setTimeZone(timeZone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to timeZone)) }
+
     /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
     suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))
     /** The report exactly as it would leave, as JSON text (`report` of the answer). */
