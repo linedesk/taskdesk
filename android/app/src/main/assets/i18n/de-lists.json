@@ -361,5 +361,8 @@
   "Manual": "Manuell",
   "Due date": "Fälligkeit",
   "Created": "Erstellt",
-  "Updated": "Geändert"
+  "Updated": "Geändert",
+  "Group the to-dos": "To-dos gruppieren",
+  "By due date": "Nach Fälligkeit",
+  "By priority": "Nach Priorität"
 }
