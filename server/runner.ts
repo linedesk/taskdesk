@@ -72,8 +72,8 @@ import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsT
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
-import { agentSpec, fullAccessCalls, modelCall, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { Acp, Updates, agyBin, allowPermission, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
+import { agentSpec, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
@@ -2797,12 +2797,14 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
   const acp = new Acp(child, (u) => {
     const c = u.sessionUpdate === 'agent_message_chunk' ? (u.content as { type?: string; text?: string } | undefined) : undefined;
     if (c?.type === 'text' && c.text) text += c.text;
-  }, (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null), flavor.name);
+  }, (method, params) => (method === 'session/request_permission' ? rejectPermission(params) : null), flavor.name);
   const kill = () => child.exitCode === null && child.signalCode === null && child.kill('SIGTERM');
   signal?.addEventListener('abort', kill, { once: true });
   try {
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
     const s = await acp.request<AcpSession & { sessionId: string }>('session/new', { cwd: task.cwd, mcpServers: [] });
+    // Read only: a read-only mode when the session has one, and every permission request is rejected (above).
+    if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);
     if (task.model) {
       const c = modelCall(s, s.sessionId, task.model);
       if (c && !('error' in c)) await acp.request(c.method, c.params).catch(() => null);
@@ -3592,6 +3594,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   if (engineOf(p) === 'antigravity') return acpOneShot(task, `${o.system}\n\n${o.prompt}`, AGY, o.abort?.signal);
   if (engineOf(p) === 'acp') {
     const spec = agentSpec(p.agent);
+    if (spec?.oneShot === false) throw new Error(`${spec.label} runs no read-only one-shots.`);
     if (spec) return acpOneShot(task, `${o.system}\n\n${o.prompt}`, acpFlavor(spec), o.abort?.signal);
   }
   if (engineOf(p) === 'loop') return loopOneShot(task, p, o);

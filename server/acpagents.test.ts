@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, fullAccessCalls, learn, learnedOptions, modelCall, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
+import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, fullAccessCalls, learn, learnedOptions, modelCall, readOnlyCalls, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
 import { ENGINES, can } from './engines.ts';
 import { runAsCommand } from './runas.ts';
 import { AGENT_VENDOR, vendorOf } from '../web/vendors.ts';
@@ -168,6 +168,15 @@ test('fullAccessCalls: the agent\'s own setting, else a full-access mode the ses
   // Already there, or nothing to set: no call.
   assert.deepEqual(fullAccessCalls({ modes: { currentModeId: 'yolo', availableModes: [{ id: 'yolo' }] } }, 's', agentSpec('gemini')!), []);
   assert.deepEqual(fullAccessCalls({}, 's', agentSpec('goose')!), []);
+});
+
+test('one-shots are read only: a read-only mode when listed; goose (acts without asking) gets none', () => {
+  const planOpt: AcpSession = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'plan' }, { value: 'yolo' }] }] };
+  assert.deepEqual(readOnlyCalls(planOpt, 's'), [{ method: 'session/set_config_option', params: { sessionId: 's', configId: 'mode', value: 'plan' } }]);
+  assert.deepEqual(readOnlyCalls({ modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'read-only' }] } }, 's'), [{ method: 'session/set_mode', params: { sessionId: 's', modeId: 'read-only' } }]);
+  assert.deepEqual(readOnlyCalls({ modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'yolo' }] } }, 's'), []);
+  assert.deepEqual(readOnlyCalls({}, 's'), []);
+  assert.deepEqual(AGENTS.filter((a) => a.oneShot === false).map((a) => a.id), ['goose']);
 });
 
 test('withConfig, resumeWay, withInstructions', () => {

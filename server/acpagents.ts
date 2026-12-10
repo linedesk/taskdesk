@@ -40,6 +40,9 @@ export type AcpAgentSpec = {
   fullAccess?: Record<string, string | boolean>;
   /** Session modes (session/set_mode) that mean full access, the first one the session lists is set. */
   fullAccessModes?: string[];
+  /** false: its process acts without asking whatever the session says (goose's GOOSE_MODE=auto), so it gets no
+   *  read-only one-shots (the orchestrator, summaries); those fail and the caller goes on without them. */
+  oneShot?: false;
   hint: string;
 };
 
@@ -142,6 +145,7 @@ export const AGENTS: AcpAgentSpec[] = [
     // Auto: goose runs its tools without asking.
     env: { GOOSE_MODE: 'auto' },
     login: ['configure'],
+    oneShot: false,
     hint: 'Block\'s open-source goose agent with the provider you set up in it (goose configure).',
   },
   {
@@ -327,6 +331,19 @@ export function fullAccessCalls(s: AcpSession, sessionId: string, spec: Pick<Acp
     if (pick && s.modes.currentModeId !== pick) calls.push({ method: 'session/set_mode', params: { sessionId, modeId: pick } });
   }
   return calls;
+}
+
+/** Session modes that only read (a one-shot's session sets the first one it lists; the permission answer is "reject" anyway). */
+export const READ_ONLY_MODES = ['read-only', 'readonly', 'plan'];
+/** The call that puts a one-shot's session into a read-only mode, when the session lists one (pure). */
+export function readOnlyCalls(s: AcpSession, sessionId: string): AcpCall[] {
+  const modeOpt = (s.configOptions ?? []).find((o) => o.category === 'mode' && o.type === 'select');
+  if (modeOpt) {
+    const pick = READ_ONLY_MODES.find((m) => choicesOf(modeOpt).some((c) => c.value === m));
+    return pick && modeOpt.currentValue !== pick ? [{ method: 'session/set_config_option', params: { sessionId, configId: modeOpt.id, value: pick } }] : [];
+  }
+  const pick = READ_ONLY_MODES.find((m) => s.modes?.availableModes?.some((x) => x.id === m));
+  return pick && s.modes?.currentModeId !== pick ? [{ method: 'session/set_mode', params: { sessionId, modeId: pick } }] : [];
 }
 
 /** A session after a set_config_option answer (ACP answers with the whole new list) or a config_option_update. */

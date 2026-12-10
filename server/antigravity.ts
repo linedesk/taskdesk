@@ -218,6 +218,14 @@ export function allowPermission(params: Record<string, unknown>) {
   return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
 }
 
+/** A read-only session's answer to a permission request (the orchestrator, summaries, the status probe): reject once,
+ *  else reject always, else cancelled; never an allow option (pure, tested). */
+export function rejectPermission(params: Record<string, unknown>) {
+  const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
+  const pick = options.find((o) => o.kind === 'reject_once') ?? options.find((o) => o.kind === 'reject_always');
+  return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
+}
+
 // ---- Updates → chat events ----
 
 /** What the runner does with an update (pure, tested): events to add or patch, the text so far, the context size. */
