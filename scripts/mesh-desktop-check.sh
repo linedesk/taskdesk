@@ -55,7 +55,7 @@ echo "4. Join again as another person (Change Server)"
 run "$WORK/a" TASKDESK_JOIN="$BOB"
 [ "$STATUS" = 0 ] && grep -q '^\[smoke\] joined taskdesk.mesh.internal' "$WORK/out" || fail "the join as bob"
 grep -q '^\[mesh\] old node logged out' "$WORK/out" || fail "alice's node was not logged out"
-[ -e "$WORK/a/.config/Taskdesk/mesh" ] && ls "$WORK/a/.config/Taskdesk/mesh" | grep -q '\.join$' && fail "the join folder was left behind"
+for j in "$WORK/a/.config/Taskdesk/mesh"/*.join; do [ -e "$j" ] && fail "the join folder was left behind"; done
 run "$WORK/a"
 [ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Taskdesk network, "Taskdesk bob@taskdesk.invalid"' "$WORK/out" || fail "the server's page as bob"
 grep -q 'from bob@taskdesk.invalid (host taskdesk.mesh.internal)' "$WORK/net.log" || fail "the server did not see bob"
