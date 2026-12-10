@@ -46,12 +46,10 @@ async function plan() {
   output('desktop_tag', p.desktop?.tag)
 }
 
-function release() {
-  const p = JSON.parse(readFileSync(planFile, 'utf8'))
-  if (p.skip) { console.log(`No beta tonight: ${p.skip}.`); return }
-  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. iPhone build: ${p.ios?.build ?? '-'}. Android: ${p.android ? `${p.android.versionName} (${p.android.versionCode})` : '-'}. Desktop app: ${p.desktop?.tag ?? '-'}.${p.to === 'beta' ? `\n\n${betaDownloadNotes(REPO)}` : ''}`
-  const notesFile = join(process.env.RUNNER_TEMP || '/tmp', 'notes.md')
-  writeFileSync(notesFile, notes)
+/** A tag with its GitHub release on a commit; skips one that exists already (a re-run is safe). */
+function publish(p) {
+  const notesFile = join(process.env.RUNNER_TEMP || '/tmp', `notes-${p.tag}.md`)
+  writeFileSync(notesFile, p.notes)
   const existing = (() => { try { return JSON.parse(run('gh', ['release', 'view', p.tag, '--repo', REPO, '--json', 'tagName'])) } catch { return null } })()
   if (existing) {
     const line = `${p.tag} exists already: https://github.com/${REPO}/releases/tag/${p.tag}`
@@ -76,6 +74,24 @@ function release() {
   const line = `Tagged ${p.tag} on ${p.sha.slice(0, 8)} with its GitHub ${p.prerelease ? 'pre-release' : 'release'}: https://github.com/${REPO}/releases/tag/${p.tag}`
   console.log(line)
   summary(`## Service\n\n${line}`)
+}
+
+const buildLine = (b) => `iPhone build: ${b.ios?.build ?? '-'}. Android: ${b.android ? `${b.android.versionName} (${b.android.versionCode})` : '-'}. Desktop app: ${b.desktop?.tag ?? '-'}.`
+
+function release() {
+  const p = JSON.parse(readFileSync(planFile, 'utf8'))
+  if (p.skip) { console.log(`No beta tonight: ${p.skip}.`); return }
+  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. ${buildLine(p)}${p.to === 'beta' ? `\n\n${betaDownloadNotes(REPO)}` : ''}`
+  publish({ tag: p.tag, sha: p.sha, notes, prerelease: p.prerelease })
+  // Stable from an older beta: the newest beta again as the next patch's first beta, right after the stable, so the
+  // beta channel (which sorts a release after all its betas) keeps the newest code (release-lib retagAfterStable).
+  if (p.retag) {
+    const version = p.retag.tag.replace(/^v/, '').replace(/-beta\.\d+$/, '')
+    publish({
+      tag: p.retag.tag, sha: p.retag.sha, prerelease: true,
+      notes: `The same build as ${p.retag.from}, tagged again after the stable ${p.tag} so the beta channel keeps the newest code.\n\nBeta of ${version}. ${buildLine(p.retag)}\n\n${betaDownloadNotes(REPO)}`,
+    })
+  }
 }
 
 /** Stable: the branch that moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request. */

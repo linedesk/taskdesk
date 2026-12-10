@@ -9,7 +9,7 @@
 // warning, retried by the next nightly run). Fails when the group does not exist (make the external group with its public
 // link in App Store Connect).
 // Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE (the .p8), ASC_BUNDLE_ID (the app's bundle id), BUILD (the build
-//      number, or the first argument), ASC_PUBLIC_GROUP (default Public Beta).
+//      number, or the first argument), ASC_PUBLIC_GROUP (default Public Beta), RETRY=1 (a night without a new beta: an expired build only warns).
 import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { reviewOutcome } from './release-lib.mjs';
@@ -51,7 +51,11 @@ for (const until = Date.now() + WAIT_MIN * 60_000; Date.now() < until; await new
   if (build && ['FAILED', 'INVALID'].includes(build.attributes.processingState)) throw new Error(`Build ${BUILD} is ${build.attributes.processingState}.`);
 }
 if (build?.attributes.processingState !== 'VALID') throw new Error(`Build ${BUILD} was not processed within ${WAIT_MIN} min; add it to ${GROUP} by hand.`);
-if (build.attributes.expired) throw new Error(`Build ${BUILD} has expired in TestFlight (90 days): promote a newer one.`);
+if (build.attributes.expired) {
+  // A night without a new beta only retries the current beta's build (RETRY=1): an expired one is no reason to fail it.
+  if (process.env.RETRY === '1') { console.log(`::warning::Build ${BUILD} of the current beta has expired in TestFlight (90 days); the next beta brings a newer one.`); process.exit(0); }
+  throw new Error(`Build ${BUILD} has expired in TestFlight (90 days): promote a newer one.`);
+}
 
 // What to Test: the build before's text, so testers always see one.
 const before = (await api('GET', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=5&include=betaBuildLocalizations`));

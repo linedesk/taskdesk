@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import {
   betaVersion, buildTags, ciState, compareVersions, hoursSince, isGreen, newestBeta, newestStable, nextBetaNumber,
-  desktopProblem, notesFromCommits, parseVersion, pickBuild, pickNightly, pickStableBeta, releaseTags, unreleasedEntries,
+  desktopProblem, notesFromCommits, parseVersion, pickBuild, nightlyCi, pickNightly, pickStableBeta, releaseTags, retagAfterStable, unreleasedEntries,
 } from './release-lib.mjs'
 
 export const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
@@ -67,10 +67,10 @@ export function commitsBetween(base, head) {
 const checkRuns = (sha) => gh(`repos/${REPO}/commits/${sha}/check-runs?per_page=100`, { jq: '.check_runs[] | {name, status, conclusion, started_at}' }) ?? []
 
 /** A commit's CI state (release-lib.mjs ciState): its own checks, else the ones of the pull request it came from. */
-export function ciOf(sha) {
+export function ciOf(sha, { nightly = false } = {}) {
   const own = checkRuns(sha)
   const pr = (gh(`repos/${REPO}/commits/${sha}/pulls`, { jq: '.[] | select(.merged_at != null) | {sha: .head.sha}' }) ?? [])[0]?.sha
-  return ciState(own, pr ? checkRuns(pr) : null)
+  return (nightly ? nightlyCi : ciState)(own, pr ? checkRuns(pr) : null)
 }
 
 /** The text of a file at a commit, null when it is not there. */
@@ -169,7 +169,10 @@ export async function planNightly({ releaseToken = true } = {}) {
   const last = newestBeta(names)
   const lastSha = last ? tags.find((t) => t.name === last.tag).sha : newestStableSha(tags, names)
   const head = commitOf(BRANCH)
-  const skip = async (reason) => ({ to: 'beta', skip: reason, since: last?.tag ?? null, ios: lastSha ? (await buildsOn(lastSha, tags)).ios : null })
+  // A night without a beta submits the current beta's iPhone build to Apple's review again (Apple reviews one build at a
+  // time); never the stable's build when there is no beta tag at all.
+  const betaSha = last ? lastSha : null
+  const skip = async (reason) => ({ to: 'beta', skip: reason, since: last?.tag ?? null, ios: betaSha ? (await buildsOn(betaSha, tags)).ios : null })
   const commits = []
   for (const c of branchCommits(100)) {
     if (c.sha === lastSha) break
@@ -177,17 +180,17 @@ export async function planNightly({ releaseToken = true } = {}) {
   }
   const regressions = openIssues('regression')
   // Lazy: pickNightly stops at the first commit with a desktop build, so older commits cost no API calls.
-  const lazy = { length: commits.length, *[Symbol.iterator]() { for (const c of commits) { const desktop = desktopStateOf(c.sha, tags); yield { ...c, desktop, ci: desktop === 'complete' ? ciOf(c.sha) : undefined } } } }
+  const lazy = { length: commits.length, *[Symbol.iterator]() { for (const c of commits) { const desktop = desktopStateOf(c.sha, tags); yield { ...c, desktop, ci: desktop === 'complete' ? ciOf(c.sha, { nightly: true }) : undefined } } } }
   const r = pickNightly({
     commits: lazy,
     regressions,
     filesSince: (sha) => filesBetween(lastSha, sha),
+    lastBetaHours: last ? hoursSince(releaseDate(last.tag, lastSha)) : null,
+    // Without RELEASE_TOKEN GitHub refuses a tag on a commit whose workflow files differ from master's.
+    tagOk: (sha) => releaseToken || !(gh(`repos/${REPO}/compare/${sha}...${head.sha}`, { jq: '.files[]?.filename | tojson' }) ?? []).some((f) => f.startsWith('.github/workflows/'))
+      || `${sha.slice(0, 8)} has other workflow files than ${BRANCH}, and without the secret RELEASE_TOKEN GitHub refuses its tag`,
   })
   if (r.skip) return skip(r.skip)
-  if (!releaseToken) {
-    const differs = (gh(`repos/${REPO}/compare/${r.pick.sha}...${head.sha}`, { jq: '.files[]?.filename | tojson' }) ?? []).some((f) => f.startsWith('.github/workflows/'))
-    if (differs) return skip(`${r.pick.sha.slice(0, 8)} has other workflow files than ${BRANCH}, and without the secret RELEASE_TOKEN GitHub refuses its tag`)
-  }
   const p = await planBeta({ commit: r.pick.sha })
   if (r.passed.length) p.warnings.unshift(`Newer commits passed over (no complete desktop build of their own yet): ${r.passed.map((x) => `${x.sha.slice(0, 8)} ${x.desktop}`).join(', ')}.`)
   return { ...p, nightly: true }
@@ -270,9 +273,14 @@ export async function planStable({ commit, olderDesktop = false } = {}) {
   if (age !== null && age < 72) warnings.push(`The beta ${beta.tag} is only ${age} h old (the rule is at least 3 days, unless it is a hotfix).`)
   const builds = await buildsOn(sha, tags)
   checkDesktop(builds, sha, olderDesktop, true)
+  // Newer betas of the same version would sort below the stable: tag the newest beta again as the next patch's first beta.
+  const betasWithSha = releaseTags(names).filter((t) => t.beta !== null).map((t) => ({ ...t, sha: tags.find((x) => x.name === t.tag).sha }))
+  const re = retagAfterStable({ betas: betasWithSha, version: beta.version, sha, names })
+  const retag = re ? { ...re, ...(await buildsOn(re.sha, tags)) } : null
+  if (retag) warnings.push(`Newer betas than ${beta.tag} exist: right after ${tag}, ${retag.from}'s commit ${retag.sha.slice(0, 8)} is tagged again as ${retag.tag}, so beta installs keep the newest code.`)
   if (builds.desktop && builds.desktop.sha !== sha) warnings.push(`older_desktop: the desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit.`)
   return {
-    to: 'stable', sha, subject: c?.subject, date: c?.date, version: beta.version, tag, prerelease: false, beta: beta.tag,
+    to: 'stable', sha, subject: c?.subject, date: c?.date, version: beta.version, tag, prerelease: false, beta: beta.tag, retag,
     since: stable?.tag ?? null, commits, changelog: entries,
     notes: entries.length ? entries.join('\n') : notesFromCommits(commits.map((x) => x.subject)), ...builds, warnings,
   }
