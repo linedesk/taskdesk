@@ -117,3 +117,29 @@ test('tasksVersion grows with every change the apps hear of', () => {
   store.updateTask(t.id, { title: 'new' });
   assert.ok(store.tasksVersion() > w);
 });
+
+test('a field patched to undefined stays gone after the list is read again', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const ask = store.addEvent(t.id, { ...card, freshSession: 'old' } as never);
+  store.patchEvent(t.id, ask.id, { freshSession: undefined });
+  assert.equal('freshSession' in (store.getEvents(t.id).find((e) => e.id === ask.id) as object), false);
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+  assert.equal('freshSession' in (store.getEvents(t.id).find((e) => e.id === ask.id) as object), false);
+});
+
+test('a read error is not taken for an empty chat', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.addEvent(t.id, { ...card } as never);
+  store.sweepEvents(0);
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  const keep = fs.readFileSync(file);
+  fs.rmSync(file);
+  fs.mkdirSync(file); // reading a folder fails with EISDIR, not ENOENT
+  assert.deepEqual(store.getEvents(t.id), [], 'nothing this time');
+  assert.equal(store.hasOpenCard(t.id), true, 'the card index stays');
+  assert.equal(store.eventsLoaded(t.id), false, 'nothing cached');
+  fs.rmdirSync(file);
+  fs.writeFileSync(file, keep);
+  assert.equal(store.getEvents(t.id).length, 1);
+});

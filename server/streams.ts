@@ -241,6 +241,7 @@ export function checkCollisions(now = Date.now()): number {
   };
   const people: (string | null)[] = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
   let made = 0;
+  for (const [id, e] of infoCache) if (now - e.at >= INFO_KEEP) infoCache.delete(id); // deleted or archived tasks too
   for (const person of people) {
     // The WhatsApp chat is never merged: Merge would archive the chat.
     const mine = listTasks().filter((t) => t.status !== 'archived' && !t.incognito && !isHiddenTask(t) && (person ? t.owner === person : true));

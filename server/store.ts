@@ -631,6 +631,18 @@ export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
 }
 
 /** The events as stored (patchEvent changes these). */
+/** The events file's text: '' when there is none yet; one more try on another error (a moment of EMFILE). */
+function readEventsText(taskId: string): string {
+  for (let i = 0; ; i++) {
+    try {
+      return fs.readFileSync(eventsFile(taskId), 'utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
+      if (i >= 1) throw e;
+    }
+  }
+}
+
 function storedEvents(taskId: string): ChatEvent[] {
   // Newest use last (the Map keeps insertion order): trimEvents drops from the front.
   eventsUsed.delete(taskId);
@@ -639,9 +651,17 @@ function storedEvents(taskId: string): ChatEvent[] {
   if (list) return list;
   list = [];
   let size = 0;
+  let text: string;
   try {
+    text = readEventsText(taskId);
+  } catch (e) {
+    // Not cached and no index changed: a short-lived error (EMFILE, EIO) must not pass as an empty chat for good,
+    // which would close the task's cards and to-dos. The caller gets nothing this time; the next read tries again.
+    console.error(`[store] could not read the events of ${taskId}: ${(e as Error).message}`);
+    return [];
+  }
+  {
     const seen = new Map<string, ChatEvent>();
-    const text = fs.readFileSync(eventsFile(taskId), 'utf8');
     size = text.length;
     for (const line of text.split('\n')) {
       if (!line) continue;
@@ -654,13 +674,13 @@ function storedEvents(taskId: string): ChatEvent[] {
       if (rec.patch) {
         const ev = seen.get(rec.patch);
         if (ev) Object.assign(ev, rec.fields);
+        // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
+        if (ev && Array.isArray(rec.unset)) for (const k of rec.unset) delete (ev as unknown as Record<string, unknown>)[k];
       } else {
         list.push(rec);
         seen.set(rec.id, rec);
       }
     }
-  } catch {
-    // no events yet
   }
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask'));
@@ -824,7 +844,9 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
     if (branch !== undefined) fields = { ...fields, branch };
   }
   Object.assign(ev, fields);
-  appendEventLine(taskId, `${JSON.stringify({ patch: eventId, fields })}\n`);
+  const unset = Object.keys(fields).filter((k) => fields[k] === undefined);
+  for (const k of unset) delete (ev as unknown as Record<string, unknown>)[k];
+  appendEventLine(taskId, `${JSON.stringify(unset.length ? { patch: eventId, fields, unset } : { patch: eventId, fields })}\n`);
   syncPrs(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
   emit({ type: 'event', taskId, event: ev, patch: true });

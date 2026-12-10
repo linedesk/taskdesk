@@ -126,7 +126,10 @@ async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, b
     res.end(text);
     return true;
   }
-  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL });
+  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL }).catch((e) => {
+    body.gz = undefined; // a failed gzip is not kept: the next request tries again
+    throw e;
+  });
   const out = await body.gz;
   res.writeHead(200, { ...head, 'content-encoding': 'gzip' });
   res.end(out);
