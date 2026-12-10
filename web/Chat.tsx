@@ -32,7 +32,7 @@ import { widgetVersions } from "./widget.ts";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { ModelLabel, providerCan, useModels } from "./Models.tsx";
+import { providerCan, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
@@ -45,7 +45,7 @@ import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
-import { EffortPicker } from "./Effort.tsx";
+import { ModelTrigger } from "./ModelPicker.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
@@ -1820,7 +1820,6 @@ export function Chat(props: {
   );
   const steps = useMemo(() => planOf(events ?? []), [events]);
   // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
-  const models = useModels();
   const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
   useEffect(() => {
@@ -2916,6 +2915,8 @@ export function Chat(props: {
                   <I.clip />
                 </button>
                 <VoiceMic voice={voice} />
+                {/* The model and its reasoning, in the reply box (T3 Code's composer control). */}
+                <ModelTrigger task={task} align="start" />
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">
@@ -2979,11 +2980,6 @@ export function Chat(props: {
             </button>
           </div>
         )}
-        {/* Like Claude Code desktop: the model and its effort under the reply box, open or folded. */}
-        <div className="model-line">
-          <ModelLabel task={task} button />
-          {(models.providerKind(task.provider) ?? "claude") === "claude" && <EffortPicker task={task} />}
-        </div>
       </div>
       </div>
       </div>
