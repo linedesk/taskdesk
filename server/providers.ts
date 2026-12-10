@@ -21,7 +21,7 @@ import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { runAs, wrapperHasAgentKeys } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
-import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
+import { deleteSecret, getSecret, secretBackend, setSecret } from '../kit/lib/secrets.mjs';
 import { accountLoginCommand, claudeConfigured } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
@@ -387,8 +387,9 @@ const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 export function readKey(name: string | undefined): string | null {
   if (!name) return null;
   if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
-  // A Windows or Linux computer: the kit's file store (kit/lib/secrets.mjs), where `taskdesk secret set` puts keys there.
-  if (process.platform !== 'darwin') return (KEY_NAME.test(name) && getSecret(name)) || null;
+  // The kit's file store (kit/lib/secrets.mjs): a Windows or Linux computer, or a test that asks for it, where
+  // `taskdesk secret set` and setLocalKey put keys.
+  if (secretBackend() === 'file') return (KEY_NAME.test(name) && getSecret(name)) || null;
   try {
     const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
     return v || null;

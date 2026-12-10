@@ -66,7 +66,8 @@ test('marks: the current step is the first open one; computer off skips the perm
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
   assert.equal(first.current, firstStep);
-  assert.deepEqual(first.steps.map((s) => s.id), server ? ['hello', 'use', 'model', 'github', 'intro'] : ['hello', 'use', 'install', 'model']);
+  const macSteps = process.platform === 'darwin' ? ['computer', 'access'] : []; // a computer's own tour asks about computer use on a Mac only
+  assert.deepEqual(first.steps.map((s) => s.id), server ? ['hello', 'use', 'model', 'github', 'intro'] : ['hello', 'use', 'install', 'model', ...macSteps]);
   assert.equal(first.finished, false);
   if (!server) {
     // Install is done only when everything is there (Claude Code is missing here).
