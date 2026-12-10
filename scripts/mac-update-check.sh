@@ -44,6 +44,7 @@ ID=dev.taskdesk.app
 CACHE="$HOME/Library/Caches/$ID.ShipIt"
 ARCH=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
 WORK=$(mktemp -d)
+APPLOG="$WORK/app.log" # the app's own stdout and stderr: its updater logs there ("[update] ...")
 KNOWN=""
 HOLDER=""
 fail() {
@@ -53,6 +54,7 @@ fail() {
     exit 0
   fi
   echo "FAIL: $*" >&2
+  [ -s "$APPLOG" ] && { echo "--- the app's output (last 60 lines)"; tail -60 "$APPLOG"; } >&2
   exit 1
 }
 ok() { echo "ok: $*"; }
@@ -108,7 +110,7 @@ fi
 rm -rf "$CACHE"
 
 running() { lsappinfo list 2>/dev/null | grep -c "bundle path=\"$APP\"" || true; }
-open -a "$APP"
+open -a "$APP" --stdout "$APPLOG" --stderr "$APPLOG"
 for _ in $(seq 1 60); do [ "$(running)" -ge 1 ] && break; sleep 1; done
 [ "$(running)" -ge 1 ] || fail "the app did not start"
 ok "$FROM_V runs"
