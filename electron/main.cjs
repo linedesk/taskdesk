@@ -1,8 +1,8 @@
 // Taskdesk desktop app (macOS, Windows, Linux): a window that shows the Taskdesk service.
-// Links open in Google Chrome. The Mac and Linux apps carry the Taskdesk service and start it themselves when no server
-// is set (localservice.cjs); a server stays the second choice on the start page. Windows has no local service and no
-// AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
-// new window on the right half (platform.cjs).
+// Links and sign-ins open in the person's default browser (`openInBrowser`). The Mac and Linux apps carry the Taskdesk
+// service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
+// start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
+// start page or `--server=…`).
 const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -177,7 +177,7 @@ function openInBrowser(url) {
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
   /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
-// Sign-in pages may open as a popup inside the preview session; all other links go to Chrome.
+// Sign-in pages may open as a popup inside the preview session; all other links go to the default browser.
 const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
 
 function setupArtifactSession() {
@@ -284,16 +284,22 @@ ipcMain.handle('window:front', (e) => {
   return true;
 });
 
-// Approval cards: the passkey page opens as a small Chrome app window (approval.cjs has the why).
+// Approval cards: the passkey page opens as a small Chrome app window (approval.cjs has the why: Electron has no
+// passkeys for other sites). Without Chrome it opens in the person's default browser, which has passkeys too; then no
+// AppleScript to Chrome runs (a `tell application "Google Chrome"` without Chrome asks "Where is Google Chrome?").
 ipcMain.handle('approval:open', async (e, raw) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   const url = approval.approvalUrl(raw);
   if (!url) return false;
   const bounds = win && !win.isDestroyed() ? win.getBounds() : null;
   const area = bounds ? screen.getDisplayMatching(bounds).workArea : null;
+  const chrome = platform.findChrome();
+  if (!chrome) {
+    await shell.openExternal(url);
+    return true;
+  }
   if (!MAC) {
-    const chrome = platform.findChrome();
-    if (!chrome || !spawnDetached(chrome, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) await shell.openExternal(url);
+    if (!spawnDetached(chrome, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) await shell.openExternal(url);
     return true;
   }
   const script = approval.frontScript(url);
@@ -302,11 +308,7 @@ ipcMain.handle('approval:open', async (e, raw) => {
   warnSecureDns(url);
   // Chrome's own program, not `open -na`: a second launch hands the window to the running Chrome; `open -na` while
   // Chrome ran gave a "Something went wrong" window instead of the page on some Macs.
-  const chromeBin = macChromeBin();
-  if (!chromeBin) {
-    // Chrome is not where we look for it: `open` finds it anywhere (it opens in the person's Chrome as before).
-    execFile('open', approval.openArgs(url, bounds, area), (err) => err && shell.openExternal(url));
-  } else if (!spawnDetached(chromeBin, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) {
+  if (!spawnDetached(chrome, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) {
     await shell.openExternal(url);
     return true;
   }
@@ -321,14 +323,10 @@ ipcMain.handle('approval:close', async (e, raw) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   const url = approval.approvalUrl(raw);
   const script = url && approval.closeScript(url);
-  if (!script) return false;
+  // Only Chrome's app window can be closed from here; a tab of the default browser stays for the person to close.
+  if (!script || !platform.findChrome()) return false;
   return (await osa(script)) !== null;
 });
-// Chrome's own program (a second launch hands the window to the running Chrome), in /Applications or ~/Applications.
-function macChromeBin() {
-  const rel = 'Google Chrome.app/Contents/MacOS/Google Chrome';
-  return ['/Applications', path.join(os.homedir(), 'Applications')].map((d) => path.join(d, rel)).find((p) => fs.existsSync(p)) || null;
-}
 // Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
 // public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
 let secureDnsWarned = false;
@@ -529,6 +527,14 @@ ipcMain.handle('update:set-channel', (e, channel) => {
   return updater.setUpdateChannel(String(channel));
 });
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
+// The welcome tour's "About you" step (and the end of the tour): start at login from now on. Only on the Mac does it
+// need the page: there macOS shows a notice when the item is added, and the tour says so right before. Windows (at
+// start, through Squirrel) and Linux (XDG autostart, linux.cjs) set it up quietly by themselves.
+ipcMain.handle('app:start-at-login', () => {
+  if (!MAC || !app.getPath('exe').includes('/Applications/')) return false;
+  if (!app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true });
+  return true;
+});
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
 
@@ -2279,7 +2285,9 @@ app.whenReady().then(async () => {
       }
     } catch {}
   }
-  if (MAC && app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
+  // Mac: the app starts at login once the welcome tour said so (startAtLogin below): adding the login item makes macOS
+  // show "Login Item Added" / "App Background Activity" at once, and the tour explains it on the screen before. An app
+  // that already has the item keeps it; nothing to do here.
   // Windows: the installed app starts at sign-in, like the Mac app from /Applications. Through Update.exe, whose path
   // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself.
   if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') {

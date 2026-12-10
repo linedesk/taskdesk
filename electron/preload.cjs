@@ -40,6 +40,9 @@ const calls = {
   // 'off' (Windows, Linux), 'notice' (a Linux .deb/.rpm: it opened the download) or true/false (Mac). The Mac runs its
   // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).
   updateNow: () => ipcRenderer.invoke('update:now'),
+  // The welcome tour: start at login from now on (the Mac adds its login item here, right after the tour said macOS
+  // will show a notice; Windows and Linux have it already and answer false).
+  startAtLogin: () => ipcRenderer.invoke('app:start-at-login'),
   ...updateProgress,
   // This app's version as a person reads it: { version, build, label } ("0.3.3 (build 195)", appversion.cjs).
   appVersion: () => ipcRenderer.invoke('app:version'),
