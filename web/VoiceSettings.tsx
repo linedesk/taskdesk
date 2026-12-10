@@ -269,14 +269,18 @@ function CleanupModel({ s, p, save }: { s: SpeechStatus; p: SpeechPrefs; save: (
     { value: `h:${c.provider}`, label: c.name, heading: true },
     ...c.models.map((m) => {
       const isRec = !!rec && rec.provider === c.provider && rec.model === m;
-      return { value: key({ provider: c.provider, model: m }), label: isRec ? tr("{model} (Recommended)", { model: modelName(m) }) : modelName(m), short: modelName(m) };
+      const icon = c.kind === "anthropic" ? <I.server /> : <Logo kind={c.kind} />;
+      return { value: key({ provider: c.provider, model: m }), label: isRec ? tr("{model} (Recommended)", { model: modelName(m) }) : modelName(m), short: modelName(m), icon };
     }),
   ]);
   if (!s.cleanupChoices.length) return null;
   const current = p.cleanup.model ?? rec;
   return (
-    <SetRow label={tr("Clean-up model")} sub={tr("Recommended: a cheap, fast model of your main AI provider.")}>
-      <Select
+    // Part of the switch above: no line between them (web/css/voice.css).
+    <div className="speech-sub-row">
+      <SetRow label={tr("Clean-up model")} sub={tr("Recommended: a cheap, fast model of your main AI provider.")}>
+        <Select
+        withIcon
         ariaLabel={tr("Clean-up model")}
         value={current ? key(current) : ""}
         placeholder={tr("Not set")}
@@ -287,7 +291,8 @@ function CleanupModel({ s, p, save }: { s: SpeechStatus; p: SpeechPrefs; save: (
           void save({ cleanup: { ...p.cleanup, model: auto ? null : { provider, model } } });
         }}
       />
-    </SetRow>
+      </SetRow>
+    </div>
   );
 }
 
