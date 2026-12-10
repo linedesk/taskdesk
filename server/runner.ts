@@ -112,6 +112,8 @@ const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60
 const judging = new Map<string, AbortController>();
 /** When the person last pressed Stop on a task: an orchestrator decision from before it is dropped. */
 const stoppedAt = new Map<string, number>();
+/** The task was stopped after `at`: a voice message (or one waiting behind it) sent before that is not read by a session. */
+const stoppedSince = (taskId: string, at: number) => (stoppedAt.get(taskId) ?? 0) > at;
 /** Who stopped a task (activity.ts), for its "Stopped" row. */
 const stoppedBy = new Map<string, ActBy>();
 
@@ -1084,6 +1086,15 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     }
     task = getTask(taskId);
     if (!task) return;
+    // Stopped while it was transcribed or waited: like the messages a stop leaves unread in a turn, no session reads
+    // it (the chat keeps the words). A task still Working for it stops now.
+    if (stoppedSince(taskId, ev.at)) {
+      if (!running.has(taskId) && task.status === 'working' && !task.busy) {
+        stoppedRow(taskId);
+        updateTask(taskId, { status: 'input', pending: 'stopped' });
+      }
+      return;
+    }
     return deliver(task, ev, text, forAgent, mode, by, askId, from, opts);
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
@@ -1133,6 +1144,7 @@ export function retryVoiceMessage(taskId: string, evId: string): string | null {
   const told = v.state === 'failed' || !!typed.trim();
   patchEvent(taskId, ev.id, { voice: voiceMeta(v) });
   const gate = voiceGate(taskId, v.id);
+  const asked = Date.now();
   void (async () => {
     await gate.before;
     const r = await gate.result!;
@@ -1140,7 +1152,7 @@ export function retryVoiceMessage(taskId: string, evId: string): string | null {
     patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
     const task = getTask(taskId);
     const forAgent = task?.incognito ? (r.state === 'done' ? r.text.trim() : '') : retriedForAgent(typed, r, v.id, told);
-    if (!task || !forAgent || task.status === 'archived') return;
+    if (!task || !forAgent || task.status === 'archived' || stoppedSince(taskId, asked)) return;
     // As Taskdesk's own message, linked to no chat row: the person's message keeps its place (rewind, fork) and
     // answers no card a second time.
     await deliver(task, ev, text, forAgent, ev.mode, 'system', undefined, null, { unlinked: true });
