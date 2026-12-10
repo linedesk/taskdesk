@@ -1080,7 +1080,7 @@ export function InboxThreadPane(props: {
         <article key={m.id} className={`ib-msg ib-mail ${m.fromMe ? "me" : ""}`}>
           <div className="ib-msg-main">
             <header className="ib-mh">
-              <button type="button" className="ib-mh-who" onClick={() => setDetails(open ? null : m.id)} aria-expanded={open} data-tip={tr("Show the addresses")}>
+              <button /* design-lint: allow the message head itself opens the addresses */ type="button" className="ib-mh-who" onClick={() => setDetails(open ? null : m.id)} aria-expanded={open} data-tip={tr("Show the addresses")}>
                 <b>{nameOf(m)}</b>
                 {rcpt && <span className="ib-mh-to">{tr("to {who}", { who: rcpt })}</span>}
               </button>
@@ -1285,7 +1285,7 @@ export function InboxThreadPane(props: {
                     ["forward", tr("Forward##mail"), "F", <I.mailForward key="f" />],
                   ] as const
                 ).map(([mode, label, key, icon]) => (
-                  <button key={mode} type="button" role="tab" aria-selected={compose.mode === mode} className={`ib-mode ${compose.mode === mode ? "on" : ""}`} onClick={() => startCompose(mode, compose.msg)} data-tip={`${label} · ${key}`}>
+                  <button /* design-lint: allow compose tabs with icon and label, like Superhuman */ key={mode} type="button" role="tab" aria-selected={compose.mode === mode} className={`ib-mode ${compose.mode === mode ? "on" : ""}`} onClick={() => startCompose(mode, compose.msg)} data-tip={`${label} · ${key}`}>
                     {icon} {label}
                   </button>
                 ))}

@@ -20,9 +20,12 @@ const QUOTES = [
 ];
 const SIGNATURES = [".gmail_signature", "[data-smartmail='gmail_signature']", "#Signature", ".moz-signature", "#signature"];
 // Outlook marks where the quoted mail starts; it and everything after it is the quote.
-const FROM_HERE = ["#divRplyFwdMsg", "#appendonsend", "hr#stopSpelling", "div[style*='border-top:solid #E1E1E1']", "div[style*='border-top: solid #E1E1E1']", "div[style*='border-top:solid #B5C4DF']"];
+const FROM_HERE = ["#divRplyFwdMsg", "#appendonsend", "hr#stopSpelling", "div[style*='border-top:solid #E1E1E1']", "div[style*='border-top: solid #E1E1E1']", "div[style*='border-top:solid #B5C4DF']"]; // design-lint: allow Outlook's own quote colours, matched in mail HTML
 
-const DROP = "script, iframe, frame, frameset, object, embed, applet, form, input, button, select, textarea, meta, link:not([rel=stylesheet]), base, audio, video, noscript";
+// SVG animation can set an href without an href attribute (animate, set), so it goes whole.
+const DROP = "script, iframe, frame, frameset, object, embed, applet, form, input, button, select, textarea, meta, link:not([rel=stylesheet]), base, audio, video, noscript, animate, set, animateMotion, animateTransform, foreignObject";
+/** Links keep only these schemes: a click on anything else (taskdesk://, file:, an app's own scheme) would reach the app. */
+const SAFE_LINK = /^(https?:|mailto:|tel:|#)/i;
 
 /** The mail's HTML made safe to show and split into what shows and what folds. Runs in the page (DOMParser). */
 export function prepareHtml(html: string): { body: string; trimmed: boolean; styled: boolean } {
@@ -33,6 +36,7 @@ export function prepareHtml(html: string): { body: string; trimmed: boolean; sty
       const n = a.name.toLowerCase();
       const v = a.value.trim().toLowerCase();
       if (n.startsWith("on") || n === "srcdoc" || n === "formaction") el.removeAttribute(a.name);
+      else if ((n === "href" || n === "xlink:href") && !SAFE_LINK.test(a.value.trim())) el.removeAttribute(a.name);
       else if ((n === "href" || n === "src" || n === "xlink:href" || n === "action" || n === "background") && /^(javascript|vbscript|data:text)/.test(v.replace(/\s+/g, ""))) el.removeAttribute(a.name);
     }
   }
@@ -46,7 +50,7 @@ export function prepareHtml(html: string): { body: string; trimmed: boolean; sty
     else img.setAttribute("loading", "lazy");
   }
   for (const a of doc.querySelectorAll("a[href]")) {
-    a.setAttribute("target", "_blank");
+    a.setAttribute("target", "_blank"); // only http(s), mailto, tel and # are left (SAFE_LINK)
     a.setAttribute("rel", "noopener noreferrer");
   }
   const body = doc.body;
@@ -102,12 +106,12 @@ export function prepareHtml(html: string): { body: string; trimmed: boolean; sty
 }
 
 const css = (styled: boolean, dark: boolean) => `
-html,body{margin:0;padding:0;background:${styled ? "#fff" : "transparent"};}
-body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;color:${styled ? "#1a1a1a" : dark ? "#e8e8ea" : "#1d1d1f"};overflow-wrap:anywhere;${styled ? "padding:16px;" : ""}}
-a{color:${dark && !styled ? "#7ab7ff" : "#1a73e8"};}
+html,body{margin:0;padding:0;background:${styled ? "#fff" : "transparent"};}/* design-lint: allow inside the mail frame, which has no app tokens */
+body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;color:${styled ? "#1a1a1a" : dark ? "#e8e8ea" : "#1d1d1f"};overflow-wrap:anywhere;${styled ? "padding:16px;" : ""}}/* design-lint: allow inside the mail frame, which has no app tokens */
+a{color:${dark && !styled ? "#7ab7ff" : "#1a73e8"};}/* design-lint: allow inside the mail frame, which has no app tokens */
 img{max-width:100%;height:auto;}
 table{max-width:100%;}
-blockquote{margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex;}
+blockquote{margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex;}/* design-lint: allow inside the mail frame, which has no app tokens */
 p{margin:0 0 .6em;}
 .td-trimmed{display:none;}
 html.td-open .td-trimmed{display:block;margin-top:8px;opacity:.75;}
@@ -130,7 +134,7 @@ function useDark() {
 export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const tr = useT();
   return (
-    <button type="button" className={`ib-trim ${open ? "open" : ""}`} onClick={onToggle} aria-expanded={open} data-tip={open ? tr("Hide the quoted text") : tr("Show the quoted text")} aria-label={open ? tr("Hide the quoted text") : tr("Show the quoted text")}>
+    <button /* design-lint: allow the "···" pill of Superhuman, not a button look */ type="button" className={`ib-trim ${open ? "open" : ""}`} onClick={onToggle} aria-expanded={open} data-tip={open ? tr("Hide the quoted text") : tr("Show the quoted text")} aria-label={open ? tr("Hide the quoted text") : tr("Show the quoted text")}>
       <span aria-hidden>···</span>
     </button>
   );
