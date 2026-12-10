@@ -38,6 +38,7 @@ jobs:
         working-directory: native/go
         run: |
           go vet ./...
+          go test ./...
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/taskdesk-relay ./cmd/taskdesk-relay
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/taskdesk-exec ./cmd/taskdesk-exec
       - name: Relay tests, every pairing of Node and Go
