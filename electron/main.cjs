@@ -32,6 +32,9 @@ const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
 const setupWatch = require('./setupwatch.cjs');
+const cloudCreate = require('./cloudcreate.cjs');
+const createFlowMod = require('./createflow.cjs');
+const createPageMod = require('./createpage.cjs');
 const localService = require('./localservice.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
 const i18n = require('./i18n.cjs');
@@ -495,6 +498,14 @@ ipcMain.handle('setup:forget', (e) => {
   forgetSetup();
   setupModel = null;
   setupInTour = false;
+    return true;
+  });
+// "Create my server" from the page (web/App.tsx, on the server's `create-server` message: the setup agent's
+// POST /api/setup/create-server, or a button): the same page as File › Set Up a New Server… › Create my server, with an
+// optional preset {provider, size} that createflow.cjs checks. The token is still pasted by the person on that page.
+ipcMain.handle('create:open', (e, preset) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  openCreate(createFlowMod.presetOf(preset));
   return true;
 });
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
@@ -767,7 +778,8 @@ async function joinServer(code) {
       } catch {}
       await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
     }
-    server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port });
+    // A server this app created (Create my server): keep where it is (provider, id; never a token) for "Delete this server".
+    server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port, cloud: readSetup()?.cloud });
     console.log(`[mesh] joined ${mesh.serverName(j.target)}`);
     forgetSetup(); // a server set up without SSH: done once this computer is in
   } catch (err) {
@@ -910,6 +922,14 @@ function createWindow() {
       else console.log('[setup] ignored a setup action from a page that is not the app’s own');
       return;
     }
+    // "Create my server" (createpage.cjs): only from the app's own page, never from a server's page.
+    const ca = createPageMod.parseAction(url);
+    if (ca) {
+      e.preventDefault();
+      if (onOwnPage()) void createAction(ca);
+      else console.log('[create] ignored an action from a page that is not the app’s own');
+      return;
+    }
     if (url.startsWith(connect.RETRY_URL)) {
       e.preventDefault();
       retryNow();
@@ -967,6 +987,7 @@ function createWindow() {
   win.on('restore', () => win?.webContents.invalidate());
   win.on('closed', () => {
     win = null;
+    createFlow?.leave(); // the provider token lives only as long as the window
   });
   // Show "Connecting…" at once (the window would stay hidden while a slow first try runs), then connect.
   showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' }, mac: MAC, selfService: SELF_SERVICE, mesh: MESH }));
@@ -1359,6 +1380,7 @@ function menu() {
         { type: 'separator' },
         { label: L('Change Server…'), click: () => changeServer() },
         { label: L('Set Up a New Server…'), click: () => openSetup(null) },
+        ...cloudItems(),
         ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: L('Ask Again for Every Task'), click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
         { type: 'separator' },
@@ -1388,6 +1410,7 @@ function menu() {
         { type: 'separator' },
         { label: L('Change Server…'), click: () => changeServer() },
         { label: L('Set Up a New Server…'), click: () => openSetup(null) },
+        ...cloudItems(),
       ],
     }]),
     i18n.getLang() === 'en'
@@ -1620,9 +1643,12 @@ function readSetup() {
     return null;
   }
 }
-function saveSetup(token, trusted) {
+function saveSetup(token, trusted, cloud) {
+  const was = readSetup();
   fs.mkdirSync(path.dirname(SETUP_FILE), { recursive: true });
-  fs.writeFileSync(SETUP_FILE, `${JSON.stringify({ token, trusted, at: readSetup()?.token === token ? readSetup().at : Date.now() })}\n`, { mode: 0o600 });
+  // cloud: the server "Create my server" made ({provider, id, name, ip, consoleUrl}; never the provider's token).
+  const keep = cloud || (was?.token === token ? was.cloud : undefined);
+  fs.writeFileSync(SETUP_FILE, `${JSON.stringify({ token, trusted, at: was?.token === token ? was.at : Date.now(), ...(keep ? { cloud: keep } : {}) })}\n`, { mode: 0o600 });
 }
 function forgetSetup() {
   watcher?.stop();
@@ -1663,7 +1689,7 @@ function renderSetup() {
 }
 
 /** The setup page: watching `token` (or the saved one), else the start with "Make a setup token" and the paste field. */
-function openSetup(token, { trusted = true, fresh = false, error = '', tour = false } = {}) {
+function openSetup(token, { trusted = true, fresh = false, error = '', tour = false, server: made = null, onReport = null } = {}) {
   if (!win) return;
   // `tour`: the welcome tour shows the setup itself (its window stays on the app's page); else the setup page.
   setupInTour = tour;
@@ -1672,23 +1698,35 @@ function openSetup(token, { trusted = true, fresh = false, error = '', tour = fa
     retryTimer = null;
     setupOpen = true;
     setupShown = false;
+    createShown = false;
   }
   const saved = readSetup();
   if (!token && saved) ({ token, trusted } = saved);
+  // A server this app created (Create my server): where it is, shown on the page; the user data is already in it.
+  made ??= saved && saved.token === token ? saved.cloud || null : null;
   if (!token) {
     setupModel = { mode: 'start', error };
     return renderSetup();
   }
   watcher?.stop();
   saveSetup(token, trusted);
-  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token), bash: setupClaim.userData(token, 'bash'), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false };
+  const madeView = made && cloudCreate.PROVIDERS[made.provider] ? { providerName: cloudCreate.PROVIDERS[made.provider].name, name: made.name || '', ip: made.ip || '', price: made.price || '' } : null;
+  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token), bash: setupClaim.userData(token, 'bash'), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
   renderSetup();
+  let reported = false;
   watcher = setupWatch.createWatcher({
     token,
+    // Create my server knows the server's IPv4 from the provider: pinned before the first report.
+    expect: { ip: made?.ip || '' },
     onView: (view) => {
       if (!setupModel || setupModel.token !== token) return;
       setupModel = { ...setupModel, view };
       renderSetup();
+      // Hostinger: the post-install script holds the setup token; once the server reported, it is no longer needed.
+      if (!reported && onReport && view.phase !== 'waiting') {
+        reported = true;
+        Promise.resolve().then(onReport).catch(() => console.log('[create] could not remove the post-install script'));
+      }
     },
     // A token made or pasted here asks to join at once (the dialog names the server); a linked one waits for a click.
     onJoin: (code) => {
@@ -1718,7 +1756,10 @@ async function setupJoin(code) {
   setupModel = { ...setupModel, joining: true };
   renderSetup();
   const srv = v.server || {};
-  const expect = `Your setup reported this server: ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`;
+  const made = setupModel.made;
+  const expect = made
+    ? `You created this server at ${made.providerName}${made.ip ? ` (${made.ip})` : ''}, and it reported ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`
+    : `Your setup reported this server: ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`;
   if (!(await confirmJoin(code, { expect }))) {
     if (setupModel) setupModel = { ...setupModel, joining: false };
     return renderSetup();
@@ -1745,6 +1786,7 @@ function closeSetup() {
 
 function setupAction({ action, params }) {
   if (action === 'open') return openSetup(null);
+  if (action === 'create') return openCreate();
   if (action === 'new') return void setupClaim.makeToken().then((t) => openSetup(t, { trusted: true, fresh: true }));
   if (action === 'watch') {
     try {
@@ -1771,6 +1813,106 @@ function setupAction({ action, params }) {
     if (setupModel?.mode === 'watch') forgetSetup();
     return closeSetup();
   }
+}
+
+// Create my server (docs/deploy.md, "Create it from the desktop app"; cloudcreate.cjs, createflow.cjs, createpage.cjs):
+// the person picks a provider and pastes an API token; the app reads regions, sizes and prices, creates the machine with
+// a setup token made here in its user data, and goes on with the setup watch above (openSetup), which joins by itself.
+// The provider token stays in this process's memory (createflow.cjs) and goes only to the provider's own API.
+let createFlow = null;
+let createShown = false;
+
+function renderCreate(model) {
+  if (!win || !setupOpen) return;
+  if (createShown && win.webContents.getURL().startsWith('data:')) {
+    win.webContents.executeJavaScript(`window.tdCreate && window.tdCreate(${JSON.stringify(model)})`).catch(() => {});
+    return;
+  }
+  createShown = true;
+  setupShown = false;
+  showingOffline = false;
+  ownPage = createPageMod.createPage(model);
+  win.loadURL(ownPage).catch(() => {});
+}
+
+function publicKeys() {
+  const dir = path.join(os.homedir(), '.ssh');
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.pub'))
+      .slice(0, 20)
+      .map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8').slice(0, 16_384) }));
+  } catch {
+    return [];
+  }
+}
+
+/** preset: {provider?, size?} from the page (openCreateServer); createflow.cjs keeps only known values. */
+function openCreate(preset) {
+  if (!win) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  setupOpen = true;
+  createShown = false;
+  createFlow ??= createFlowMod.createFlow({
+    emit: renderCreate,
+    makeToken: () => setupClaim.makeToken(),
+    userData: (claim, kind) => setupClaim.userData(claim, kind),
+    publicKeys,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    onCreated: ({ claim, server: made, dropScript }) => {
+      console.log(`[create] created a server at ${made.provider}`);
+      const cloud = { provider: made.provider, id: made.id, name: made.name, ip: made.ip, consoleUrl: made.consoleUrl };
+      createShown = false;
+      saveSetup(claim, true, cloud);
+      openSetup(claim, { trusted: true, fresh: false, server: made, onReport: dropScript });
+    },
+  });
+  createFlow.start(preset);
+}
+
+async function createAction({ action, params }) {
+  if (!createFlow) return;
+  const p = cloudCreate.PROVIDERS[createFlow.view().provider];
+  if (action === 'opentoken') return void shell.openExternal(p.tokenUrl);
+  if (action === 'buy' && p.buyUrl) return void shell.openExternal(p.buyUrl);
+  if (action === 'other') {
+    createFlow.leave();
+    createShown = false;
+    return openSetup(await setupClaim.makeToken(), { trusted: true, fresh: true });
+  }
+  const readToken = () => win.webContents.executeJavaScript(createPageMod.readTokenScript).then((v) => String(v || '')).catch(() => '');
+  const out = await createFlow.act(action, params, readToken);
+  if (out === 'leave') {
+    createFlow.leave();
+    createShown = false;
+    setupShown = false;
+    openSetup(null);
+  }
+}
+
+/** File › Delete This Server at <provider>…: a server this app created; opens the provider's console (no API delete). */
+function cloudItems() {
+  const c = server.readCloud(SERVER_FILE);
+  if (!c || !cloudCreate.PROVIDERS[c.provider]) return [];
+  const name = cloudCreate.PROVIDERS[c.provider].name;
+  return [
+    {
+      label: `Delete This Server at ${name}…`,
+      click: async () => {
+        const r = await dialog.showMessageBox(win, {
+          type: 'warning',
+          buttons: [`Open ${name}`, 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          message: `Delete this server at ${name}?`,
+          detail: `Taskdesk does not delete it for you. This opens the server “${c.name || c.id}” in ${name}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and ${name} stops billing it.`,
+        });
+        if (r.response === 0) void shell.openExternal(cloudCreate.PROVIDERS[c.provider].consoleUrl(c.id));
+      },
+    },
+  ];
 }
 
 // TASKDESK_SMOKE=1 (CI, scripts/build-desktop.mjs): start, draw the first page, quit. Exit code 0 when the window drew.
