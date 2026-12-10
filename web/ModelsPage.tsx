@@ -276,7 +276,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const st = vendorStatus(sec);
     const logo = sec.id === 'claude' ? 'claude' : logoKey(sec.list[0]);
     const on = sec.id === sel?.id;
-    const tip = place ? `${sec.label} · ${st.tip} · ${order.auto ? tr('Most room left: the order follows the usage left') : tr('Drag to reorder · ⌥↑ ⌥↓')} · J/K` : `${sec.label} · ${st.tip} · J/K`;
+    const tip = place ? `${st.tip} · ${order.auto ? tr('Most room left: the order follows the usage left') : tr('Drag to reorder · ⌥↑ ⌥↓')} · J/K` : `${st.tip} · J/K`;
     return (
       <Chip key={sec.id} tab on={on} className={`mside-item ${place ? 'ranked' : ''}`} data-vendor={sec.id} aria-controls="mpane" aria-label={place ? `${place}. ${sec.label}` : sec.label} data-tip={tip} onClick={() => pickVendor(sec.id)}>
         {place ? <RankMark n={place} auto={order.auto} /> : null}

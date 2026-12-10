@@ -70,24 +70,24 @@
 .mpane .mrow-sub { flex-direction: column; align-items: stretch; gap: 6px; }
 .mrow-sub-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
 
-/* Narrow (the preview pane, settings beside the chat, a phone): the list stays a sidebar, logos only. The place in the
-   order is a small badge on the logo, a red dot marks a limit; dragging and ⌥↑ ⌥↓ work the same. The caption goes
-   above both columns. */
+/* Narrow (the preview pane, settings beside the chat, a phone): the list becomes a row of chips above the pane,
+   scrolled sideways; dragging and ⌥← ⌥→ work the same. */
 @container mpage (max-width: 720px) {
-  .msplit { grid-template-columns: 48px minmax(0, 1fr); grid-template-areas: "cap cap" "side pane"; gap: 10px; }
-  .mside-col { display: contents; }
-  .mside-cap { grid-area: cap; padding: 0 2px; }
-  .mside { grid-area: side; position: sticky; top: 0; }
-  .mpane { grid-area: pane; }
-  .mside .mside-item { position: relative; width: 48px; height: 44px; padding: 0; gap: 0; justify-content: center; }
-  .mside .mside-item > svg { width: 20px; height: 20px; }
-  .mside .mside-name, .mside .mside-n { display: none; }
-  .mside .mside-item .dot { position: absolute; top: 6px; right: 6px; }
-  .mside .drank { position: absolute; left: 2px; top: 2px; width: 15px; height: 15px; }
-  .mside .drank-num { font-size: 9px; }
-  .mside-sep { margin: 6px 6px; padding: 0; font-size: 0; }
+  .msplit { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .mside { position: static; flex-direction: row; gap: 6px; overflow-x: auto; padding: 1px; scrollbar-width: none; }
+  .mside::-webkit-scrollbar { display: none; }
+  .mside .mside-item { width: auto; flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); }
+  .mside .mside-item.on { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+  .mside .mside-item.on .mside-n { color: inherit; opacity: 0.7; }
+  .mside .mside-item.on .drank { background: rgb(255 255 255 / 0.2); }
+  .mside .mside-item.on .drank-num, .mside .mside-item.on .drank-grip { color: inherit; }
+  .mside .mside-name { flex: none; }
+  .mside .dlist { flex-direction: row; gap: 6px; }
+  .mside-col { position: static; }
+  .mside-cap { flex-direction: row; gap: 6px; padding: 0 2px; }
+  .mside .dlist-item { touch-action: pan-x; border-radius: var(--radius-full); }
+  .mside-sep { align-self: stretch; margin: 4px 2px; padding: 0; border-top: 0; border-left: 1px solid var(--line); font-size: 0; }
 }
-@media (hover: none) { .mside .dlist:not(.auto) .drank { padding: 0; width: 15px; } .mside .dlist:not(.auto) .drank-grip { display: none; } }
 
 /* A phone or a narrow pane: each label above its control. */
 @container mpage (max-width: 480px) {
