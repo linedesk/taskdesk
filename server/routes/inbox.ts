@@ -3,7 +3,7 @@
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   POST   /api/inbox/sync                     read every channel now
-//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (person only)
+//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
