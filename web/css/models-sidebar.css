@@ -4,16 +4,15 @@
 
 /* One grid: the labels in one column, the controls in the next, one setting per line. Every control has the same
    height, corner and ring (the model button, the segmented choices). */
-.mtop { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 24px; padding: 0 16px; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
+.mtop { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 24px; padding: 6px 16px; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
 .mtop-line { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: 8px 0; }
-.mtop { padding-block: 6px; }
 .mtop-label { display: inline-flex; align-items: center; gap: 5px; min-height: var(--control-h-sm); font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; }
 .mtop-info { display: inline-flex; color: var(--ink-faint); cursor: help; }
 .mtop-info:hover { color: var(--ink-muted); }
 .mtop-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .mtop-stack { flex-direction: column; align-items: flex-start; gap: 10px; }
 .mtop .seg { margin: 0; flex: 0 0 auto; height: var(--control-h-sm); padding: 2px; box-sizing: border-box; border-radius: var(--radius-sm); }
-.mtop .seg button { height: 100%; padding: 0 12px; font-size: var(--fs-sm); border-radius: calc(var(--radius-sm) - 2px); }
+.mtop .seg button { height: 100%; padding: 0 12px; font-size: var(--fs-sm); border-radius: var(--radius-xs); }
 .mtop .models-select { padding: 0 10px 0 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
 .mtop .models-select:hover { background: var(--surface-hover); }
 
@@ -68,7 +67,7 @@
   .mside .mside-name, .mside .mside-n { display: none; }
   .mside .mside-item .dot { position: absolute; top: 6px; right: 6px; }
   .mside .drank { position: absolute; left: 2px; top: 2px; width: 15px; height: 15px; }
-  .mside .drank-num { font-size: 9px; }
+  .mside .drank-num { font-size: 9px; } /* design-lint: allow the place number inside a 15 px badge on a logo */
   .mside-sep { margin: 6px 6px; padding: 0; font-size: 0; }
 }
 @media (hover: none) { .mside .dlist:not(.auto) .drank { padding: 0; width: 15px; } .mside .dlist:not(.auto) .drank-grip { display: none; } }
@@ -79,3 +78,8 @@
   .mtop-line { gap: 6px; }
   .mtop-label { min-height: 0; }
 }
+
+/* Add a Claude account in its own dialog (AddAccount with `dialog` in Team.tsx). */
+.add-claude { width: min(520px, calc(100vw - 32px)); }
+.team-add.in-dialog { padding: 0; box-shadow: none; background: none; gap: 14px; }
+.team-add.in-dialog .team-add-head { font-size: var(--fs-lg); }

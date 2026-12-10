@@ -1,7 +1,7 @@
 // Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their taskdesk on
 // the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
-import { keyAway } from './surface.tsx';
+import { Embedded, Surface, keyAway } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -271,11 +271,12 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
     </div>
   );
   if (!dialog) return body;
+  // Its own dialog over the page, also inside Settings (Embedded would draw it in place).
   return (
-    <div className="scrim" onMouseDown={() => cancelRef.current()}>
-      <div className="dialog acct-dialog add-claude" role="dialog" aria-modal="true" aria-label={again ? tr('Sign {name} in again', { name: again.name }) : tr('Add a Claude account')} onMouseDown={(e) => e.stopPropagation()}>
+    <Embedded.Provider value={false}>
+      <Surface onClose={() => cancelRef.current()} className="acct-dialog add-claude" aria-label={again ? tr('Sign {name} in again', { name: again.name }) : tr('Add a Claude account')}>
         {body}
-      </div>
-    </div>
+      </Surface>
+    </Embedded.Provider>
   );
 }
