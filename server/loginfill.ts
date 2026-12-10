@@ -1,4 +1,5 @@
-// Types a login into a tab of the server browser over CDP (website logins, sitelogins.ts). Taskdesk's own mux client
+// Types a login into a tab over CDP (website logins, sitelogins.ts): of the server browser through Taskdesk's own mux client,
+// or of the person's own Chrome through the extension bridge (chromebridge.ts bridgeFill). It
 // attaches to the tab, makes an isolated world in its main frame (the page's scripts cannot see it or its source)
 // and calls one function there with the values as an argument. That function checks the page's own address again
 // (exactly the host the server checked: a navigation since the server's check gets nothing), fills the fields with
@@ -171,4 +172,13 @@ export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest
   }
   // The main frame's answer counts when no frame fills (its host, or "no fields").
   return main ?? NONE;
+}
+
+/** Which tab a login fill goes to: the one asked for (`want`), else of the server browser's and the computer's the one
+ *  the task's agent used last (`at`); a tab without a time loses against one with. Pure, tested. */
+export function pickTab<T extends { at?: number }>(server: T | null, computer: T | null, want?: 'server' | 'computer'): T | null {
+  if (want === 'server') return server;
+  if (want === 'computer') return computer;
+  if (server && computer) return (computer.at ?? 0) > (server.at ?? 0) ? computer : server;
+  return server ?? computer;
 }

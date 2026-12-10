@@ -324,6 +324,36 @@ test('tier resolution: a free vault fills at once, nothing is asked', async () =
   assert.ok(!r.text.includes(PASSWORD));
 });
 
+test('browser: login_fill asks for the browser named (server or computer), fills that tab, and says why a computer tab cannot be used', async () => {
+  await setup();
+  const b = browser('https://github.com/login');
+  const wheres: (string | undefined)[] = [];
+  const tabs: (import('./browser.ts').TaskTab | undefined)[] = [];
+  const deps: import('./loginflow.ts').FlowDeps = {
+    ...b.deps,
+    tab: async (_p, _t, _h, where) => (wheres.push(where), b.state.tab && { ...b.state.tab, where: where ?? 'server', taskId: 't1' }),
+    fill: async (p, t, req, tab) => (tabs.push(tab), b.deps.fill(p, t, req, tab)),
+  };
+  const r = await flow.loginFill(ctx, { reason: 'x', browser: 'computer' }, 'login', deps);
+  assert.ok(!r.isError, r.text);
+  assert.deepEqual(wheres, ['computer']);
+  assert.equal(tabs[0]?.where, 'computer', 'the fill gets the tab, so it goes to the computer');
+  assert.equal(b.state.fills[0].password, PASSWORD);
+  // Without a choice: the flow leaves it to the browser (the tab used last).
+  await flow.loginFill(ctx, { reason: 'x' }, 'login', deps);
+  assert.equal(wheres[1], undefined);
+  // No tab there: the text names the computer.
+  const none = await flow.loginFill(ctx, { reason: 'x', browser: 'computer' }, 'login', { ...deps, tab: async () => null });
+  assert.equal(none.isError, true);
+  assert.match(none.text, /browser_mac/);
+  // A reason the computer cannot be used (the tunnel profile) reaches the agent as it is; nothing is filled.
+  const n = b.state.fills.length;
+  const refused = await flow.loginFill(ctx, { reason: 'x', browser: 'computer' }, 'login', { ...deps, tab: async () => { throw new Error('cannot keep the password from agents'); } });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /cannot keep the password/);
+  assert.equal(b.state.fills.length, n);
+});
+
 test('anti-phishing: a tab on a lookalike host gets nothing', async () => {
   await setup();
   const b = browser('https://github.com.login-check.io/session');
