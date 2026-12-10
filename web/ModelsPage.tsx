@@ -10,6 +10,7 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 're
 import { record } from './undo.ts';
 import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
+import { roomOf } from './suborder.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
@@ -196,6 +197,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
   const notShared = (accounts ?? []).filter((a) => !a.mayUse);
   const others = providers.filter((p) => p.id !== 'claude');
+  // Room left on the account new tasks use (the one in use, else the first with room), for "Most room left".
+  const inUse = usable.find((a) => a.active) ?? usable.find((a) => !a.limitedUntil && !a.problem) ?? null;
+  const claudeRoom = inUse?.usage ? roomOf([inUse.usage.fiveHour, inUse.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
   // Every vendor as an equal (vendors.ts): the Claude accounts only once there is one, like any other section.
   type Shown = Section & { list: ProviderStatus[] };
   const sections: Shown[] = vendorOrder([
@@ -517,7 +521,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             </span>
           )}
         </div>
-        <SubscriptionOrder compact ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
+        <SubscriptionOrder compact claudeRoom={claudeRoom} ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
       </div>
 
       {error && <Notice tone="danger" inline>{error}</Notice>}

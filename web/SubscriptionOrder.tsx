@@ -15,7 +15,9 @@ import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
 import { record } from "./undo.ts";
 import { useT } from "./i18n.ts";
-import { IconButton, Segmented } from "./ui.tsx";
+import { Segmented } from "./ui.tsx";
+import { SubChips } from "./SubChips.tsx";
+import { byRoom, roomOf } from "./suborder.ts";
 
 export const FALLBACK_INFO: Record<
   Fallback["by"],
@@ -58,13 +60,14 @@ export const SubscriptionOrder = forwardRef<
     claudeReady: boolean;
     rev?: unknown;
     /** ⇧A dialog: its own section label above the box, like its other sections. */ section?: boolean;
-    /** Models page: one line in its top card (the label, the choice, then the subscriptions as numbered chips, each
-     *  moved with ← →); the note goes into the label's tooltip. */ compact?: boolean;
+    /** Models page: one line in its top card (the label, the choice, then the subscriptions as numbered chips that
+     *  are dragged or moved with ⌥← ⌥→, SubChips.tsx); the note goes into the label's tooltip. */ compact?: boolean;
+    /** Room left on the Claude account new tasks use (%), for the live order of "Most room left". */ claudeRoom?: number | null;
     onSaved: (message: string) => void;
     onError: (e: unknown) => void;
   }
 >(function SubscriptionOrder(
-  { providers, claudeReady, rev, section, compact, onSaved, onError },
+  { providers, claudeReady, rev, section, compact, claudeRoom, onSaved, onError },
   ref,
 ) {
   const tr = useT();
@@ -109,6 +112,11 @@ export const SubscriptionOrder = forwardRef<
       { ...fb, by },
       by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
     );
+  /** Room left per subscription, for the live order of "Most room left" (the server's rule, suborder.ts). */
+  const roomFor = (id: string) => (id === "claude" ? (claudeRoom ?? null) : roomOf(providers.find((p) => p.id === id)?.usage));
+  const reorder = (ids: string[]) =>
+    ids.join() !== ready.join() &&
+    save({ ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] }, tr("Changed the order of your subscriptions"));
   const move = (id: string, delta: number) => {
     const ids = moveInOrder(ready, id, delta);
     if (ids.join() !== ready.join())
@@ -126,7 +134,6 @@ export const SubscriptionOrder = forwardRef<
     fb.by === "room"
       ? tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.")
       : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.");
-  const nameOf = (id: string) => (id === "claude" ? "Claude" : (providers.find((x) => x.id === id)?.name ?? id));
   if (compact)
     return (
       <div className="mtop-row msubs-row">
@@ -142,29 +149,7 @@ export const SubscriptionOrder = forwardRef<
             options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
           />
         </span>
-        <ol className="msubs" aria-label={tr("Your subscriptions")}>
-          {ready.map((id, i) => {
-            const p = providers.find((x) => x.id === id);
-            const name = nameOf(id);
-            return (
-              <li key={id} className="msub">
-                <span className="msub-n">{i + 1}</span>
-                <Logo kind={p ? logoKey(p) : "claude"} size={14} />
-                <span className="msub-name">{name}</span>
-                {i > 0 && (
-                  <IconButton size="sm" className="msub-move" label={`${tr("Move earlier")}: ${name}`} tip={tr("Move earlier")} onClick={() => move(id, -1)}>
-                    ‹
-                  </IconButton>
-                )}
-                {i < ready.length - 1 && (
-                  <IconButton size="sm" className="msub-move" label={`${tr("Move later")}: ${name}`} tip={tr("Move later")} onClick={() => move(id, 1)}>
-                    ›
-                  </IconButton>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+        <SubChips ids={fb.by === "room" ? byRoom(ready, roomFor) : ready} auto={fb.by === "room"} providers={providers} room={roomFor} onOrder={reorder} />
       </div>
     );
   return (

@@ -11,13 +11,26 @@
 .mtop-pair + .mtop-pair { margin-left: 8px; }
 .mtop-label[data-tip] { text-decoration: underline dotted var(--ink-faint); text-underline-offset: 3px; cursor: help; }
 
-.msubs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.msub { display: inline-flex; align-items: center; gap: 4px; height: var(--control-h-sm); padding: 0 4px 0 8px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; }
-.msub:not(:has(.msub-move)) { padding-right: 10px; }
-.msub-n { min-width: 1ch; color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.msub-name { margin-right: 2px; font-weight: 500; }
-.msub .msub-move { width: 20px; height: 20px; color: var(--ink-faint); font-size: var(--fs-md); }
-.msub .msub-move:hover { color: var(--ink); }
+/* The subscription chips (SubChips.tsx): dragged to reorder. The number turns into a grip on hover or focus; a lifted
+   chip floats with a shadow while the others slide aside. "Most room left" shows the live order, slightly greyed. */
+.msubs { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.msub { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 10px 0 6px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.msub:hover { box-shadow: 0 0 0 1px var(--ink-faint); }
+.msub:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), var(--focus-ring); }
+.msub-n { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; line-height: 1; }
+.msub-num, .msub-grip { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease); }
+.msub-num { color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.msub-grip { display: inline-flex; color: var(--ink-muted); opacity: 0; }
+.msub:hover .msub-grip, .msub:focus-visible .msub-grip, .msub.lifted .msub-grip { opacity: 1; }
+.msub:hover .msub-num, .msub:focus-visible .msub-num, .msub.lifted .msub-num { opacity: 0; }
+.msub-name { font-weight: 500; }
+.msub.lifted { z-index: 2; cursor: grabbing; transition: box-shadow var(--dur-fast) var(--ease); box-shadow: 0 0 0 1px var(--ink-faint), var(--shadow-pop); }
+.msubs.dragging, .msubs.dragging .msub { cursor: grabbing; }
+.msubs.auto .msub { cursor: default; opacity: 0.7; }
+.msubs.auto .msub:hover { box-shadow: 0 0 0 1px var(--line); }
+/* Touch: no hover, so the number and the grip both show side by side. */
+@media (hover: none) { .msubs:not(.auto) .msub-n { display: inline-flex; width: auto; gap: 3px; } .msubs:not(.auto) .msub-grip, .msubs:not(.auto) .msub .msub-num { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .msub, .msub.lifted, .msub-num, .msub-grip { transition: none; } }
 
 .msplit { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 16px; align-items: start; }
 .mside { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
