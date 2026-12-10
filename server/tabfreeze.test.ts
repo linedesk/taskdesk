@@ -175,7 +175,21 @@ async function observer(mux: CdpMuxT) {
     await sleep(ms);
     return (await read(t, expr)) > a;
   };
-  return { read, grows, close: () => obs.client.close() };
+  /** The page draws: its animation frame count grows within `ms` (a slow, busy machine needs a moment after a tab
+   *  switch; a page that does not draw at all never does). Returns the samples for the failure message. */
+  const draws = async (t: string, ms = 5_000) => {
+    const start = Date.now();
+    const first = await read(t, 'raf');
+    const seen: unknown[] = [first];
+    while (Date.now() - start < ms) {
+      await sleep(200);
+      const v = await read(t, 'raf');
+      seen.push(v);
+      if (v > first) return { ok: true, seen };
+    }
+    return { ok: false, seen, visibility: await read(t, 'document.visibilityState'), focus: await read(t, 'document.hasFocus()') };
+  };
+  return { read, grows, draws, close: () => obs.client.close() };
 }
 
 const newTab = async (cdp: CdpCaller, path: string, background = true) => (await cdp.call<{ targetId: string }>('Target.createTarget', { url: `${url()}${path}`, background })).targetId;
@@ -220,9 +234,16 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   await view.cdp.call('Target.activateTarget', { targetId: a });
   await view.cdp.call('Page.bringToFront', {}, sv);
   assert.equal(mux.isFrozen(a), false);
-  await sleep(300);
+  const d = await obs.draws(a);
+  if (!d.ok) {
+    // Tells a frozen-then-thawed tab apart from a machine where a tab brought to the front does not draw at all.
+    const c = await newTab(agent.cdp, 'control');
+    await sleep(500);
+    await view.cdp.call('Target.activateTarget', { targetId: c });
+    const dc = await obs.draws(c);
+    assert.fail(`the thawed tab does not draw: ${JSON.stringify(d)}; a never frozen tab brought to the front: ${JSON.stringify(dc)}`);
+  }
   assert.equal(await obs.read(a, 'document.visibilityState'), 'visible');
-  assert.ok(await obs.grows(a, 'raf'), 'animation frames run again');
   assert.ok(await obs.grows(a, 'n'));
 
   // A page that is busy (a call still running) is not frozen.
@@ -253,7 +274,8 @@ test('real Chrome: the front tab of the window is never frozen and keeps drawing
   await freezer.tick();
   const obs = await observer(mux);
   assert.equal(await obs.read(front, 'document.visibilityState'), 'visible');
-  assert.ok(await obs.grows(front, 'raf'), 'the visible tab draws');
+  const d = await obs.draws(front);
+  assert.ok(d.ok, `the visible tab draws: ${JSON.stringify(d)}`);
   assert.ok(await obs.grows(front, 'n'));
   assert.ok(mux.isFrozen(back) && !(await obs.grows(back, 'n')), 'the hidden one is frozen');
   freezer.stop();
