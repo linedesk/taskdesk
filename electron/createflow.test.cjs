@@ -3,7 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const cc = require('./cloudcreate.cjs');
-const { createFlow, memoryStore } = require('./createflow.cjs');
+const createFlowMod = require('./createflow.cjs');
+const { createFlow, memoryStore } = createFlowMod;
+const { memoryList, createdList } = require('./createdlist.cjs');
 
 // Made at run time, so the secret scan does not take a made-up token for a real one.
 const TOKEN = ['dop', 'v1', 'fake' + 'x'.repeat(16) + 'SECRET'].join('_');
@@ -15,6 +17,7 @@ function fakeDO({ fail } = {}) {
     if (fail && path.startsWith(fail.path)) throw fail.error;
     if (path.startsWith('/regions')) return { regions: [{ slug: 'nyc3', name: 'New York 3', available: true }, { slug: 'fra1', name: 'Frankfurt 1', available: true }] };
     if (path.startsWith('/sizes')) return { sizes: [{ slug: 's-4vcpu-8gb', vcpus: 4, memory: 8192, disk: 160, price_monthly: 48, regions: ['nyc3', 'fra1'], available: true }, { slug: 's-2vcpu-4gb', vcpus: 2, memory: 4096, disk: 80, price_monthly: 24, regions: ['fra1'], available: true }] };
+    if (path === '/tags') return { tag: {} };
     if (path === '/droplets') return { droplet: { id: 42 } };
     if (path === '/droplets/42') return { droplet: { status: 'new', networks: { v4: [{ type: 'public', ip_address: '192.0.2.7' }] } } };
     throw new Error(`no route ${method} ${path}`);
@@ -209,6 +212,7 @@ function doAccount({ drop = 0, hideFor = 0, refuse = null } = {}) {
     calls.push({ method, path: p, body });
     if (p.startsWith('/regions')) return { regions: [{ slug: 'fra1', name: 'Frankfurt 1', available: true }] };
     if (p.startsWith('/sizes')) return { sizes: [{ slug: 's-4vcpu-8gb', vcpus: 4, memory: 8192, disk: 160, price_monthly: 48, regions: ['fra1'], available: true }] };
+    if (method === 'POST' && p === '/tags') return { tag: { name: body.name } };
     if (method === 'POST' && p === '/droplets') {
       await new Promise((r) => setTimeout(r, 5));
       if (refuse) throw refuse;
@@ -233,12 +237,12 @@ function doAccount({ drop = 0, hideFor = 0, refuse = null } = {}) {
     if (one) return { droplet: { status: 'new', ...droplets.find((d) => String(d.id) === one[1]) } };
     throw new Error(`no route ${method} ${p}`);
   };
-  return { http, calls, droplets, posts: () => calls.filter((c) => c.method === 'POST' && c.path === '/droplets').length };
+  return { http, calls, droplets, reveal: () => void (hidden = 0), posts: () => calls.filter((c) => c.method === 'POST' && c.path === '/droplets').length };
 }
 
-function flowWith(account, { store, makeToken } = {}) {
+function flowWith(account, { store, makeToken, now, created, onCreated, setTimer } = {}) {
   const models = [];
-  const created = [];
+  const done = [];
   let n = 0;
   const flow = createFlow({
     emit: (m) => models.push(structuredClone(m)),
@@ -247,11 +251,14 @@ function flowWith(account, { store, makeToken } = {}) {
     publicKeys: () => [],
     tz: 'Europe/Berlin',
     http: () => account.http,
-    onCreated: (r) => created.push(r),
+    onCreated: onCreated || ((r) => done.push(r)),
     wait: async () => {},
     ...(store ? { store } : {}),
+    ...(now ? { now } : {}),
+    ...(created ? { created } : {}),
+    ...(setTimer ? { setTimer } : {}),
   });
-  return { flow, models, created, last: () => models.at(-1) };
+  return { flow, models, created: done, last: () => models.at(-1) };
 }
 
 async function toPlan(flow) {
@@ -309,34 +316,60 @@ test('a dropped answer: the server made anyway is found and used, never a second
   assert.equal(account.posts(), 1);
   assert.equal(created.length, 1);
   assert.equal(created[0].server.id, '100');
-  const post = account.calls.find((c) => c.method === 'POST');
+  const post = account.calls.find((c) => c.method === 'POST' && c.path === '/droplets');
   assert.equal(post.body.tags.length, 1);
   assert.match(post.body.tags[0], /^taskdesk-req-[0-9a-f]{16}$/);
 });
 
-test('retry after a dropped answer the provider does not list yet: the same request, the same setup token, one server', async () => {
-  const account = doAccount({ drop: 1, hideFor: 1 });
+test('retry after a dropped answer the provider does not list yet: no create for a while, then the same request with a new setup token', async () => {
+  const account = doAccount({ drop: 1, hideFor: 1000 });
   const { file } = tmpStore();
   const store = fileStore(file);
-  const { flow, created, last } = flowWith(account, { store });
+  let clock = 1_000_000;
+  const { flow, created, last } = flowWith(account, { store, now: () => clock });
   await toPlan(flow);
   await flow.act('create');
   assert.equal(created.length, 0);
   assert.equal(last().step, 'plan');
   assert.match(last().error, /may have made the server anyway/);
+  assert.ok(account.calls.filter((c) => c.path.startsWith('/droplets?tag_name=')).length >= 10, 'looked for it for a while');
   const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(rec.sent, true);
   assert.equal(rec.provider, 'digitalocean');
   assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
   assert.ok(!fs.readFileSync(file, 'utf8').includes(TOKEN), 'no provider token on disk');
   assert.equal(last().pending.same, true);
-  // Create again: it looks first, finds the droplet of the first try, makes none.
+  // Pressed again at once: it looks again, finds nothing, and creates nothing (too soon to be sure).
+  clock += 60_000;
+  await flow.act('create');
+  assert.equal(account.posts(), 1);
+  assert.match(last().error, /Wait a few minutes/);
+  // It shows up now: the next Create takes it.
+  account.reveal();
   await flow.act('create');
   assert.equal(account.posts(), 1);
   assert.equal(created.length, 1);
   assert.equal(created[0].server.id, '100');
   assert.equal(created[0].claim, rec.claim, 'the setup token inside that server');
   assert.equal(fs.existsSync(file), false, 'done: the record goes');
+});
+
+test('after the wait a sure miss creates once more, with the same request id but a new setup token', async () => {
+  const account = doAccount({ drop: 1, hideFor: 1000 });
+  const store = memoryStore();
+  let clock = 1_000_000;
+  const { flow, created } = flowWith(account, { store, now: () => clock });
+  await toPlan(flow);
+  await flow.act('create');
+  const first = store.read();
+  account.droplets.length = 0; // it never came: the provider dropped it
+  clock += createFlowMod.COOLDOWN_MS + 1;
+  await flow.act('create');
+  assert.equal(account.posts(), 2);
+  assert.equal(created.length, 1);
+  assert.notEqual(created[0].claim, first.claim, 'a new setup token for the new server');
+  const posts = account.calls.filter((c) => c.method === 'POST' && c.path === '/droplets');
+  assert.deepEqual(posts[1].body.tags, posts[0].body.tags, 'the same request id');
 });
 
 test('the app closed halfway: after a restart Create finds the server of the try before', async () => {
@@ -366,6 +399,9 @@ test('an unfinished try at another provider blocks Create there until it is chec
   assert.equal(account.posts(), 0);
   assert.match(last().error, /at Hetzner did not finish/);
   await flow.act('forget');
+  assert.equal(last().confirmForget, true, 'asks first');
+  assert.ok(last().pending);
+  await flow.act('forget', q('sure=1'));
   assert.equal(last().pending, null);
   await flow.act('create');
   assert.equal(account.posts(), 1);
@@ -414,4 +450,131 @@ test('an error after the provider made the server (its IP poll) keeps the record
   await flow.act('create');
   assert.equal(account.posts(), 1);
   assert.equal(created[0].server.id, '100');
+});
+
+// ---------- review round 2 ----------
+
+test('a known server id is never created again: gone at the provider blocks Create until Forget it twice', async () => {
+  const account = doAccount();
+  const store = memoryStore();
+  store.write({ id: 'ab12cd34ef567890', provider: 'digitalocean', claim: 'tdc1_X', at: 1, sent: true, sentAt: 1, server: { id: '77', name: 'taskdesk' } });
+  // No droplet 77 in this account (deleted, or another project's token): GET /droplets/77 answers 404.
+  const inner = account.http;
+  account.http = async (m, p, b) => {
+    if (p === '/droplets/77') throw new cc.ProviderError('other', 'not found', 404);
+    return inner(m, p, b);
+  };
+  const { flow, created, last } = flowWith(account, { store });
+  await toPlan(flow);
+  await flow.act('create');
+  assert.equal(account.posts(), 0, 'no create');
+  assert.equal(account.calls.filter((c) => c.path.startsWith('/droplets?tag_name=')).length, 0, 'not even a tag lookup: the id is known');
+  assert.match(last().error, /does not show the server of the try before/);
+  assert.equal(store.read().blocked, 'gone');
+  await flow.act('create');
+  assert.equal(account.posts(), 0, 'still blocked');
+  assert.match(last().error, /choose Forget it/);
+  await flow.act('forget');
+  await flow.act('create');
+  assert.equal(account.posts(), 0, 'one press of Forget it is not enough');
+  await flow.act('forget', q('sure=1'));
+  await flow.act('create');
+  assert.equal(account.posts(), 1);
+  assert.equal(created.length, 1);
+});
+
+test('the created list: the server is listed as soon as its id is known and stays after the hand-over', async () => {
+  const account = doAccount();
+  const { dir } = tmpStore();
+  const list = createdList(path.join(dir, 'created-servers.json'));
+  const { flow } = flowWith(account, { created: list });
+  await toPlan(flow);
+  await flow.act('create');
+  const [e] = list.read();
+  assert.equal(e.provider, 'digitalocean');
+  assert.equal(e.id, '100');
+  assert.equal(e.consoleUrl, 'https://cloud.digitalocean.com/droplets/100');
+  assert.equal((fs.statSync(path.join(dir, 'created-servers.json')).mode & 0o777).toString(8), '600');
+  assert.ok(!fs.readFileSync(path.join(dir, 'created-servers.json'), 'utf8').includes('tdc1_'), 'no setup token in the list');
+  // Only the join (main.cjs) or the person's "I deleted it" removes it.
+  list.remove('digitalocean', '100');
+  assert.deepEqual(list.read(), []);
+  assert.equal(fs.existsSync(path.join(dir, 'created-servers.json')), false);
+});
+
+test('the app quit after the create call went out: the server is listed by the time the id came back', async () => {
+  const account = doAccount();
+  const list = memoryList();
+  const { flow } = flowWith(account, { created: list });
+  await toPlan(flow);
+  // The IP poll fails after the provider gave the id: the flow ends, the server is still listed.
+  const inner = account.http;
+  account.http = async (m, p, b) => {
+    if (/^\/droplets\/\d+$/.test(p)) throw new cc.ProviderError('token', 'refused', 401);
+    return inner(m, p, b);
+  };
+  await flow.act('create');
+  assert.equal(list.read().length, 1);
+});
+
+test('an unsent record older than a day gets a new setup token', async () => {
+  const account = doAccount();
+  const store = memoryStore();
+  store.write({ id: 'ab12cd34ef567890', provider: 'digitalocean', claim: 'tdc1_OLD', at: 1, sent: false });
+  const { flow, created } = flowWith(account, { store, now: () => 1 + createFlowMod.CLAIM_MAX_AGE_MS + 1 });
+  await toPlan(flow);
+  await flow.act('create');
+  assert.equal(created.length, 1);
+  assert.notEqual(created[0].claim, 'tdc1_OLD');
+});
+
+test('a new start drops the token of the visit before', async () => {
+  const { flow } = flowWith(doAccount());
+  await toPlan(flow);
+  assert.equal(flow.hasToken(), true);
+  flow.start();
+  assert.equal(flow.hasToken(), false);
+});
+
+test('onCreated throws: an error on the page, not done; the record and the list keep the server, no rejection', async () => {
+  const account = doAccount();
+  const store = memoryStore();
+  const list = memoryList();
+  const { flow, last } = flowWith(account, { store, created: list, onCreated: () => { throw new Error('disk full'); } });
+  await toPlan(flow);
+  await flow.act('create'); // resolves
+  assert.equal(last().step, 'failed');
+  assert.match(last().error, /could not open its setup: disk full/);
+  assert.equal(store.read().server.id, '100');
+  assert.equal(list.read().length, 1);
+  assert.equal(flow.hasToken(), false);
+});
+
+test('Hostinger: the script with the setup token goes at the first report or after 30 minutes, and the token with it', async () => {
+  const calls = [];
+  const http = async (method, p, body) => {
+    calls.push({ method, path: p, body });
+    if (p === '/api/vps/v1/virtual-machines' && method === 'GET') return [{ id: 1, hostname: 'srv1', state: 'initial', plan: 'KVM 2', cpus: 2, memory: 8192, disk: 102400, data_center_id: 9, ipv4: [{ address: '192.0.2.9' }] }];
+    if (p === '/api/vps/v1/templates') return [{ id: 7, name: 'Ubuntu 24.04 LTS' }];
+    if (p === '/api/vps/v1/post-install-scripts' && method === 'POST') return { id: 3 };
+    if (p.endsWith('/setup')) return { id: 1 };
+    if (method === 'DELETE') return {};
+    throw new Error(`no route ${method} ${p}`);
+  };
+  const timers = [];
+  const list = memoryList();
+  const { flow, created } = flowWith({ http }, { created: list, setTimer: (fn, ms) => timers.push({ fn, ms }) });
+  flow.start({ provider: 'hostinger' });
+  await flow.act('token', q(''), async () => 'hostinger-token-123456');
+  await flow.act('create');
+  assert.equal(created.length, 1);
+  assert.equal(flow.hasToken(), false);
+  assert.equal(flow.holdsScriptToken(), true);
+  assert.equal(list.read()[0].scriptId, '3');
+  assert.equal(timers[0].ms, 30 * 60_000);
+  await timers[0].fn(); // no report in 30 minutes
+  await new Promise((r) => setImmediate(r));
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.path === '/api/vps/v1/post-install-scripts/3'));
+  assert.equal(flow.holdsScriptToken(), false);
+  assert.equal(list.read()[0].scriptDropped, true);
 });

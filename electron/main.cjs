@@ -35,6 +35,7 @@ const setupWatch = require('./setupwatch.cjs');
 const cloudCreate = require('./cloudcreate.cjs');
 const createFlowMod = require('./createflow.cjs');
 const createPageMod = require('./createpage.cjs');
+const createdListMod = require('./createdlist.cjs');
 const localService = require('./localservice.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
 const i18n = require('./i18n.cjs');
@@ -779,7 +780,11 @@ async function joinServer(code) {
       await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
     }
     // A server this app created (Create my server): keep where it is (provider, id; never a token) for "Delete this server".
-    server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port, cloud: readSetup()?.cloud });
+    const cloud = readSetup()?.cloud;
+    server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port, cloud });
+    // Joined and kept in server.json: only now it leaves the list of created servers that wait for a join.
+    const kept = server.readCloud(SERVER_FILE);
+    if (cloud && kept && kept.provider === cloud.provider && String(kept.id) === String(cloud.id)) createdServers.remove(cloud.provider, cloud.id);
     console.log(`[mesh] joined ${mesh.serverName(j.target)}`);
     forgetSetup(); // a server set up without SSH: done once this computer is in
   } catch (err) {
@@ -926,7 +931,7 @@ function createWindow() {
     const ca = createPageMod.parseAction(url);
     if (ca) {
       e.preventDefault();
-      if (onOwnPage()) void createAction(ca);
+      if (onOwnPage()) void createAction(ca).catch((err) => console.log('[create] action failed:', err?.message || err));
       else console.log('[create] ignored an action from a page that is not the app’s own');
       return;
     }
@@ -1821,6 +1826,18 @@ function setupAction({ action, params }) {
 // The provider token stays in this process's memory (createflow.cjs) and goes only to the provider's own API.
 let createFlow = null;
 let createShown = false;
+// Servers this app created and this computer has not joined (createdlist.cjs): never lost by Esc, a watcher that ends
+// or a crash. The menu lists each (cloudItems) and the app says so at start (createdNotice).
+const CREATE_PENDING_FILE = path.join(app.getPath('userData'), 'create-pending.json');
+const createdServers = (() => {
+  const list = createdListMod.createdList(path.join(app.getPath('userData'), 'created-servers.json'));
+  const after = (fn) => (...a) => {
+    const r = fn(...a);
+    setImmediate(() => menu());
+    return r;
+  };
+  return { read: list.read, add: after(list.add), update: list.update, remove: after(list.remove) };
+})();
 
 function renderCreate(model) {
   if (!win || !setupOpen) return;
@@ -1862,7 +1879,8 @@ function openCreate(preset) {
     publicKeys,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     // One Create at a time, kept across a restart: the request id that finds the server of an unfinished try.
-    store: createFlowMod.fileStore(path.join(app.getPath('userData'), 'create-pending.json')),
+    store: createFlowMod.fileStore(CREATE_PENDING_FILE),
+    created: createdServers,
     onCreated: ({ claim, server: made, dropScript }) => {
       console.log(`[create] created a server at ${made.provider}`);
       const cloud = { provider: made.provider, id: made.id, name: made.name, ip: made.ip, consoleUrl: made.consoleUrl };
@@ -1895,12 +1913,54 @@ async function createAction({ action, params }) {
   }
 }
 
+/** A server this app created and this computer did not join: open its console, or the person says it is deleted. */
+async function askCreated(e) {
+  const name = cloudCreate.PROVIDERS[e.provider]?.name || e.provider;
+  const script = e.scriptId && !e.scriptDropped ? ` Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.` : '';
+  const r = await dialog.showMessageBox(win, {
+    type: 'warning',
+    buttons: [`Open ${name}`, 'I deleted it', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    message: `A server Taskdesk created at ${name} is not joined: ${e.name || e.id}`,
+    detail: `Created ${new Date(e.at || Date.now()).toLocaleString()}, id ${e.id}. ${name} bills it until you delete it. Join it from the setup page, or delete it in ${name}’s console.${script}`,
+  });
+  if (r.response === 0 && e.consoleUrl) void shell.openExternal(e.consoleUrl);
+  if (r.response === 1) {
+    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: ['Yes, it is deleted', 'Cancel'], defaultId: 1, cancelId: 1, message: `Forget the server ${e.name || e.id} at ${name}?`, detail: 'Only when you deleted it in the console: Taskdesk then stops reminding you of it.' });
+    if (sure.response === 0) createdServers.remove(e.provider, e.id);
+  }
+}
+
+/** At start: a created server not joined yet, or a Create that did not finish (it may have made one). Once per start. */
+function createdNotice() {
+  const list = createdServers.read();
+  const pending = createFlowMod.fileStore(CREATE_PENDING_FILE).read();
+  if (!win || (!list.length && !pending)) return;
+  if (list.length) return void askCreated(list[0]);
+  const name = cloudCreate.PROVIDERS[pending.provider].name;
+  void dialog
+    .showMessageBox(win, {
+      type: 'warning',
+      buttons: ['Open Create my server', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      message: `A server creation at ${name} did not finish`,
+      detail: `It may have made a server that ${name} bills. Create my server checks for it first with a ${name} token and never makes a second one; or check ${name}’s console.`,
+    })
+    .then((r) => r.response === 0 && openCreate());
+}
+
 /** File › Delete This Server at <provider>…: a server this app created; opens the provider's console (no API delete). */
 function cloudItems() {
+  const waiting = createdServers.read().map((e) => ({ label: `Server at ${cloudCreate.PROVIDERS[e.provider]?.name || e.provider} Not Joined (${e.name || e.id})…`, click: () => void askCreated(e) }));
+  const pending = createFlowMod.fileStore(CREATE_PENDING_FILE).read();
+  if (pending && !createFlow?.creating()) waiting.push({ label: `Unfinished Server Creation at ${cloudCreate.PROVIDERS[pending.provider].name}…`, click: () => openCreate() });
   const c = server.readCloud(SERVER_FILE);
-  if (!c || !cloudCreate.PROVIDERS[c.provider]) return [];
+  if (!c || !cloudCreate.PROVIDERS[c.provider]) return waiting;
   const name = cloudCreate.PROVIDERS[c.provider].name;
   return [
+    ...waiting,
     {
       label: `Delete This Server at ${name}…`,
       click: async () => {
@@ -2113,6 +2173,7 @@ app.whenReady().then(async () => {
   menu();
   createWindow();
   keepDockIcon();
+  setTimeout(createdNotice, 4000);
   // taskdesk:// links (join codes) open with this app on every platform (the Mac also needs its Info.plist entry,
   // install.sh; Linux the .desktop entry, linux.cjs). Windows: the registry entry names this executable, so it is set
   // again on every start (an update moves the app to a new folder).

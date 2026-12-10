@@ -177,16 +177,35 @@ the server exists (or you go back, or close the window), and is never written to
 server or the setup relay. Errors come in plain words: a refused token, a token that may only read, the account's
 server limit, a size sold out in a region, a missing payment method.
 
+The **setup token** (not the API token) is in the server's user data, so the provider and anyone with access to
+your cloud account can read it there, as with "Without SSH". It only reads the install's progress and the join code
+from the setup relay, and it stops working once the first device joined. This computer keeps it in `setup.json` and
+`create-pending.json` (mode 600) until then. At Hostinger it is also in the post-install script in your account: the
+app deletes that script at the server's first report, at the latest 30 minutes after the setup (the only time the app
+keeps the Hostinger token in memory after the create); if it could not, the start notice asks you to delete it in
+hPanel.
+
 **One server per Create.** A server costs money, so one Create never makes two. The app runs one Create at a time:
 the button turns off at the first click, and while it runs a second click, a reload, another Create my server or the
-setup agent's request only shows the running one. Closing the window does not stop it: the server is still saved for
-the setup page. None of these providers offers an idempotency key on its create call, so every Create gets a request
-id instead. The app keeps it on disk (`create-pending.json` in the app's data folder, with the setup token, never
-the API token) until the server is handed to the setup page, and the server carries it (a Hetzner label, a
-DigitalOcean, Vultr or Akamai tag `taskdesk-req-…`, the name of Hostinger's script). When the provider's answer gets
-lost (a timeout, the app closed halfway), the next Create first looks for the server with that id and uses it. If the
-provider cannot say, nothing new is created. An unfinished try at another provider shows at the top of the page, and
-Create stays off until you create at that provider again or choose **Forget it** (F) after you checked its console.
+setup agent's request only shows the running one. Closing the window does not stop it. None of these providers offers
+an idempotency key on its create call, so every Create gets a request id instead. The app keeps it on disk
+(`create-pending.json` in the app's data folder, mode 600, with the setup token, never the API token) until the server
+is handed to the setup page, and the server carries it (a Hetzner label, a DigitalOcean, Vultr or Akamai tag
+`taskdesk-req-…`, the name of Hostinger's script; a DigitalOcean token therefore needs `tag:create`, and the app
+makes the tag before the droplet and stops when it may not).
+
+- Once the provider gave the server's id, the app never creates again for that request: it checks that server. If the
+  provider does not show it (you deleted it, or the token is from another project), Create stays off until you
+  choose **Forget it** (F) and confirm it.
+- When the provider's answer gets lost (a timeout, a 5xx), the app looks for the server for two minutes, and no new
+  create starts for five minutes after the call. After that, a Create that still finds nothing creates once more with
+  the same request id and a new setup token. If the provider cannot say, nothing is created.
+- An unfinished try at another provider shows at the top of the page, and Create stays off there until you create at
+  that provider again or choose **Forget it** and confirm.
+- Every server the app created is listed in `created-servers.json` (provider, id, console address; mode 600) until
+  this computer joined it or you say you deleted it. Going back from the setup page, a setup that ended, or a crash
+  do not lose it: at start the app says which server waits, and the File menu has one item per server (open its
+  console, or "I deleted it").
 
 **Hostinger** sells a VPS as a plan paid for months ahead, so the app buys nothing there: buy the VPS in hPanel, leave
 it without an operating system, then pick Hostinger here. The app lists the VPS that wait for their setup and sets

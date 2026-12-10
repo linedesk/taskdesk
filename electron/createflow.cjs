@@ -7,6 +7,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const cc = require('./cloudcreate.cjs');
+const { memoryList } = require('./createdlist.cjs');
+
+/** After a create call without an answer, no new create for this long: the provider may list its server late. */
+const COOLDOWN_MS = 5 * 60_000;
+/** A setup token older than this is not put into a new server again. */
+const CLAIM_MAX_AGE_MS = 24 * 3600_000;
+/** Hostinger's post-install script holds the setup token: deleted at the server's first report, at the latest now. */
+const SCRIPT_MAX_MS = 30 * 60_000;
 
 // One create at a time, never two billable servers for one click (PR #650 review): a Create runs once (`running`, set
 // before the first await, so a double click, a second window or the setup agent's call cannot start another), and its
@@ -70,10 +78,13 @@ function presetOf(raw) {
 /**
  * deps: {emit(model), makeToken(), userData(claim, kind), publicKeys() → [{name,text}], tz, fetchImpl?, http?
  * (provider, token) → http (tests), onCreated({claim, server}), wait?, store? (fileStore; memoryStore by default),
- * newRequestId?, now?}
+ * created? (createdlist.cjs; the servers made and not joined yet), newRequestId?, now?, setTimer?, lookupFor?}
  */
 function createFlow(deps) {
   const store = deps.store || memoryStore();
+  const created = deps.created || memoryList();
+  const setTimer = deps.setTimer || ((fn, ms) => setTimeout(fn, ms).unref?.());
+  let janitor = null; // Hostinger: {provider, http, scriptId, serverId}: the only provider token kept after a create
   const newId = deps.newRequestId || (() => cc.newRequestId());
   const now = deps.now || (() => Date.now());
   let running = false; // a Create is under way: nothing resets, leaves or starts another until it ends
@@ -107,7 +118,7 @@ function createFlow(deps) {
   function pendingView() {
     const rec = running ? null : store.read();
     if (!rec) return null;
-    return { provider: rec.provider, providerName: cc.PROVIDERS[rec.provider].name, at: rec.at, sent: !!rec.sent, server: rec.server ? { id: rec.server.id, name: rec.server.name } : null, same: rec.provider === m.provider, consoleUrl: cc.PROVIDERS[rec.provider].consoleUrl(rec.server?.id || '') };
+    return { provider: rec.provider, providerName: cc.PROVIDERS[rec.provider].name, at: rec.at, sent: !!rec.sent, server: rec.server ? { id: rec.server.id, name: rec.server.name } : null, same: rec.provider === m.provider, blocked: rec.blocked || '', consoleUrl: cc.PROVIDERS[rec.provider].consoleUrl(rec.server?.id || '') };
   }
 
   /** The model the page draws (no token: only its masked form). */
@@ -162,6 +173,19 @@ function createFlow(deps) {
     }
   }
 
+  /** Hostinger: delete the post-install script (it holds the setup token) and drop the last provider token. */
+  async function dropScripts() {
+    const j = janitor;
+    janitor = null;
+    if (!j) return;
+    try {
+      await cc.PROVIDERS[j.provider].dropScript(j.http, j.scriptId);
+      created.update(j.provider, j.serverId, { scriptDropped: true });
+    } catch {
+      // Stays listed (createdlist.cjs): the start notice tells the person to delete it in hPanel.
+    }
+  }
+
   /** Once per click and per app: `running` is set before the first await, so an overlapping Create returns at once. */
   async function create() {
     if (running || m.busy || m.step !== 'plan') return;
@@ -178,55 +202,87 @@ function createFlow(deps) {
       const other = cc.PROVIDERS[rec.provider].name;
       return set({ error: `A server creation at ${other} did not finish, and it may have made a server. Check your ${other} console, then choose Forget it, or go back and create it at ${other}: Taskdesk finds that server instead of making a second one.` });
     }
+    if (rec && rec.blocked) {
+      return set({ error: `${cc.PROVIDERS[rec.provider].name} does not show the server of the try before. Check its console (delete the server there if it is still listed), then choose Forget it.` });
+    }
     if (rec && vps && rec.vpsId && rec.vpsId !== vps.id) {
       return set({ error: 'The setup of another VPS did not finish. Pick that VPS again, or check hPanel and choose Forget it.' });
     }
     running = true;
     const provider = m.provider;
     const myHttp = http;
+    const kind = p().kind === 'setup' ? 'bash' : 'cloud';
     set({ step: 'creating', busy: 'Starting', progress: [], error: '' });
-    let ok = false;
+    const fresh = async () => ({ claim: await deps.makeToken(), at: now() });
+    let server = null;
     try {
       const retry = !!(rec && rec.sent);
       if (!rec) {
-        rec = { id: newId(), provider, claim: await deps.makeToken(), at: now(), sent: false, ...(vps ? { vpsId: vps.id } : {}) };
+        rec = { id: newId(), provider, ...(await fresh()), sent: false, ...(vps ? { vpsId: vps.id } : {}) };
         store.write(rec);
+      } else if (!rec.sent && now() - (rec.at || 0) > CLAIM_MAX_AGE_MS) {
+        // Nothing went out with the old setup token, but it is old: a new one.
+        store.write((rec = { ...rec, ...(await fresh()) }));
       }
+      // After a create call without an answer the provider may list the server late: no new create for a while.
+      const mayCreate = !(rec.sent && !rec.server && now() - (rec.sentAt || rec.at || 0) < COOLDOWN_MS);
       const key = m.useKey ? sshKey() : null;
-      const server = await cc.createServer({
+      server = await cc.createServer({
         provider,
         http: myHttp,
         region: m.region,
         size: v.size,
         vps,
         // Hostinger runs a post-install script (a shell script); the others take cloud-config.
-        userData: deps.userData(rec.claim, p().kind === 'setup' ? 'bash' : 'cloud'),
+        userData: deps.userData(rec.claim, kind),
         key,
         requestId: rec.id,
         retry,
-        onSent: () => store.write((rec = { ...rec, sent: true })),
-        onMade: (made) => store.write((rec = { ...rec, sent: true, server: { id: String(made.id), name: made.name || '' } })),
+        knownId: rec.server ? rec.server.id : '',
+        mayCreate,
+        // The lookup missed: the next server gets a new setup token (the old one may sit in a server we never see).
+        onMiss: async () => {
+          store.write((rec = { ...rec, ...(await fresh()), sent: false }));
+          return deps.userData(rec.claim, kind);
+        },
+        onSent: () => store.write((rec = { ...rec, sent: true, sentAt: now() })),
+        onMade: (made) => {
+          store.write((rec = { ...rec, sent: true, server: { id: String(made.id), name: made.name || '' } }));
+          // Listed until this computer joins it or the person deleted it (createdlist.cjs).
+          created.add({ provider, id: String(made.id), name: made.name || '', consoleUrl: cc.PROVIDERS[provider].consoleUrl(String(made.id)), at: now(), ...(made.scriptId ? { scriptId: made.scriptId } : {}) });
+        },
         onStep: (s) => set({ busy: s, progress: [...new Set([...(m.progress || []), s])] }),
         wait: deps.wait,
+        ...(deps.lookupFor != null ? { lookupFor: deps.lookupFor } : {}),
       });
-      ok = true;
-      const keepHttp = myHttp; // Hostinger: the script with the setup token goes once the server reported (dropScript)
-      secret = '';
-      http = null;
-      running = false;
-      set({ step: 'done', busy: '' });
-      deps.onCreated({ claim: rec.claim, server: { ...server, price: v.price || '', region: m.region || '', size: v.size || '' }, dropScript: server.scriptId ? () => cc.PROVIDERS[provider].dropScript(keepHttp, server.scriptId) : null });
-      // Handed over: setup.json has the server now.
-      store.clear();
     } catch (err) {
-      if (ok) throw err;
       running = false;
+      if (err && err.kind === 'gone' && rec) store.write((rec = { ...rec, blocked: 'gone' }));
       // Surely nothing made (the provider refused, or the call never went out): the next Create starts fresh.
       // A server id the provider gave (an error while waiting for its IP) always stays.
-      if (rec && !rec.server && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
-      const maybe = err && err.maybeMade ? ` It may have made the server anyway: Create again checks for it first and never makes a second one.` : '';
-      set({ step: 'plan', busy: '', error: (err?.message || String(err)) + maybe });
+      else if (rec && !rec.server && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
+      const maybe = err && err.maybeMade ? ` It may have made the server anyway. Taskdesk checks for it again before it makes anything; wait a few minutes, then press Create.` : '';
+      return set({ step: 'plan', busy: '', error: (err?.message || String(err)) + maybe });
     }
+    // The server exists. The provider token goes now; only Hostinger's script janitor keeps it, for at most 30 min.
+    secret = '';
+    http = null;
+    catalog = null;
+    if (server.scriptId) {
+      created.update(provider, server.id, { scriptId: server.scriptId });
+      janitor = { provider, http: myHttp, scriptId: server.scriptId, serverId: server.id };
+      setTimer(() => void dropScripts(), SCRIPT_MAX_MS);
+    }
+    running = false;
+    try {
+      await deps.onCreated({ claim: rec.claim, server: { ...server, price: v.price || '', region: m.region || '', size: v.size || '' }, dropScript: server.scriptId ? () => dropScripts() : null });
+    } catch (err) {
+      // Not handed over: the record stays (the next Create picks the same server up) and the server stays listed.
+      return set({ step: 'failed', busy: '', error: `The server exists at ${cc.PROVIDERS[provider].name} (${server.name || server.id}), but Taskdesk could not open its setup: ${err?.message || err}. Open Create my server again to go on with it, or delete it in the provider’s console (File menu).` });
+    }
+    // Handed over: setup.json has the server, created-servers.json keeps it until the join.
+    store.clear();
+    set({ step: 'done', busy: '' });
   }
 
   function back() {
@@ -247,6 +303,12 @@ function createFlow(deps) {
     start(raw) {
       // A Create under way keeps its page (a reload, a second Create my server, the setup agent's call).
       if (running) return emit();
+      // A new start never keeps the token of an earlier visit.
+      gen++;
+      secret = '';
+      http = null;
+      catalog = null;
+      vpsRaw = [];
       preset = presetOf(raw);
       m = base();
       if (preset.provider) m = { ...m, provider: preset.provider, step: 'token', tokenMasked: '' };
@@ -268,10 +330,13 @@ function createFlow(deps) {
       if (action === 'key' && m.step === 'plan' && m.sshKey) return set({ useKey: params.get('on') === '1' });
       if (action === 'reload' && m.step === 'plan' && p().kind === 'setup' && secret) return useToken(secret);
       if (action === 'create') return create();
-      if (action === 'forget' && !running) {
+      // Forget it asks twice: the first press says what it means, the second (sure=1) forgets the try.
+      if (action === 'forget' && !running && store.read()) {
+        if (params.get('sure') !== '1') return set({ confirmForget: true, error: '' });
         store.clear();
-        return set({ error: '' });
+        return set({ confirmForget: false, error: '' });
       }
+      if (action === 'unforget') return set({ confirmForget: false });
       if (action === 'back') return back();
       if (action === 'cancel') {
         if (running) return;
@@ -296,9 +361,13 @@ function createFlow(deps) {
       m = base();
     },
     hasToken: () => Boolean(secret),
+    /** A provider token still in memory for Hostinger's script (at most SCRIPT_MAX_MS after the create). */
+    holdsScriptToken: () => Boolean(janitor),
+    /** The server reported (main.cjs): Hostinger's script with the setup token goes, and the token with it. */
+    dropScripts,
     /** A Create is under way (main.cjs: no other setup page takes the window meanwhile). */
     creating: () => running,
   };
 }
 
-module.exports = { createFlow, NOTES, SOON, presetOf, fileStore, memoryStore };
+module.exports = { createFlow, NOTES, SOON, presetOf, fileStore, memoryStore, COOLDOWN_MS, CLAIM_MAX_AGE_MS, SCRIPT_MAX_MS };

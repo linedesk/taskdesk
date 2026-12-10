@@ -36,3 +36,14 @@ test('Taskdesk hosting shows as coming soon: no click, no number key', () => {
   assert.ok(page.includes("'Coming soon', null, true"));
   assert.ok(page.includes('Taskdesk hosting'));
 });
+
+test('one click per Create; Forget it asks twice; a failed hand-over shows its error, not done', () => {
+  const page = html(createPage({ step: 'plan', providers: [], provider: 'hetzner' }));
+  // The button turns off at the first click, before the action goes out.
+  assert.ok(page.includes("$('create').onclick = () => { if ($('create').disabled) return; $('create').disabled = true; go('create'); }"));
+  // Off while a Create runs, and while an earlier try elsewhere or a gone server waits for Forget it.
+  assert.ok(page.includes("!!m.creating || !!(m.pending && (!m.pending.same || m.pending.blocked))"));
+  assert.ok(page.includes("go('forget?sure=1')"));
+  assert.ok(page.includes("$('pfsure').hidden = !m.confirmForget"));
+  assert.ok(page.includes("m.step === 'failed' ? 'The server exists, its setup did not open'"));
+});

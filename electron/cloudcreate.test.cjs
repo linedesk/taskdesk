@@ -252,7 +252,7 @@ test('every create carries the request id, and find takes back only the server o
   assert.ok(!cc.validRequestId('../x'));
   const cases = {
     hetzner: { create: { 'POST /servers': { server: { id: 1, public_net: { ipv4: { ip: '192.0.2.1' } } } } }, mark: (b) => b.labels['taskdesk-request'] === id, list: { servers: [{ id: 9, name: 'other', labels: { 'taskdesk-request': 'ffffffffffffffff' } }, { id: 1, name: 'taskdesk', labels: { 'taskdesk-request': id }, public_net: { ipv4: { ip: '192.0.2.1' } } }] } },
-    digitalocean: { create: { 'POST /droplets': { droplet: { id: 2 } } }, mark: (b) => b.tags[0] === tag, list: { droplets: [{ id: 2, name: 'taskdesk', tags: [tag], networks: { v4: [{ type: 'public', ip_address: '192.0.2.2' }] } }] } },
+    digitalocean: { create: { 'POST /tags': { tag: { name: tag } }, 'POST /droplets': { droplet: { id: 2 } } }, mark: (b) => b.tags[0] === tag, list: { droplets: [{ id: 2, name: 'taskdesk', tags: [tag], networks: { v4: [{ type: 'public', ip_address: '192.0.2.2' }] } }] } },
     vultr: { create: { 'GET /os': { os: [{ id: 2284, name: 'Ubuntu 24.04 LTS x64' }] }, 'POST /instances': { instance: { id: 'v-3', main_ip: '192.0.2.3' } } }, mark: (b) => b.tags[0] === tag, list: { instances: [{ id: 'v-x', label: 'x', tags: [] }, { id: 'v-3', label: 'taskdesk', tags: [tag], main_ip: '192.0.2.3' }] } },
     linode: { create: { 'POST /linode/instances': { id: 4, ipv4: ['192.0.2.4'] } }, mark: (b) => b.tags[0] === tag, list: { data: [{ id: 4, label: 'taskdesk', tags: [tag], ipv4: ['192.0.2.4'] }] } },
   };
@@ -298,4 +298,50 @@ test('Hostinger: a retry of a VPS already being set up takes it and its script, 
   await assert.rejects(cc.createServer({ provider: 'hostinger', http, vps, userData: 'UD', requestId: id, retry: true, wait: async () => {} }));
   assert.ok(!calls.some((c) => c.method === 'POST' && c.path === '/api/vps/v1/post-install-scripts'));
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.path === '/api/vps/v1/post-install-scripts/555'));
+});
+
+test('lookup gaps: Akamai reads every page, Hostinger never takes a VPS without this request’s script, DigitalOcean stops without tag:create', async () => {
+  const id = 'ab12cd34ef567890';
+  const tag = `taskdesk-req-${id}`;
+  // Akamai: the server is on page 2.
+  const seen = [];
+  const linodeHttp = async (method, p) => {
+    seen.push(p);
+    const page = Number(/page=(\d+)/.exec(p)[1]);
+    return page === 1 ? { pages: 2, data: [{ id: 1, tags: [] }] } : { pages: 2, data: [{ id: 2, label: 'taskdesk', tags: [tag], ipv4: ['192.0.2.2'] }] };
+  };
+  assert.equal((await cc.PROVIDERS.linode.find(linodeHttp, { requestId: id })).id, '2');
+  assert.equal(seen.length, 2);
+  // Hostinger: a VPS set up by something else (no script of this request) is not ours.
+  const hHttp = async (method, p) => {
+    if (p === '/api/vps/v1/post-install-scripts') return { data: [{ id: 9, name: 'Taskdesk setup ffffffffffffffff' }] };
+    if (p.startsWith('/api/vps/v1/virtual-machines/')) return { state: 'running', ipv4: [{ address: '192.0.2.50' }] };
+    throw new Error(p);
+  };
+  assert.equal(await cc.PROVIDERS.hostinger.find(hHttp, { requestId: id, vps: { id: '2' } }), null);
+  // DigitalOcean: a token that may not create the tag never gets to the droplet.
+  const calls = [];
+  const doHttp = async (method, p) => {
+    calls.push(`${method} ${p}`);
+    if (p === '/tags') throw new cc.ProviderError('scope', 'no', 403);
+    throw new Error(p);
+  };
+  await assert.rejects(cc.createServer({ provider: 'digitalocean', http: doHttp, region: 'fra1', size: 's', userData: 'UD', requestId: id, wait: async () => {} }), /tag:create/);
+  assert.deepEqual(calls, ['POST /tags']);
+});
+
+test('a known server id: checked directly, never created; a 404 is "gone", a refused token stays a token error', async () => {
+  const id = 'ab12cd34ef567890';
+  const posts = [];
+  const mk = (answer) => async (method, p) => {
+    if (method === 'POST') posts.push(p);
+    if (p === '/droplets/77') return answer();
+    throw new Error(p);
+  };
+  const ok = await cc.createServer({ provider: 'digitalocean', http: mk(() => ({ droplet: { status: 'active', networks: { v4: [{ type: 'public', ip_address: '192.0.2.7' }] } } })), region: 'r', size: 's', userData: 'UD', requestId: id, retry: true, knownId: '77', wait: async () => {} });
+  assert.equal(ok.id, '77');
+  assert.equal(ok.ip, '192.0.2.7');
+  await assert.rejects(cc.createServer({ provider: 'digitalocean', http: mk(() => { throw new cc.ProviderError('other', 'not found', 404); }), region: 'r', size: 's', userData: 'UD', requestId: id, retry: true, knownId: '77', wait: async () => {} }), (e) => e.kind === 'gone');
+  await assert.rejects(cc.createServer({ provider: 'digitalocean', http: mk(() => { throw new cc.ProviderError('token', 'bad', 401); }), region: 'r', size: 's', userData: 'UD', requestId: id, retry: true, knownId: '77', wait: async () => {} }), (e) => e.kind === 'token');
+  assert.deepEqual(posts, []);
 });

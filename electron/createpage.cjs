@@ -56,7 +56,8 @@ function createPage(model) {
 <div class="drag"></div>
 <main role="main" aria-live="polite">
   <div class="sum" id="pend" hidden><p id="pendt" style="margin:0"></p>
-    <div class="row" style="margin:10px 0 0"><button id="pforget" type="button" class="alt" title="I checked the provider’s console: forget the earlier try (F)">Forget it<kbd>F</kbd></button></div></div>
+    <div class="row" style="margin:10px 0 0" id="pfrow"><button id="pforget" type="button" class="alt" title="I checked the provider’s console: forget the earlier try (F)">Forget it<kbd>F</kbd></button></div>
+    <div class="row" style="margin:10px 0 0" id="pfsure" hidden><button id="pyes" type="button" title="Forget the earlier try for good (Y)">Yes, forget it<kbd>Y</kbd></button><button id="pno" type="button" class="alt" title="Keep it (N)">Keep it<kbd>N</kbd></button></div></div>
   <section id="s-provider" hidden>
     <h1>Create my server</h1>
     <p>Taskdesk creates the machine in your own cloud account and sets itself up on it, no SSH. You pay the provider; you see the exact monthly price before anything is created.</p>
@@ -104,6 +105,7 @@ function createPage(model) {
     <h1 id="ct"></h1>
     <p>Do not close the app until the server exists; this takes up to a minute. After that the setup page shows the install.</p>
     <ol class="prog" id="prog"></ol>
+    <div class="err" id="cerr" hidden></div>
   </section>
 </main>
 <div id="help" hidden><div><h1>Keys</h1><table id="keys"></table><div class="row"><button id="hclose" type="button" class="alt">Close<kbd>Esc</kbd></button></div></div></div>
@@ -128,14 +130,17 @@ function createPage(model) {
     return r;
   }
   function render() {
-    for (const s of ['provider', 'token', 'plan', 'creating']) $('s-' + s).hidden = m.step !== s && !(s === 'creating' && m.step === 'done');
+    for (const s of ['provider', 'token', 'plan', 'creating']) $('s-' + s).hidden = m.step !== s && !(s === 'creating' && (m.step === 'done' || m.step === 'failed'));
     // An earlier Create that may have made a server (createflow.cjs pending record): said on every step before Create.
-    const pd = m.pending && !m.creating && m.step !== 'creating' && m.step !== 'done' ? m.pending : null;
+    const pd = m.pending && !m.creating && m.step !== 'creating' && m.step !== 'done' && m.step !== 'failed' ? m.pending : null;
     $('pend').hidden = !pd;
-    if (pd) {
+    $('pfrow').hidden = !!m.confirmForget; $('pfsure').hidden = !m.confirmForget;
+    if (pd && m.confirmForget) {
+      $('pendt').textContent = 'Forget the earlier try at ' + pd.providerName + '? Only when you checked its console and no server from it is left (or you deleted it): Taskdesk may then create a new one, which ' + pd.providerName + ' bills too.';
+    } else if (pd) {
       const when = new Date(pd.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
       $('pendt').textContent = 'A server creation at ' + pd.providerName + ' from ' + when + ' did not finish' + (pd.sent ? ' and may have made a server' + (pd.server ? ' (' + (pd.server.name || 'id ' + pd.server.id) + ')' : '') : '') + '. ' +
-        (pd.same ? 'Create looks for that server first and uses it: no second server.' : 'Create it at ' + pd.providerName + ' again to pick that server up, or check your ' + pd.providerName + ' console and choose Forget it.');
+        (pd.blocked ? pd.providerName + ' does not show it any more with the token you used. Check its console, then choose Forget it.' : pd.same ? 'Create looks for that server first and uses it: no second server.' : 'Create it at ' + pd.providerName + ' again to pick that server up, or check your ' + pd.providerName + ' console and choose Forget it.');
     }
     if (m.step === 'provider') {
       $('plist').innerHTML = '';
@@ -178,12 +183,13 @@ function createPage(model) {
       $('sum').hidden = !$('sum').textContent;
       const ok = setup ? !!vps : !!(tier && tier.available);
       $('create').textContent = setup ? 'Set up ' + (vps ? vps.hostname || 'this VPS' : 'the VPS') : ok ? 'Create server for ' + m.price + '/month' : 'Create server';
-      $('create').disabled = !ok || !!m.busy || !!m.creating || !!(m.pending && !m.pending.same);
+      $('create').disabled = !ok || !!m.busy || !!m.creating || !!(m.pending && (!m.pending.same || m.pending.blocked));
       $('create').title = 'Creates it now at ' + m.providerName + ' (focus it with Tab, then ↵)';
       $('perr').hidden = !m.error; $('perr').textContent = m.error || '';
     }
-    if (m.step === 'creating' || m.step === 'done') {
-      $('ct').textContent = m.kind === 'setup' ? 'Setting up your VPS' : 'Creating your server';
+    if (m.step === 'creating' || m.step === 'done' || m.step === 'failed') {
+      $('ct').textContent = m.step === 'failed' ? 'The server exists, its setup did not open' : m.kind === 'setup' ? 'Setting up your VPS' : 'Creating your server';
+      $('cerr').hidden = m.step !== 'failed'; $('cerr').textContent = m.step === 'failed' ? m.error || '' : '';
       $('prog').innerHTML = '';
       for (const s of m.progress && m.progress.length ? m.progress : [m.busy || 'Starting']) $('prog').append(el('li', '', s));
     }
@@ -211,6 +217,8 @@ function createPage(model) {
   // Once per click: the button is off at once (createflow.cjs refuses an overlapping Create too).
   $('create').onclick = () => { if ($('create').disabled) return; $('create').disabled = true; go('create'); };
   $('pforget').onclick = () => go('forget');
+  $('pyes').onclick = () => go('forget?sure=1');
+  $('pno').onclick = () => go('unforget');
   $('plback').onclick = () => go('back');
   $('buy').onclick = () => go('buy');
   $('reload').onclick = () => go('reload');
@@ -221,7 +229,9 @@ function createPage(model) {
     const typing = e.target.tagName === 'INPUT' && e.target.type === 'password';
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '?') return help(true);
-    if (e.key === 'f' && !$('pend').hidden) return go('forget');
+    if (e.key === 'f' && !$('pend').hidden && !m.confirmForget) return go('forget');
+    if (m.confirmForget && !$('pend').hidden && e.key === 'y') return go('forget?sure=1');
+    if (m.confirmForget && !$('pend').hidden && e.key === 'n') return go('unforget');
     if (m.step === 'provider') {
       const i = m.providers.findIndex((p) => p.id === m.provider);
       const to = (j) => { const p = m.providers[(j + m.providers.length) % m.providers.length]; go('provider?id=' + p.id); };

@@ -356,6 +356,15 @@ const digitalocean = {
     }
   },
   async create(http, { region, size, userData, keyId, requestId }) {
+    // The tag first: a token without tag:create would otherwise make an unmarked droplet (or none) we cannot find again.
+    if (requestId) {
+      try {
+        await http('POST', '/tags', { name: requestTag(requestId) });
+      } catch (err) {
+        if (err.status === 403 || err.kind === 'scope') throw new ProviderError('scope', 'This DigitalOcean token may not create tags. Make a new one with tag:create too (or Full access): Taskdesk marks the new droplet with a tag so it never makes a second one.', 403);
+        if (err.status !== 422 && err.status !== 409) throw err; // the tag is there already (a retry): fine
+      }
+    }
     const r = await http('POST', '/droplets', { name: NAME, region, size, image: 'ubuntu-24-04-x64', user_data: userData, monitoring: true, ipv6: true, tags: requestId ? [requestTag(requestId)] : [], ...(keyId != null ? { ssh_keys: [keyId] } : {}) });
     return { id: String(r.droplet.id), name: NAME, ip: '' };
   },
@@ -458,8 +467,13 @@ const linode = {
     return { status: l.status, ip: (l.ipv4 || [])[0] || '' };
   },
   async find(http, { requestId }) {
-    const r = await http('GET', '/linode/instances?page_size=500');
-    const l = (r.data || []).find((x) => hasTag(x.tags, requestId));
+    // Every page (the API pages at 500): a server on page 2 must not look missing.
+    let l = null;
+    for (let page = 1, pages = 1; !l && page <= pages && page <= 50; page++) {
+      const r = await http('GET', `/linode/instances?page=${page}&page_size=500`);
+      pages = Number(r.pages) || 1;
+      l = (r.data || []).find((x) => hasTag(x.tags, requestId)) || null;
+    }
     return l ? { id: String(l.id), name: l.label || NAME, ip: (l.ipv4 || [])[0] || '' } : null;
   },
 };
@@ -512,14 +526,18 @@ const hostinger = {
     const v = await http('GET', `/api/vps/v1/virtual-machines/${encodeURIComponent(id)}`);
     return { status: v.state, ip: (v.ipv4 || [])[0]?.address || '' };
   },
-  /** The VPS of one request: set up already (no longer "initial"), with the request's script when it is still there. */
+  /** The VPS of one request: only the VPS this request picked (`vps`, recorded before the setup call), only once it left
+   *  "initial", and only when this request's script exists (proof that this request got to the setup call; a VPS set
+   *  up by hand or by anything else is never taken). */
   async find(http, { requestId, vps }) {
     if (!vps) return null;
+    const script = await hostingerScript(http, requestId);
+    if (!script) return null;
     const v = await http('GET', `/api/vps/v1/virtual-machines/${encodeURIComponent(vps.id)}`);
     if (!v || v.state === 'initial') return null;
-    const script = await hostingerScript(http, requestId).catch(() => null);
-    return { id: String(vps.id), name: NAME, ip: (v.ipv4 || [])[0]?.address || vps.ip || '', ...(script ? { scriptId: String(script.id) } : {}) };
+    return { id: String(vps.id), name: NAME, ip: (v.ipv4 || [])[0]?.address || vps.ip || '', scriptId: String(script.id) };
   },
+
 };
 
 const scriptName = (requestId) => (requestId ? `Taskdesk setup ${requestId}` : 'Taskdesk setup');
@@ -559,23 +577,43 @@ function maskToken(token) {
  * (polled: some providers give it only a few seconds later). onStep(text) tells the page what happens. Returns
  * {provider, id, name, ip, consoleUrl, scriptId?}.
  *
- * requestId (newRequestId) marks the server. `retry`: a create call of this request may have reached the provider
- * before (a dropped answer, the app closed halfway): look for its server first and take it. onSent() runs right before
- * the create call goes out, onMade(made) as soon as the provider gave the server's id (createflow.cjs keeps both on
- * disk). A create call without an answer is followed by one more look; an error after which a server may exist anyway
- * carries `maybeMade: true`.
+ * One server per request (createflow.cjs keeps the request on disk):
+ * - knownId: the provider already gave this request's server id. Never create: check that server directly; when the
+ *   provider does not know it (deleted, another project's token) a ProviderError of kind 'gone'.
+ * - retry: a create call of this request may have gone out before. Look for its server first (`find`) and take it.
+ *   When it is not there: with mayCreate false a ProviderError of kind 'wait' (too soon to be sure); else onMiss()
+ *   gives the user data to create with (a new setup token, createflow.cjs).
+ * - A create call without an answer: the lookup runs every 10 s for `lookupFor` ms; still nothing → the error carries
+ *   `maybeMade: true`.
+ * onSent() runs right before the create call goes out, onMade(made) as soon as the server's id is known.
  */
-async function createServer({ provider, http, region, size, vps, userData, key, requestId = '', retry = false, onStep = () => {}, onSent = () => {}, onMade = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), ipTries = 40 }) {
+async function createServer({ provider, http, region, size, vps, userData, key, requestId = '', retry = false, knownId = '', mayCreate = true, onMiss = async () => undefined, onStep = () => {}, onSent = () => {}, onMade = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), ipTries = 40, lookupFor = 120_000 }) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider ${provider}`);
   if (requestId && !validRequestId(requestId)) throw new Error('Bad request id');
   const lookup = async () => (requestId && p.find ? p.find(http, { requestId, vps }) : null);
   let made = null;
-  if (retry && requestId) {
+  if (knownId) {
+    onStep('Checking the server of the try before');
+    try {
+      const s = await p.server(http, String(knownId));
+      made = { id: String(knownId), name: NAME, ip: s.ip || '' };
+      if (p.kind === 'setup') {
+        const script = await hostingerScript(http, requestId).catch(() => null);
+        if (script) made.scriptId = String(script.id);
+      }
+    } catch (err) {
+      if (err.kind === 'token' || err.kind === 'network' || err.kind === 'rate') throw err;
+      throw new ProviderError('gone', `${p.name} does not show the server of the try before (id ${knownId}) with this token. Maybe you deleted it, or this token belongs to another project. Taskdesk makes no new one until you check ${p.name}’s console and choose Forget it.`, err.status || 0);
+    }
+    onStep(`Found it at ${p.name}: no second server`);
+  } else if (retry && requestId) {
     onStep('Checking for the server of the try before');
     // Fails closed: when the provider cannot say, nothing new is created.
     made = await lookup();
     if (made) onStep(`Found it at ${p.name}: no second server`);
+    else if (!mayCreate) throw new ProviderError('wait', `${p.name} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Taskdesk checks again first.`);
+    else userData = (await onMiss()) ?? userData;
   }
   if (!made) {
     try {
@@ -595,9 +633,13 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
       }
     } catch (err) {
       if (!requestId || !mayHaveMade(err)) throw err;
-      // No answer: the provider may have made it anyway. Look once more before saying it failed.
-      await wait(3000);
-      const found = await lookup().catch(() => null);
+      // No answer: the provider may have made it anyway (and may list it only a moment later). Look for a while.
+      onStep(`No answer from ${p.name}: checking whether it made the server`);
+      let found = null;
+      for (let t = 0; !found && t < lookupFor; t += 10_000) {
+        await wait(10_000);
+        found = await lookup().catch(() => null);
+      }
       if (!found) {
         err.maybeMade = true;
         throw err;
