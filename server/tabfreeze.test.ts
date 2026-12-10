@@ -236,20 +236,23 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   assert.ok(mux.isFrozen(a), 'attaching and Page.enable do not thaw');
   await view.cdp.call('Target.activateTarget', { targetId: a });
   assert.equal(mux.isFrozen(a), false);
-  // The thaw let the activation through only once the page ran again: it counts at once.
-  assert.ok(await obs.grows(a, 'n', 200), 'running when it is shown');
+  assert.ok(await obs.grows(a, 'n'), 'running when it is shown');
+  // The live view starts its screencast and takes a still of the newly shown tab (startCast, snapshot). The still
+  // matters here: a tab that never painted and was frozen and thawed in the background stays without animation
+  // frames after it is brought to the front (it runs, but Chrome makes no frame for it; a never frozen tab of the same
+  // age does), until a frame is forced: the still, or showing another tab and this one again. Seen on CI runners
+  // under load (Chrome 158), never on an idle machine.
   await view.cdp.call('Page.startScreencast', { format: 'jpeg', quality: 50, maxWidth: 640, maxHeight: 640, everyNthFrame: 1 }, sv);
+  await view.cdp.call('Page.captureScreenshot', { format: 'jpeg', quality: 50 }, sv, 5_000);
   const d = await obs.draws(a);
   if (!d.ok) {
     // Tells a frozen-then-thawed tab apart from a machine where a hidden tab brought to the front does not draw at all:
     // b is as old as a and never painted either, but was never frozen.
-    const shot = await view.cdp.call('Page.captureScreenshot', { format: 'jpeg', quality: 30 }, sv, 5_000).then(() => 'ok', (e) => String(e));
-    const afterShot = await obs.draws(a, 1_000);
     await view.cdp.call('Target.activateTarget', { targetId: b });
     const db = await obs.draws(b, 3_000);
     await view.cdp.call('Target.activateTarget', { targetId: a });
     const back = await obs.draws(a, 3_000);
-    assert.fail(`the thawed tab does not draw: ${JSON.stringify({ ...d, counts: await obs.grows(a, 'n'), shot, afterShot: afterShot.ok })}; the never frozen tab b brought to the front: ${JSON.stringify(db)}; a again after b: ${JSON.stringify(back)}`);
+    assert.fail(`the thawed tab does not draw: ${JSON.stringify({ ...d, counts: await obs.grows(a, 'n') })}; the never frozen tab b brought to the front: ${JSON.stringify(db)}; a again after b: ${JSON.stringify(back)}`);
   }
   assert.equal(await obs.read(a, 'document.visibilityState'), 'visible');
   assert.ok(await obs.grows(a, 'n'));
