@@ -11,7 +11,7 @@ import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Kbd, Segmented, shortNote } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 
@@ -281,7 +281,7 @@ export function Settings({
                 <I.close />
               </button>
             ) : (
-              <kbd>/</kbd>
+              <Kbd>/</Kbd>
             )}
           </label>
           {q.trim() ? (
@@ -377,7 +377,7 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
       <span className="set-label">
         {tr(label)}
         {tip && <RowInfo tip={tip} />}
-        {keys && <kbd>{keys}</kbd>}
+        {keys && <Kbd>{keys}</Kbd>}
       </span>
       <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     </label>

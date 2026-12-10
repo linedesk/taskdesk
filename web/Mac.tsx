@@ -2,7 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
-import { Button, IconButton } from "./ui/parts.tsx";
+import { Button, IconButton, Kbd } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
@@ -520,6 +520,7 @@ export function MacCmd({
           <Button
             size="sm"
             variant={ok || shown ? "outline" : "primary"}
+            kbd={!shown && n ? String(n) : undefined}
             disabled={!can || !!shown}
             onClick={() => {
               setClicked({ state: online ? "running" : "queued", by: "you" });
@@ -535,7 +536,7 @@ export function MacCmd({
                     : tr("Your computer is not connected: approve it now, it runs when the computer is back")
             }
           >
-            {shown?.state === "running" ? <span className="spin sm" /> : run ? <I.repeat /> : <I.play />} {label} {!shown && n && <kbd>{n}</kbd>}
+            {shown?.state === "running" ? <span className="spin sm" /> : run ? <I.repeat /> : <I.play />} {label}
           </Button>
         )}
       </div>
@@ -751,7 +752,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               ))}
               <label className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
                 <span className="set-label">
-                  {tr("Run on my {cw} without asking", { cw: cwT })} <kbd>A</kbd>
+                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd>A</Kbd>
                 </span>
                 <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
               </label>
@@ -779,7 +780,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                 </span>
                 {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
                 <span className="mrow-fill" />
-                <kbd>W</kbd>
+                <Kbd>W</Kbd>
               </button>
               {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}
               {(!logOpen ? [] : allLog ? s.log : s.log.slice(0, 15)).map((e, i) => (

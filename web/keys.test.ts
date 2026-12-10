@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isMacLike, keyText, modKey } from "./keys.ts";
+import { isMacLike, keyText, modKey, ariaKeyShortcuts } from "./keys.ts";
 
 test("keyText: Mac symbols read the Windows way, the Mac keeps them", () => {
   const win = (s: string) => keyText(s, false);
@@ -45,4 +45,20 @@ test("keyText: ⌘, is the settings key at the end, a comma after a key is punct
   assert.equal(keyText("Settings · ⌘,", false), "Settings · Ctrl+,");
   assert.equal(keyText("(⌘,)", false), "(Ctrl+,)");
   assert.equal(keyText("⌘K, then a word", false), "Ctrl+K, then a word");
+});
+
+test("ariaKeyShortcuts: converts keycap hints to WAI-ARIA shortcut strings", () => {
+  assert.equal(ariaKeyShortcuts("E", false), "E");
+  assert.equal(ariaKeyShortcuts("?", false), "?");
+  assert.equal(ariaKeyShortcuts("esc", false), "Escape");
+  assert.equal(ariaKeyShortcuts("Esc", true), "Escape");
+  assert.equal(ariaKeyShortcuts("↵", false), "Enter");
+  assert.equal(ariaKeyShortcuts("←", false), "ArrowLeft");
+  assert.equal(ariaKeyShortcuts("⇧U", false), "Shift+U");
+  assert.equal(ariaKeyShortcuts("⌘↵", false), "Control+Enter");
+  assert.equal(ariaKeyShortcuts("⌘↵", true), "Meta+Enter");
+  assert.equal(ariaKeyShortcuts("⌥⌘P", false), "Control+Alt+P");
+  assert.equal(ariaKeyShortcuts("⌥⌘P", true), "Alt+Meta+P");
+  assert.equal(ariaKeyShortcuts("⇧⌘J", false), "Control+Shift+J");
+  assert.equal(ariaKeyShortcuts("   ", false), undefined);
 });

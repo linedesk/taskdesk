@@ -8,7 +8,7 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice, Chip } from "./ui.tsx";
+import { Chip, Kbd, Notice } from "./ui.tsx";
 import { useT, useTN } from './i18n.ts';
 
 function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: string[]; onToggle: (name: string) => void }) {
@@ -225,10 +225,10 @@ export function Connectors({
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
           <button type="button" className="btn ghost" onClick={onClose}>
-            {tr("Cancel")} <kbd>esc</kbd>
+            {tr("Cancel")} <Kbd>esc</Kbd>
           </button>
           <button type="button" className="btn primary" disabled={!data} onClick={save}>
-            {tr("Save")} <kbd>⌘↵</kbd>
+            {tr("Save")} <Kbd>⌘↵</Kbd>
           </button>
         </div>
     </Surface>

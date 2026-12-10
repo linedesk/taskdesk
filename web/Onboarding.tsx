@@ -6,7 +6,7 @@
 // (tasks; cards and Needs you; the phone) and the note that Nightly care is on. Then the app opens on the setup task:
 // an agent sets up the rest with the person, its checklist on the right (SetupRail).
 // From ⌘K › Welcome tour: optional computer permissions, then the three cards and tips. (No shortcut practice.)
-import { Button } from "./ui/parts.tsx";
+import { Button, Kbd } from "./ui/parts.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
@@ -433,7 +433,7 @@ export function Onboarding({
         </span>
         {/* On the 'where' screen skipping means this computer: the same warning as its small link. */}
         <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title={tr('Skip the tour (esc)')}>
-          {tr('Skip tour')} <kbd>esc</kbd>
+          {tr('Skip tour')} <Kbd>esc</Kbd>
         </button>
       </div>
 
@@ -570,8 +570,8 @@ export function Onboarding({
             <div className="tour-foot">
               <Button variant="ghost" onClick={back} kbd="←">
                 {tr('Back')}</Button>
-              <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
-                {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
+              <Button variant="primary" kbd={importBtn.keys} disabled={importBtn.action === 'wait'} onClick={importPrimary}>
+                {importBtn.label}
               </Button>
             </div>
           </section>

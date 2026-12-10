@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { CHIP_SIZES, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES, noticeRole, progressValue } from "./classes.ts";
 
 const spec = JSON.parse(fs.readFileSync(new URL("./parts.cases.json", import.meta.url), "utf8"));
@@ -81,4 +83,38 @@ test("parts spec: every colour is a token of design/tokens.json", () => {
 test("parts rules: a Progress value and a Notice's role", () => {
   for (const c of spec.progress.clamp) assert.equal(progressValue(c.in === null ? NaN : c.in), c.out, String(c.in));
   for (const c of spec.notice.role) assert.equal(noticeRole(c.tone), c.role, c.tone);
+});
+
+test("Kbd is hidden from screen readers and Button sets aria-keyshortcuts", () => {
+  const partsSrc = fs.readFileSync(new URL("./parts.tsx", import.meta.url), "utf8");
+  assert.match(partsSrc, /export function Kbd\([\s\S]*?<kbd aria-hidden="true"/);
+  assert.match(partsSrc, /export function Button\([\s\S]*?aria-keyshortcuts=\{ariaKey \?\? \(kbd \? ariaKeyShortcuts\(kbd\) : undefined\)\}/);
+});
+
+test("buttons and menu items use <Kbd> instead of bare <kbd>", () => {
+  const webDir = path.dirname(fileURLToPath(new URL("../ui.tsx", import.meta.url)));
+  const bad: string[] = [];
+  for (const name of fs.readdirSync(webDir).filter((f) => f.endsWith(".tsx")).sort()) {
+    const src = fs.readFileSync(path.join(webDir, name), "utf8");
+    const lines = src.split("\n");
+    let depth = 0;
+    let inInteractive = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/<button\b/.test(line)) {
+        inInteractive = true;
+        depth = 1;
+      } else if (inInteractive && /<button\b/.test(line)) {
+        depth++;
+      }
+      if (inInteractive && /<kbd\b/.test(line) && !/aria-hidden/.test(line)) {
+        bad.push(`${name}:${i + 1}`);
+      }
+      if (inInteractive && /<\/button>/.test(line)) {
+        depth--;
+        if (depth <= 0) inInteractive = false;
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
 });

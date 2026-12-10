@@ -7,7 +7,7 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { CloseX, IconButton, Menu, Segmented } from "./ui.tsx";
+import { CloseX, IconButton, Kbd, Menu, Segmented } from "./ui.tsx";
 
 type Props = {
   taskId: string;
@@ -61,24 +61,24 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
           {menu && (
             <Menu className="sp-menu">
               <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
-                <I.branch /> {tr("Changes")} <kbd>D</kbd>
+                <I.branch /> {tr("Changes")} <Kbd>D</Kbd>
               </button>
               <button type="button" role="menuitem" onClick={pick(() => open({ kind: "files" }))}>
-                <I.folder /> {tr("Files")} <kbd>F</kbd>
+                <I.folder /> {tr("Files")} <Kbd>F</Kbd>
               </button>
               {onPreview && (
                 <button type="button" role="menuitem" onClick={pick(onPreview)}>
-                  <I.artifact /> {tr("Preview")} <kbd>V</kbd>
+                  <I.artifact /> {tr("Preview")} <Kbd>V</Kbd>
                 </button>
               )}
               {onBrowser && (
                 <button type="button" role="menuitem" onClick={pick(onBrowser)}>
-                  <I.globe /> Browser <kbd>⇧B</kbd>
+                  <I.globe /> Browser <Kbd>⇧B</Kbd>
                 </button>
               )}
               {onTerminal && (
                 <button type="button" role="menuitem" onClick={pick(onTerminal)}>
-                  <I.terminal /> Terminal <kbd>T</kbd>
+                  <I.terminal /> Terminal <Kbd>T</Kbd>
                 </button>
               )}
             </Menu>

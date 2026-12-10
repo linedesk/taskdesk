@@ -6,6 +6,7 @@ import { api, type ChatEvent, type Task } from "./api.ts";
 import { isPriority } from "./priority.ts";
 import { viewOf } from "./view.ts";
 import { getLang, translate, useT } from "./i18n.ts";
+import { Kbd } from "./ui.tsx";
 
 /** The priority tasks that need the person now, newest first, without the one open and the ones put away. */
 export function waiting(tasks: Task[], selected: string | null, away: Set<string>, now = Date.now()): Task[] {
@@ -96,7 +97,7 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
         <div className="peek-body">{question}</div>
         <div className="peek-acts">
           <button type="button" className="btn sm primary" onClick={open} data-tip={tr("Open the task · ⌘J")}>
-            {tr("Open")} <kbd>⌘J</kbd>
+            {tr("Open")} <Kbd>⌘J</Kbd>
           </button>
           {card?.askId && (
             <input
@@ -114,7 +115,7 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
             />
           )}
           <button type="button" className="btn sm" onClick={later} data-tip={tr("Put it away until it needs you again · ⌘⇧J")} style={{ marginLeft: card?.askId ? 0 : "auto" }}>
-            {tr("Later")} <kbd>⌘⇧J</kbd>
+            {tr("Later")} <Kbd>⌘⇧J</Kbd>
           </button>
         </div>
       </div>

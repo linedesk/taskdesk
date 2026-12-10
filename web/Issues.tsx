@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dot, Empty, IconButton, Menu, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Kbd, Menu, Segmented, Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -1031,7 +1031,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <label className="is-search">
           <I.search />
           <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
-          {!q && <kbd>/</kbd>}
+          {!q && <Kbd>/</Kbd>}
         </label>
         <div className="is-menu-wrap">
           <IconButton label={tr("More")} tip={tr("More")} onClick={() => setMenu((m) => !m)}>

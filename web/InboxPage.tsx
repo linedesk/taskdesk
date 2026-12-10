@@ -1525,8 +1525,8 @@ export function InboxThreadPane(props: {
           page
           title={error ? tr("This conversation is gone") : tr("Loading…")}
           actions={
-            <Button onClick={props.onBack}>
-              {tr("Back to the Inbox")} <kbd>Esc</kbd>
+            <Button kbd="Esc" onClick={props.onBack}>
+              {tr("Back to the Inbox")}
             </Button>
           }
         />

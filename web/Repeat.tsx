@@ -3,7 +3,7 @@
 // or a cron of the person's own. ↵ or Done takes it, esc closes.
 import { useEffect, useRef, useState } from "react";
 import { I } from "./icons.tsx";
-import { Select } from "./ui.tsx";
+import { Kbd, Select } from "./ui.tsx";
 import { TimePick } from "./DatePick.tsx";
 import { useT } from "./i18n.ts";
 import { KIND_LABEL, WEEKDAYS, cronProblem, repeatWords, toCron, type Repeat, type RepeatKind } from "./repeat.ts";
@@ -62,7 +62,7 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
           <button key={k} type="button" role="radio" aria-checked={r.kind === k} data-kind={k} className={`pick-row ${r.kind === k ? "on" : ""}`} onClick={() => set({ kind: k })}>
             {k === "off" ? <I.close /> : k === "cron" ? <I.terminal /> : <I.repeat />}
             <span className="pick-name">{tr(KIND_LABEL[k])}</span>
-            <kbd className="rp-key">{i + 1}</kbd>
+            <Kbd className="rp-key">{i + 1}</Kbd>
             {r.kind === k && (
               <span className="pick-check">
                 <I.check />

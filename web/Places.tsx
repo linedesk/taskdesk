@@ -8,7 +8,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice, Badge } from "./ui.tsx";
+import { Badge, Kbd, Notice } from "./ui.tsx";
 import { serverText, t, useT } from './i18n.ts';
 
 const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
@@ -84,7 +84,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
                 <I.check />
               </span>
             ) : (
-              <kbd>{i + 1}</kbd>
+              <Kbd>{i + 1}</Kbd>
             )}
           </button>
         ))}
@@ -272,10 +272,10 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                 </label>
                 <div className="mrow-actions">
                   <button type="button" className="btn sm ghost" onClick={() => setAdding(false)}>
-                    {tr("Cancel")} <kbd>esc</kbd>
+                    {tr("Cancel")} <Kbd>esc</Kbd>
                   </button>
                   <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()}>
-                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <kbd>↵</kbd>
+                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <Kbd>↵</Kbd>
                   </button>
                 </div>
               </div>

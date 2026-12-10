@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress } from './ui.tsx';
+import { Badge, Button, Empty, InfoTip, Kbd, Notice, Progress } from './ui.tsx';
 import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
@@ -919,7 +919,7 @@ export function AccountSwitch({
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
           <label>
-            <input type="checkbox" checked={chrome} onChange={(e) => setChrome(e.target.checked)} /> {tr('Also switch Claude in Chrome (restarts Chrome)')} <kbd>C</kbd>
+            <input type="checkbox" checked={chrome} onChange={(e) => setChrome(e.target.checked)} /> {tr('Also switch Claude in Chrome (restarts Chrome)')} <Kbd>C</Kbd>
           </label>
         </div>
       )}
@@ -1074,7 +1074,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
                         <span key={g} className="pal-keygroup">
                           {g > 0 && <span className="pal-then">{tr('then')}</span>}
                           {group.split(' ').filter(Boolean).map((k, j) => (
-                            <kbd key={j}>{k}</kbd>
+                            <Kbd key={j}>{k}</Kbd>
                           ))}
                         </span>
                       ))}

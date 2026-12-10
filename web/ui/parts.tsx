@@ -4,15 +4,16 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
 import { useT } from "../i18n.ts";
+import { ariaKeyShortcuts } from "../keys.ts";
 import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
 /** A button. `variant`: primary (one per area), outline (row actions, the default), ghost (minor), danger,
  *  danger-solid. `kbd` shows its key inside the button; `tip` the tooltip (with the key, docs/ui.md). */
-export function Button({ variant = "outline", size = "md", icon, kbd, tip, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string }) {
+export function Button({ variant = "outline", size = "md", icon, kbd, tip, className, type = "button", children, "aria-keyshortcuts": ariaKey, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string }) {
   return (
-    <button type={type} className={buttonClass(variant, size, className)} data-tip={tip} {...rest}>
+    <button type={type} className={buttonClass(variant, size, className)} data-tip={tip} aria-keyshortcuts={ariaKey ?? (kbd ? ariaKeyShortcuts(kbd) : undefined)} {...rest}>
       {icon}
       {children}
       {kbd && <Kbd>{kbd}</Kbd>}
@@ -172,9 +173,9 @@ export function MenuSep() {
   return <span className="menu-sep" role="separator" />;
 }
 
-/** A key as it shows in buttons, tooltips and the ? help. */
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>;
+/** A key as it shows in buttons, tooltips and the ? help. Hidden from screen readers so button labels read cleanly. */
+export function Kbd({ className, children }: { className?: string; children: ReactNode }) {
+  return <kbd aria-hidden="true" className={className}>{children}</kbd>;
 }
 
 /** An on/off switch (`input.switch`): the primary color when on. Put it inside a <label> with its text. */

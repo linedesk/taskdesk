@@ -6,7 +6,7 @@ import { I } from './icons.tsx';
 import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
 import { personColor } from './team.ts';
-import { Menu, MenuSep } from './ui.tsx';
+import { Kbd, Menu, MenuSep } from './ui.tsx';
 
 /** How long the open side menu stays while the pointer is on its way to it. */
 const SUB_DELAY = 300;
@@ -58,7 +58,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
     <button type="button" role="menuitem" onClick={go(run)} onMouseEnter={() => hover(null)}>
       <span className="acct-menu-icon">{icon}</span>
       <span className="acct-menu-label">{label}</span>
-      {key && <kbd>{key}</kbd>}
+      {key && <Kbd>{key}</Kbd>}
     </button>
   );
   return (
@@ -70,7 +70,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
           <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => hover(null)} data-hint="help">
             <span className="acct-menu-icon"><I.keyboard /></span>
             <span className="acct-menu-label">{t('Shortcuts')}</span>
-            <kbd>?</kbd>
+            <Kbd>?</Kbd>
           </button>
           <div className="acct-menu-sub" onMouseEnter={() => hover('language')} onMouseLeave={() => hover(null)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'language'} className={sub === 'language' ? 'on' : ''} onClick={() => setSub('language')}>
@@ -112,7 +112,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
                 </button>
                 <button type="button" role="menuitem" onClick={go(onReport)}>
                   <span className="acct-menu-label">{t('Report a bug')}</span>
-                  <kbd>⇧Q</kbd>
+                  <Kbd>⇧Q</Kbd>
                 </button>
               </Menu>
             )}

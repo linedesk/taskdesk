@@ -14,6 +14,36 @@ export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }, mac = IS_MAC) 
 
 const NAME: Record<string, string> = { '⌃': 'Ctrl', '⌘': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift' };
 const ORDER = ['Ctrl', 'Alt', 'Shift'];
+const ARIA_MOD: Record<string, string> = { '⌃': 'Control', '⌥': 'Alt', '⇧': 'Shift' };
+const ARIA_MOD_ORDER = ['Control', 'Alt', 'Shift', 'Meta'];
+const ARIA_KEY: Record<string, string> = {
+  '↵': 'Enter',
+  esc: 'Escape',
+  Esc: 'Escape',
+  '←': 'ArrowLeft',
+  '→': 'ArrowRight',
+  '↑': 'ArrowUp',
+  '↓': 'ArrowDown',
+};
+
+/**
+ * Convert a shortcut hint (`⌘↵`, `⇧⌘I`, `esc`, `E`) to the WAI-ARIA `aria-keyshortcuts` value
+ * (`Control+Enter`, `Meta+Enter`, `Escape`, `E`). Returns `undefined` when empty or not a key.
+ */
+export function ariaKeyShortcuts(text: string, mac = IS_MAC): string | undefined {
+  const s = text.trim();
+  if (!s) return undefined;
+  const m = /^([⌃⌘⌥⇧\s]*)(.*)$/.exec(s);
+  if (!m) return undefined;
+  const rawMods = m[1].replace(/\s+/g, '');
+  const rawKey = m[2].trim();
+  const mods = [...new Set([...rawMods].map((c) => (c === '⌘' ? (mac ? 'Meta' : 'Control') : ARIA_MOD[c])))].sort(
+    (a, b) => ARIA_MOD_ORDER.indexOf(a) - ARIA_MOD_ORDER.indexOf(b),
+  );
+  if (!rawKey) return mods.length ? mods.join('+') : undefined;
+  const key = ARIA_KEY[rawKey] ?? rawKey;
+  return mods.length ? `${mods.join('+')}+${key}` : key;
+}
 
 /**
  * A text with Mac key symbols the way Windows writes keys: "⇧⌘I" → "Ctrl+Shift+I", "⌘[ / ⌘]" → "Ctrl+[ / Ctrl+]",

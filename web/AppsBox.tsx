@@ -7,7 +7,7 @@
 import type { SetupChecklist } from './api.ts';
 import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
-import { CloseX } from "./ui.tsx";
+import { CloseX, Kbd } from "./ui.tsx";
 
 export type AppRow = 'desktop' | 'iphone';
 
@@ -35,7 +35,7 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
           <button type="button" className="apps-open" onClick={onOpen} data-tip={tr("Open the setup session · ⇧S")}>
             <span className="team-state" />
             <strong>{head}</strong>
-            <kbd>⇧S</kbd>
+            <Kbd>⇧S</Kbd>
           </button>
         ) : (
           <strong>{tr("Get the Taskdesk apps")}</strong>
@@ -52,7 +52,7 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
             </button>
           ) : (
             <button type="button" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")}>
-              {tr("Connect")} <kbd>⇧I</kbd>
+              {tr("Connect")} <Kbd>⇧I</Kbd>
             </button>
           )}
         </div>

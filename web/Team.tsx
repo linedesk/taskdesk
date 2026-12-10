@@ -9,7 +9,7 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
 import { isTyping } from './typing.ts';
-import { Notice, Chip } from "./ui.tsx";
+import { Chip, Kbd, Notice } from "./ui.tsx";
 import { useT } from './i18n.ts';
 
 /** A small round badge with the person's initial in their colour. */
@@ -209,7 +209,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             aria-label={tr("Email of the Claude account")}
           />
           <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
-            {busy ? tr('Starting…') : tr('Next##step')} <kbd>↵</kbd>
+            {busy ? tr('Starting…') : tr('Next##step')} <Kbd>↵</Kbd>
           </button>
         </div>
       )}
@@ -246,7 +246,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
               aria-label={tr("Code")}
             />
             <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
-              {busy ? tr('Checking…') : tr('Finish')} <kbd>↵</kbd>
+              {busy ? tr('Checking…') : tr('Finish')} <Kbd>↵</Kbd>
             </button>
           </div>
         </>

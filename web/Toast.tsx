@@ -1,6 +1,7 @@
 // The toast at the bottom: what just happened, with Undo, Open it and Next task where they apply. App.tsx keeps its
 // state; the design gallery shows it with a long text (the design audit checks it at every width).
 import { useT } from "./i18n.ts";
+import { Kbd } from "./ui.tsx";
 
 export type ToastState = { text: string; undo?: boolean; next?: string; open?: string };
 
@@ -11,7 +12,7 @@ export function Toast({ toast, onUndo, onOpen, onNext }: { toast: ToastState; on
       {toast.text}
       {toast.undo && (
         <button type="button" className="toast-undo" onClick={onUndo} data-tip={tr("Undo · Z")} data-hint="undo">
-          {tr("Undo")} <kbd>Z</kbd>
+          {tr("Undo")} <Kbd>Z</Kbd>
         </button>
       )}
       {toast.open && (
@@ -21,7 +22,7 @@ export function Toast({ toast, onUndo, onOpen, onNext }: { toast: ToastState; on
       )}
       {toast.next && (
         <button type="button" className="toast-btn go" onClick={onNext} data-tip={tr("Next task that needs you · →")} data-hint="next">
-          {tr("Next task")} <kbd>→</kbd>
+          {tr("Next task")} <Kbd>→</Kbd>
         </button>
       )}
     </div>

@@ -10,7 +10,7 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
 import { firstTicks, partKeys } from "./importcomputer.ts";
-import { Notice, Badge } from "./ui.tsx";
+import { Badge, Kbd, Notice } from "./ui.tsx";
 import { useT } from "./i18n.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
@@ -181,8 +181,8 @@ export function ImportComputer({
         title={tr("On {name}", { name: computer.name })}
         note={scan && !compact ? tr("Read {when}: names and counts only. Keys go only into this server's key store.", { when: ago(scan.at) }) : undefined}
         actions={
-          <Button size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={doScan}>
-            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <kbd>S</kbd>
+          <Button size="sm" kbd="S" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={doScan}>
+            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")}
           </Button>
         }
       >
@@ -198,7 +198,7 @@ export function ImportComputer({
                 <Badge>{tr("Not ticked")}</Badge>
               ) : p.importable ? (
                 <label className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
-                  <kbd>{keys[p.id]}</kbd>
+                  <Kbd>{keys[p.id]}</Kbd>
                   <input type="checkbox" checked={ticks.has(p.id)} disabled={!!busy} onChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
                 </label>
               ) : p.here ? (
@@ -246,8 +246,8 @@ export function ImportComputer({
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? tr("{n} ticked", { n: ticked.length }) : tr("Tick what to import")}</span>
-          <Button variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
-            {busy === "run" ? tr("Importing…") : tr("Import")} <kbd>⌘↵</kbd>
+          <Button variant="primary" kbd="⌘↵" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
+            {busy === "run" ? tr("Importing…") : tr("Import")}
           </Button>
         </div>
       )}

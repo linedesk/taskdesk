@@ -25,7 +25,7 @@ import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, IconButton } from "./ui.tsx";
+import { Badge, Button, IconButton, Kbd } from "./ui.tsx";
 import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
@@ -770,7 +770,7 @@ export function PicksBar({ count, keys, onSend, onClear, what }: { count: number
   return (
     <div className="picks-bar">
       <button type="button" className="btn sm primary" onClick={onSend} data-tip={`${sends}${keys ? " · ⇧↵" : ""}`}>
-        {tr("Send {n} together", { n: count })} {keys && <kbd>⇧↵</kbd>}
+        {tr("Send {n} together", { n: count })} {keys && <Kbd>⇧↵</Kbd>}
       </button>
       <button type="button" className="btn sm" onClick={onClear} data-tip={tr("Untick all")}>
         {tr("Clear")}
@@ -1493,7 +1493,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                   data-tip={tr(c.tip)}
                   onClick={() => void run(c)}
                 >
-                  <kbd>{c.key}</kbd> {tr(c.label)}
+                  <Kbd>{c.key}</Kbd> {tr(c.label)}
                 </button>
               ))}
             </div>
@@ -1503,7 +1503,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
         {error && <div className="note danger">{error}</div>}
         <div className="rw-foot">
           <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>
-            {tr("Cancel")} <kbd>esc</kbd>
+            {tr("Cancel")} <Kbd>esc</Kbd>
           </button>
         </div>
       </div>
@@ -2276,7 +2276,7 @@ export function Chat(props: {
               data-hint="stop"
               onClick={() => actions.stop(task)}
             >
-              {tr("Stop")} <kbd>X</kbd>
+              {tr("Stop")} <Kbd>X</Kbd>
             </button>
           </div>
         )}
@@ -2284,7 +2284,7 @@ export function Chat(props: {
           <div className="working resume-line">
             <span className="muted">{task.pending === "error" ? tr("The agent stopped after an error") : tr("The agent stopped")}</span>
             <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")}>
-              {tr("Resume")} <kbd>X</kbd>
+              {tr("Resume")} <Kbd>X</Kbd>
             </button>
           </div>
         )}
@@ -2412,7 +2412,7 @@ export function Chat(props: {
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
             <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")}>
-              <I.archive /> {tr(archiveKey(task))} <kbd>E</kbd>
+              <I.archive /> {tr(archiveKey(task))} <Kbd>E</Kbd>
             </button>
           )}
           <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
@@ -2642,7 +2642,7 @@ export function Chat(props: {
           <div className="head-quick">
             {props.next && (
               <button type="button" className="next-btn" onClick={props.next.run} data-tip={`${tr("Next task · {n} more need you", { n: props.next.left })} · ${props.next.keys}`}>
-                {tr("Next##step")} <kbd>{props.next.keys}</kbd>
+                {tr("Next##step")} <Kbd>{props.next.keys}</Kbd>
               </button>
             )}
             {laterArchive("icon-btn")}
@@ -2805,7 +2805,7 @@ export function Chat(props: {
                   onClick={props.onSwitchAccount}
                 >
                   {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
-                  <kbd>⇧A</kbd>
+                  <Kbd>⇧A</Kbd>
                 </button>
               </div>
             </div>
@@ -3014,11 +3014,11 @@ export function Chat(props: {
             {strip}
             <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip={tr("Write · ↵")}>
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
-              <kbd>↵</kbd>
+              <Kbd>↵</Kbd>
             </button>
             </div>
             <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")}>
-              {tr("Ask")} <kbd>Q</kbd>
+              {tr("Ask")} <Kbd>Q</Kbd>
             </button>
           </div>
         )}
@@ -3058,7 +3058,7 @@ function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; k
                 </span>
               )}
               <span className="head-menu-label">{it.label}</span>
-              {it.keys && <kbd>{it.keys}</kbd>}
+              {it.keys && <Kbd>{it.keys}</Kbd>}
             </button>
           ))}
         </span>

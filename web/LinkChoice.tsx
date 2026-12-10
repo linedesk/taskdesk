@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
+import { Kbd } from "./ui.tsx";
 import { openLinkAs, rememberLinkChoice, type LinkHow, type LinkRemember } from "./links.ts";
 
 const hostOf = (u: string) => {
@@ -68,7 +69,7 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
           <b>{tr("Server browser")}</b>
           <small>{tr("The server’s sign-ins, what the agent sees")}</small>
         </span>
-        <kbd>1</kbd>
+        <Kbd>1</Kbd>
       </button>
       <button type="button" className="lch-opt" onClick={() => go("here")}>
         <I.laptop />
@@ -76,7 +77,7 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
           <b>{tr("Your browser on this device")}</b>
           <small>{tr("A new tab with your own sign-ins")}</small>
         </span>
-        <kbd>2</kbd>
+        <Kbd>2</Kbd>
       </button>
       <div className="lch-remember" role="radiogroup" aria-label={tr("Remember")} data-tip={tr("R switches")}>
         <span>{tr("Remember")}</span>

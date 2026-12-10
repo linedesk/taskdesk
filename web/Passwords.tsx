@@ -9,7 +9,7 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Segmented } from "./ui.tsx";
+import { Kbd, Notice, Segmented } from "./ui.tsx";
 import { useT, useTN } from "./i18n.ts";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
@@ -186,7 +186,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
             />
           ))}
           <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <kbd>↵</kbd>
+            {tr(busy ? "Checking…" : "Add")} <Kbd>↵</Kbd>
           </button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}

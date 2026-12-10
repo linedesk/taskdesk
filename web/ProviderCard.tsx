@@ -4,6 +4,7 @@
 // the keyboard; a ⋯ menu in the corner with every action and its key; forms (key, cap, edit, sharing) below.
 import { Children, type ReactNode } from 'react';
 import { RowMenu, type Item } from './RowMenu.tsx';
+import { Kbd } from './ui.tsx';
 
 export type KeyHint = [key: string, label: string];
 
@@ -56,7 +57,7 @@ export function ProviderCard({
 }) {
   const body = (
     <>
-      {num === undefined ? null : num < 9 ? <kbd>{num + 1}</kbd> : <span className="kbd-space" />}
+      {num === undefined ? null : num < 9 ? <Kbd>{num + 1}</Kbd> : <span className="kbd-space" />}
       <span className="acct-head">
         {logo}
         <span className="acct-email">{name}</span>
@@ -67,10 +68,10 @@ export function ProviderCard({
       {note && <span className={`acct-note ${noteBad ? 'bad' : ''}`}>{note}</span>}
       {bars}
       {on && keys && keys.length > 0 && (
-        <span className="pcard-keys">
+        <span className="pcard-keys" aria-hidden="true">
           {keys.map(([k, label]) => (
             <span key={k}>
-              <kbd>{k}</kbd> {label}
+              <Kbd>{k}</Kbd> {label}
             </span>
           ))}
         </span>
