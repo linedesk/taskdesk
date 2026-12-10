@@ -640,14 +640,20 @@ function netReport(force = false) {
 function meshHeaders() {
   return meshNode ? { [mesh.HEADER]: meshNode.secret } : {};
 }
+// The app quits (any quit, an update's quit, app.exit): nothing may start the network helper or the app again now
+// (mesh.portPlan has the why).
+let appQuitting = false;
 function ensureMesh() {
-  if (!MESH || meshNode) return Promise.resolve();
+  if (!MESH || meshNode || appQuitting) return Promise.resolve();
   meshStarting ??= (async () => {
     try {
       // The saved port is taken by another program: take a free one, save it and start again on it (the page's own
       // storage belongs to its address, so the port changes only then).
       // The helper of the app's last run may still be ending: give it its moment before taking another port.
-      const port = (await mesh.waitPortFree(MESH.port)) ? MESH.port : await mesh.freePort(MESH.port);
+      const plan = mesh.portPlan({ free: await mesh.waitPortFree(MESH.port), quitting: appQuitting });
+      if (plan === 'none') return;
+      const port = plan === 'start' ? MESH.port : await mesh.freePort(MESH.port);
+      if (appQuitting) return;
       if (port !== MESH.port) {
         server.writeMesh(SERVER_FILE, { ...MESH, port });
         console.log('[mesh] port taken, starting again on', port);
@@ -668,6 +674,8 @@ function ensureMesh() {
         if (meshNode === node) meshNode = null;
         if (MAC) mesh.removeLive(MESH_LIVE);
       });
+      // Up only after the quit began: it ends with the app.
+      if (appQuitting) return void node.stop();
       meshNode = node;
       console.log(`[mesh] up: ${mesh.serverName(MESH.target)} as ${node.ip || '?'} on ${node.listen}`);
       if (MAC) mesh.writeLive(MESH_LIVE, { url: URL, secret: node.secret });
@@ -2021,6 +2029,7 @@ app.whenReady().then(async () => {
       autoUpdater,
       net,
       mac: MAC,
+      beforeInstall: () => (appQuitting = true),
       log: (...a) => console.log('[update]', ...a),
       onChange: (s, v) => {
         menu();
@@ -2063,10 +2072,11 @@ app.whenReady().then(async () => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
+app.on('before-quit', () => ((appQuitting = true), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
 // app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {
+  appQuitting = true;
   try {
     meshNode?.child.kill('SIGTERM');
   } catch {}

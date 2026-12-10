@@ -322,7 +322,15 @@ function handleSquirrelEvent(app, argv = process.argv) {
  * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
  * `now()` checks at once and, once the new version is downloaded, restarts into it.
  */
-function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = null }) {
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = null, beforeInstall = () => {} }) {
+  // beforeInstall: called right before the app quits to install (Electron closes the windows before before-quit, and
+  // nothing may start the app again from then on: main.cjs appQuitting, mesh.portPlan).
+  const install = () => {
+    try {
+      beforeInstall();
+    } catch {}
+    autoUpdater.quitAndInstall();
+  };
   // mac: the Mac app that carries its service (Squirrel.Mac, see pickMacRelease); else Windows (Squirrel.Windows).
   const installed = mac ? process.platform === 'darwin' && app.isPackaged : process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
   let state = installed ? 'idle' : 'off';
@@ -373,7 +381,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     busy = false;
     set('ready');
     log('downloaded', version);
-    if (installWhenReady) autoUpdater.quitAndInstall();
+    if (installWhenReady) install();
   });
 
   async function check() {
@@ -411,7 +419,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     // Answers 'restarting', 'downloading', 'latest' or 'error'.
     now: async () => {
       if (state === 'ready') {
-        autoUpdater.quitAndInstall();
+        install();
         return 'restarting';
       }
       installWhenReady = true;

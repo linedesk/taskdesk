@@ -1,0 +1,64 @@
+name: Mac app update
+
+# The published Mac app's update, for real (scripts/mac-update-check.sh): installs a release's dmg into /Applications
+# on a macOS runner, lets the app update itself through Squirrel.Mac and checks that ShipIt installs it (never "App
+# Still Running", #926), that nothing starts the app again during the quit, and that every executable in the updated
+# bundle is valid (codesign --deep --strict, Gatekeeper, Developer ID + hardened runtime, no quarantine flag).
+#   - "previous → newest": the build before the newest, on edge (an update from N to N+1);
+#   - "stable → beta": the stable build after a channel switch to beta (an update when beta is newer, else the app
+#     as it is).
+# Runs after each desktop release, every day, by hand, and on a PR that changes the check. It tests published builds:
+# a fix in the app's quit shows here once the build that quits (the "from" build) has it. GitHub's own macOS runner
+# (free for a public repository).
+
+on:
+  workflow_run:
+    workflows: ['Desktop release (Mac, Windows, Linux)']
+    types: [completed]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/mac-update-check.sh
+      - .github/workflows/mac-update.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Mac app update (${{ matrix.name }})
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: previous → newest
+            from: previous
+            channel: edge
+          - name: stable → beta
+            from: desktop-stable
+            channel: beta
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Update the installed app and check it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          from='${{ matrix.from }}'
+          if [ "$from" = previous ]; then
+            from=$(gh release list -R "$GITHUB_REPOSITORY" -L 40 --json tagName -q '.[].tagName' | grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^desktop-v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -2 | head -1 | sed 's/^/desktop-v/')
+          fi
+          bash scripts/mac-update-check.sh "$from" '${{ matrix.channel }}'
+      - name: The app's logs
+        if: failure()
+        run: |
+          tail -80 ~/.taskdesk/service.log || true
+          ls -la ~/Library/Caches/dev.taskdesk.app.ShipIt/ || true
