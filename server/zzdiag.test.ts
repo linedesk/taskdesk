@@ -97,7 +97,7 @@ async function observer(mux: CdpMuxT) {
 
 const newTab = async (cdp: CdpCaller, path: string, background = true) => (await cdp.call<{ targetId: string }>('Target.createTarget', { url: `${url()}${path}`, background })).targetId;
 
-for (let i = 0; i < 12; i++) test(`DIAG ${i}`, { skip }, async () => {
+for (let i = 0; i < 30; i++) test(`DIAG ${i}`, { skip }, async () => {
   await browser?.stop(); browser = null; xvfb?.kill('SIGKILL');
   const mux = await windowed();
   const agent = await mux.caller('agent');
@@ -154,7 +154,7 @@ for (let i = 0; i < 12; i++) test(`DIAG ${i}`, { skip }, async () => {
     info.afterSwitchAway = await obs.draws(a, 2000);
     console.log('DIAGFAIL', i, JSON.stringify(d), JSON.stringify(info));
     own.client.close();
-  } else console.log('DIAGOK', i, JSON.stringify(d.seen));
+  } else console.log('DIAGOK', i, JSON.stringify(d.seen), i === 0 ? JSON.stringify(await agent.cdp.call<any>('Browser.getVersion')) : '');
   if (d.ok) {
   assert.equal(await obs.read(a, 'document.visibilityState'), 'visible');
   assert.ok(await obs.grows(a, 'n'));
