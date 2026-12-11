@@ -95,6 +95,7 @@ test('cloud: each provider gets its own address, key header and fields', () => {
 
 test('words: filler words out, the dictionary spells names', () => {
   assert.equal(removeSpeechFillerWords('Um, I think, uh, we should go.', 'en'), 'I think, we should go.');
+  assert.equal(removeSpeechFillerWords('Hm, ähm, ich wollte öhm kurz fragen, ähem.', 'de'), 'ich wollte kurz fragen,');
   const fix = makeSpeechTextCorrector(['Taskdesk'], [{ term: 'Taskdesk', aliases: ['task desk'] }]);
   assert.equal(fix('Open task desk now'), 'Open Taskdesk now');
 });

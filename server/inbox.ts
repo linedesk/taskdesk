@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
-import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
+import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 import { cleanSplits, type InboxSplit } from '../web/inboxsplits.ts';
@@ -34,10 +34,16 @@ export function readInbox(person: string | null): InboxData {
   const k = key(person);
   const hit = cache.get(k);
   if (hit) return hit;
-  let data: InboxData = { sources: [], threads: [], auto: { ...AUTO_DEFAULT } };
+  let data: InboxData = { v: 2, sources: [], threads: [], auto: { ...AUTO_DEFAULT } };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], auto: raw.auto && typeof raw.auto === 'object' ? raw.auto : { on: true }, ...(Array.isArray(raw.splits) && raw.splits.length ? { splits: raw.splits } : {}) };
+    data = { v: raw.v, agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.manager === 'string' ? { manager: raw.manager } : {}), ...(Array.isArray(raw.managerBatch) ? { managerBatch: raw.managerBatch.filter((x): x is string => typeof x === 'string') } : {}), ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], auto: raw.auto && typeof raw.auto === 'object' ? raw.auto : { on: true }, ...(Array.isArray(raw.splits) && raw.splits.length ? { splits: raw.splits } : {}) };
+    // From before the Inbox manager: a conversation that already had its own agent or a draft counts as looked at
+    // (its messages so far), so turning the manager on does not work through all of them again. Once.
+    if (data.v !== 2) {
+      for (const t of data.threads) if (t.sortedId === undefined && (t.task || t.draft)) t.sortedId = lastOther(t)?.id;
+      data.v = 2;
+    }
   } catch (e) {
     // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
@@ -83,7 +89,7 @@ export function retireAgent(person: string | null): string | null {
 
 // ---- Drafts ----
 
-/** Drafts on their own (opt-in for new inboxes) and the model they run on. */
+/** The Inbox manager (opt-in for new inboxes; inboxmanager.ts) and the model it runs on. */
 export function autoOf(person: string | null): AutoDraft {
   return { ...AUTO_DEFAULT, ...(readInbox(person).auto ?? {}) };
 }
@@ -164,6 +170,55 @@ export function markResearching(person: string | null, id: string, on: boolean) 
     t.waits = undefined;
   } else t.researching = undefined;
   save(person, data);
+}
+
+// ---- The Inbox manager (server/inboxmanager.ts) ----
+
+/** An agent looked at it: the manager takes it again only when someone else writes a newer message. */
+function looked(t: InboxThread, now = Date.now()) {
+  t.sortedAt = now;
+  t.sortedId = lastOther(t)?.id;
+}
+
+export function managerTaskId(person: string | null): string | undefined {
+  try {
+    return readInbox(person).manager;
+  } catch {
+    return undefined;
+  }
+}
+
+export function setManagerTask(person: string | null, taskId: string) {
+  const data = readInbox(person);
+  data.manager = taskId;
+  save(person, data);
+}
+
+/** A round of the manager starts: its conversations show "Researching" and stay out of the queue until it ends. */
+export function startBatch(person: string | null, ids: string[], now = Date.now()) {
+  const data = readInbox(person);
+  const set = new Set(ids);
+  for (const t of data.threads) if (set.has(t.id)) {
+    t.researching = now;
+    t.waits = undefined;
+  }
+  data.managerBatch = [...new Set([...(data.managerBatch ?? []), ...ids])];
+  save(person, data);
+}
+
+/** The manager's turn ended: every conversation of its round counts as looked at (also one it left as it was). */
+export function endBatch(person: string | null, now = Date.now()): string[] {
+  const data = readInbox(person);
+  const ids = data.managerBatch ?? [];
+  if (!ids.length) return [];
+  const set = new Set(ids);
+  for (const t of data.threads) if (set.has(t.id)) {
+    t.researching = undefined;
+    looked(t, now);
+  }
+  data.managerBatch = undefined;
+  save(person, data);
+  return ids;
 }
 
 // ---- Channels (sources) ----
@@ -373,6 +428,8 @@ export function updateThread(person: string | null, id: string, body: Record<str
     if (t.waits && t.state !== 'done') t.state = 'needs';
   }
   if (by === 'agent' && (body.draft !== undefined || body.waits !== undefined || body.researching === false)) t.researching = undefined;
+  // An agent that sorted or drafted it has looked at it: the Inbox manager takes it again only with a newer message.
+  if (by === 'agent' && (body.state !== undefined || body.draft !== undefined || body.waits !== undefined || body.researching === false)) looked(t);
   if (by === 'agent' && body.draft) t.waits = undefined;
   t.updatedAt = Date.now();
   save(person, data);

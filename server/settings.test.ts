@@ -72,3 +72,11 @@ test('doneWindow: 14 days by default, each person their own, unknown values fall
   const back = settings.adoptSettings({ doneWindow: '3 weeks' }, 'ana');
   assert.equal(back.doneWindow, '14d');
 });
+
+test('captchaOnComputer: on by default, each person their own', () => {
+  assert.equal(settings.getSettings('ana').captchaOnComputer, true);
+  settings.saveSettings({ captchaOnComputer: false }, 'ana');
+  assert.equal(settings.getSettings('ana').captchaOnComputer, false);
+  settings.saveSettings({ captchaOnComputer: true }, 'ana');
+  assert.equal(settings.getSettings('ana').captchaOnComputer, true);
+});

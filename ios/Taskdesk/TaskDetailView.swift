@@ -125,7 +125,9 @@ struct TaskDetailView: View {
 
     /// Cards the person replied to on this iPhone: they leave the dock at once, before the Mac confirms, so the sent reply shows below them.
     @State private var repliedCards: Set<String> = []
-    private var openAsks: [ChatEvent] { let v = voiceAnswered; return events.filter { $0.kind == "ask" && $0.answered != true && !repliedCards.contains($0.id) && !v.contains($0.id) } }
+    private var openAsks: [ChatEvent] { let v = voiceAnswered; return events.filter { $0.kind == "ask" && $0.answered != true && !repliedCards.contains($0.id) && !v.contains($0.id) && shownToMe($0) } }
+    /// A Bot takeover offer shows only to the person it is offered to (Takeover.shown); every other card to everyone.
+    private func shownToMe(_ e: ChatEvent) -> Bool { e.proposal == nil || Takeover.shown(e.proposal, me: store.me?.person) }
     /// The open question cards a voice message on its way answers (web/dock.ts `voiceAnswered`): Taskdesk marks the card
     /// only when the transcript is ready, so until then it already counts as answered and moves into the chat above it.
     private var voiceAnswered: Set<String> {
@@ -250,6 +252,8 @@ struct TaskDetailView: View {
             // The step list's own tool calls: the steps line above the reply box shows them (Steps.swift).
             if e.kind == "tool", Plan.tools.contains(e.name ?? "") { continue }
             guard !pinned.contains(e.id), !(e.kind == "user" && e.by == "system"), e.kind != "status" else { continue }
+            // Someone else's Bot takeover offer: not even folded (the activity row says what happened).
+            if e.kind == "ask", !shownToMe(e) { continue }
             if e.kind == "tool", case let .tools(list)? = out.last {
                 out[out.count - 1] = .tools(list + [e])
             } else if e.kind == "ask", e.answered == true || repliedCards.contains(e.id) || byVoice.contains(e.id), (lastReply.map { $0 > i } ?? false) || !outbox.isEmpty || !myVoice.isEmpty {

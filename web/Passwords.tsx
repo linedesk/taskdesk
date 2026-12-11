@@ -9,7 +9,7 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Segmented, Button, Kbd } from "./ui.tsx";
+import { Notice, Segmented, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
 
@@ -71,7 +71,18 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
   // Read from the fields when a button is pressed too (an agent's computer use may set a value without an input event).
   const refs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  if (!page) return <SetTitle title={tr("Passwords")} />;
+  if (!page)
+    return (
+      <>
+        <SetTitle title={tr("Passwords")} />
+        <SetGroup title={tr("Your vaults")}>
+          <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
+        </SetGroup>
+        <SetGroup title={tr("Connected password managers")}>
+          <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
+        </SetGroup>
+      </>
+    );
   if (!page.available)
     return (
       <>

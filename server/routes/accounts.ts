@@ -263,13 +263,29 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts.length === 2) {
       // `subscriptions`: the person's subscriptions in their order (Automatic and the fallback at a limit, fallback.ts);
       // `fallback`: their order and whether the one with the most room left goes first.
-      if (method === 'GET')
+      if (method === 'GET') {
+        // ?fast=1 returns the configured provider list and settings synchronously (no live CLI/network checks), so the
+        // Models page can lay out every section with skeleton cards at once and fill each vendor in as its status lands.
+        if (url.searchParams.get('fast') === '1')
+          return json(res, 200, {
+            providers: listProviders().map((p) => ({
+              id: p.id,
+              kind: p.kind,
+              name: p.name,
+              ...(p.agent ? { agent: p.agent } : {}),
+            })),
+            use: shownUse(getSettings().use),
+            routeMode: getSettings().routeMode ?? 'balanced',
+            subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
+            fallback: getSettings(ctx.person).fallback,
+          });
         return json(res, 200, {
           providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))),
           use: shownUse(getSettings().use),
           subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
           fallback: getSettings(ctx.person).fallback,
         });
+      }
       if (method === 'POST') {
         const body = await readBody(req);
         if (!editsProviders(ctx) && !addsDefault(body)) return json(res, 403, { error: PROVIDERS_ADMIN });
@@ -296,6 +312,11 @@ export function register(router: Router) {
       return json(res, 200, await refreshOpenModels());
     }
     if (parts[1] === 'providers' && parts[3] === 'open-models' && method === 'GET') return json(res, 200, openState());
+    if (parts[1] === 'providers' && parts[3] === 'status' && parts.length === 4 && method === 'GET') {
+      const p = listProviders().find((x) => x.id === parts[2]);
+      if (!p) return json(res, 404, { error: 'No such provider' });
+      return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
+    }
     // The add-provider wizard's list: every kind and ACP agent, whether its CLI is here, and for an admin the exact
     // install command (the pinned scripts; the app never installs as root itself). `canEdit`: may add any provider.
     if (parts[1] === 'providers' && parts[2] === 'catalog' && parts.length === 3 && method === 'GET') {

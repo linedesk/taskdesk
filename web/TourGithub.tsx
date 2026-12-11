@@ -39,20 +39,32 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
   useEffect(() => onLogin(login), [login, onLogin]);
 
   // The checklist's GitHub item: done (and its detail, the login) once `gh` is signed in.
-  const look = useCallback(() => {
+  const lookSeq = useRef(0);
+  const lookInFlight = useRef(false);
+  const look = useCallback((force = false) => {
+    if (!force && lookInFlight.current) return;
+    const seq = ++lookSeq.current;
+    lookInFlight.current = true;
     void api.setupItems()
       .then((c) => {
+        if (seq !== lookSeq.current) return;
         const gh = c.items.find((i) => i.id === 'github');
         setLogin(gh?.state === 'done' ? gh.detail || tr('Signed in') : null);
         setChecked(true);
       })
-      .catch(() => setChecked(true));
+      .catch(() => {
+        if (seq === lookSeq.current) setChecked(true);
+      })
+      .finally(() => {
+        if (seq === lookSeq.current) lookInFlight.current = false;
+      });
   }, [tr]);
   useEffect(() => {
-    look();
-    const t = setInterval(look, 3000);
+    look(true);
+    if (login) return;
+    const t = setInterval(() => look(false), 3000);
     return () => clearInterval(t);
-  }, [look]);
+  }, [look, login]);
 
   // R picks the repositories once signed in.
   useEffect(() => {
@@ -137,7 +149,7 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
           </Button>
         </div>
       ) : (
-        <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={look} onRetry={reset} />
+        <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={() => look(true)} onRetry={reset} />
       )}
       {!term && <StarTick on={star} onChange={setStar} />}
       <TourMore summary={tr('Other ways to sign in')}>

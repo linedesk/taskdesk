@@ -20,10 +20,11 @@ import { loadRows, observeUsage, recordCodexUsage, type UsageKind } from './usag
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
-import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
+import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
@@ -31,7 +32,7 @@ import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
-import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
+import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { jobZone, nextCron } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
@@ -415,7 +416,8 @@ export const isPlacing = (taskId: string): boolean => placing.has(taskId) || pla
 export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
   if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
   const person = task.owner ?? null;
-  const mode = useMacOf(getSettings(person).useMac);
+  const settings = getSettings(person);
+  const mode = useMacOf(settings.useMac);
   if (mode === 'off') return null;
   const mac = macPlace(person);
   if (!mac) return null;
@@ -423,7 +425,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
   const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
-  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there });
+  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
   const folder = await placementDeps.folder(person, task.cwd);
   const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
@@ -1015,9 +1017,10 @@ Your folder ${cwd} is this machine's copy of ${localCwd} on the Mac: a separate 
 /** A conversation's session in the Inbox: its note (prompts.ts inboxThreadNote) with its channel's writing style. */
 function inboxAppend(task: Task): string {
   if (task.incognito || task.channel !== 'inbox') return '';
+  const d = readInbox(task.owner ?? null);
+  if (d.manager === task.id) return inboxManagerNote(ownerName(task), d.sources, d.rules);
   const t = threadOfTask(task.owner ?? null, task.id);
   if (!t) return '';
-  const d = readInbox(task.owner ?? null);
   return inboxThreadNote(ownerName(task), t, d.sources.find((s) => s.id === t.source), d.rules);
 }
 
@@ -1067,7 +1070,8 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   let task = getTask(taskId);
   if (!task) return;
   // An Inbox conversation's session the person talks to themselves becomes a task of their lists (Active).
-  if (task.channel === 'inbox' && by === 'person' && !task.listed) task = updateTask(taskId, { listed: true }) ?? task;
+  // Not the Inbox manager: a fixed Bot, shown in the Bots views (inboxmanager.ts).
+  if (task.channel === 'inbox' && by === 'person' && !task.listed && !isManagerTask(task)) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Taskdesk would say by
   // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart).
   if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;
@@ -1296,7 +1300,11 @@ function stillOpen(taskId: string) {
  *  `explain`: an "Explain this option" click: the person's question, but it answers no card. */
 /** What the agent's text names of the owner's devices: their paired computer by its platform, only when one is paired
  *  (server mode), so a person without one never gets "Run on your Mac" cards. */
-export const agentDevices = (task: Pick<Task, 'owner'>) => ({ computer: isServer() ? computerPlatform(task.owner ?? null) : null, cua: isServer() ? computerCua(task.owner ?? null) : null });
+export const agentDevices = (task: Pick<Task, 'owner'>) => ({
+  computer: isServer() ? computerPlatform(task.owner ?? null) : null,
+  cua: isServer() ? computerCua(task.owner ?? null) : null,
+  captchaOnComputer: isServer() ? getSettings(task.owner ?? null).captchaOnComputer !== false : false,
+});
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.
@@ -3630,6 +3638,8 @@ async function settleTurn(taskId: string, run: Run) {
   // One conversation's session in the Inbox (inbox.ts): its result is in the thread (a draft, or what it waits for)
   // and its reasoning in its chat; no cards, no orchestrator, nothing in Needs you.
   if (task.channel === 'inbox') {
+    // The Inbox manager's round ended (inboxmanager.ts): its conversations count as looked at.
+    if (isManagerTask(task)) managerTurnEnded(task.owner ?? null);
     const t = threadOfTask(task.owner ?? null, taskId);
     if (t?.researching) markResearching(task.owner ?? null, t.id, false);
     updateTask(taskId, { status: 'input', pending: null });

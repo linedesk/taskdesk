@@ -247,6 +247,11 @@ function useKept<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set];
 }
 
+/** The Inbox opens on Channels and style next time (the Inbox manager's gear on the Bots page). */
+export function inboxOpensChannels() {
+  writeKept("inbox:view", "channels");
+}
+
 /** Writes one kept value (useKept's storage) from outside the list, e.g. the thread's ⌘K going to a view. */
 function writeKept(key: string, v: unknown) {
   try {
@@ -1134,7 +1139,7 @@ function SyncLine({ s }: { s: InboxSource }) {
 
 // ---------------- Channels and their writing style ----------------
 
-/** Drafts on their own: on or off, and the model they run on (default: the cheaper model of your provider). */
+/** The Inbox manager: on or off, and the model it runs on (default: the cheaper model of your provider). */
 function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
   const tr = useT();
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
@@ -1147,7 +1152,7 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
   const prov = providers.find((p) => p.id === (auto?.provider ?? r?.provider));
   const set = (f: { on?: boolean; provider?: string; model?: string }) => {
     const before = { on, provider: auto?.provider ?? "", model: auto?.model ?? "" };
-    const what = f.on !== undefined ? (f.on ? tr("Turned drafts on their own on") : tr("Turned drafts on their own off")) : tr("Changed the drafts' model");
+    const what = f.on !== undefined ? (f.on ? tr("Turned the Inbox manager on") : tr("Turned the Inbox manager off")) : tr("Changed the Inbox manager's model");
     return undoable(what, () => api.inboxSetAuto(f), () => api.inboxSetAuto(before)).catch((e: Error) => flash(e.message));
   };
   return (
@@ -1157,18 +1162,18 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
           ✦
         </span>
         <div className="ib-src-name">
-          <b>{tr("Drafts on their own")}</b>
+          <b>{tr("Inbox manager")}</b>
           <span className="muted">
             {on
-              ? tr("Every new message gets its own agent: it researches it and writes a draft, or says what it needs. Runs on {model}.", { model: r ? (auto?.model ? niceModel(r.model) : tr("{model} (the cheaper model)", { model: niceModel(r.model) })) : tr("the cheaper model") })
-              : tr("Off: an agent works on a conversation only when you ask (Draft it for me).")}
+              ? tr("A Bot of its own goes through every new message: it archives what your sorting rules say, writes drafts where a reply makes sense and sums up what you need to know. Find it under Bots. Runs on {model}.", { model: r ? (auto?.model ? niceModel(r.model) : tr("{model} (the cheaper model)", { model: niceModel(r.model) })) : tr("the cheaper model") })
+              : tr("Off: nothing works on your messages by itself. Draft it for me and Open a chat still work on one conversation.")}
           </span>
         </div>
         <span className="ib-sp" />
         <Button variant="ghost" size="sm" onClick={() => setOpen((x) => !x)}>
           {open ? tr("Close") : tr("Model")}
         </Button>
-        <Switch checked={on} onCheckedChange={(v) => set({ on: v })} aria-label={tr("Drafts on their own")} />
+        <Switch checked={on} onCheckedChange={(v) => set({ on: v })} aria-label={tr("Inbox manager")} />
       </div>
       {open && (
         <div className="row ib-auto-model">
@@ -2349,7 +2354,7 @@ export function InboxThreadPane(props: {
   );
 }
 
-/** The right side of a conversation that has no session yet (from before drafts on their own, or with them off). */
+/** The right side of a conversation without its own chat: the person opens one (Open a chat) or asks for a draft. */
 export function InboxNoSession({ id, data, flash }: { id: string; data: InboxState; flash: Flash }) {
   const tr = useT();
   const t = data.threads.find((x) => x.id === id);
@@ -2363,9 +2368,11 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
       <div className="empty-ico">
         <I.message />
       </div>
-      <h3>{tr("No agent on this conversation yet")}</h3>
+      <h3>{tr("No chat on this conversation yet")}</h3>
       <p className="muted">
-        {tr("Its own agent reads the whole conversation, researches what it needs and writes a reply in your style. You see its reasoning here and can ask it anything about this conversation.")}
+        {data.auto?.on
+          ? tr("The Inbox manager sorts new messages and drafts replies. Open a chat to talk about this conversation with an agent of its own: it reads the whole thread and can research, draft and send.")
+          : tr("Open a chat to talk about this conversation with an agent of its own: it reads the whole thread and can research, draft and send. Or turn on the Inbox manager in Channels and style.")}
       </p>
       <div className="row">
         <Button
@@ -2375,12 +2382,12 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
             if (!t) return;
             setBusy(true);
             api.inboxResearch(t.id).then(
-              () => flash(tr("The agent researches it and writes a draft")),
+              () => (setBusy(false), flash(tr("The Inbox manager researches it and writes a draft"))),
               (e: Error) => (setBusy(false), flash(e.message)),
             );
           }}
         >
-          {tr("Research and draft")}
+          {tr("Draft it for me")}
         </Button>
         <Button
           size="sm"
@@ -2394,7 +2401,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
             );
           }}
         >
-          {tr("Just open a chat")}
+          {tr("Open a chat")}
         </Button>
       </div>
       {model && <p className="muted ib-model-line">{tr("Runs on {model}. Change it in Inbox › Channels and style.", { model: niceModel(model) })}</p>}

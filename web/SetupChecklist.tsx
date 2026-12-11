@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
-import { Button, Progress, Skeleton } from "./ui.tsx";
+import { Button, Progress, Skeleton, SkeletonRows } from "./ui.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
@@ -16,19 +16,38 @@ const permission = () => (typeof Notification === "undefined" ? null : Notificat
 
 /** The checklist, kept fresh: on the server's "setup-items" message, and every `pollMs`. */
 export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checklist) => void, () => void] {
-  const [data, setData] = useState<Checklist | null>(null);
-  const load = useCallback(() => {
-    api.setupItems().then(setData).catch(() => {});
+  const [data, setDataRaw] = useState<Checklist | null>(null);
+  const seqRef = useRef(0);
+  const inFlight = useRef(false);
+  // Any direct update (e.g. clicking Later / No / I did it) advances the sequence so an earlier poll cannot revert it.
+  const setData = useCallback((c: Checklist) => {
+    seqRef.current++;
+    setDataRaw(c);
   }, []);
+  const fetchItems = useCallback((force: boolean) => {
+    if (!force && inFlight.current) return;
+    const seq = ++seqRef.current;
+    inFlight.current = true;
+    api
+      .setupItems()
+      .then((c) => {
+        if (seq === seqRef.current) setDataRaw(c);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (seq === seqRef.current) inFlight.current = false;
+      });
+  }, []);
+  const load = useCallback(() => fetchItems(true), [fetchItems]);
   useEffect(() => {
-    load();
-    const t = setInterval(load, pollMs);
+    fetchItems(true);
+    const t = setInterval(() => fetchItems(false), pollMs);
     window.addEventListener(SETUP_ITEMS_EVENT, load);
     return () => {
       clearInterval(t);
       window.removeEventListener(SETUP_ITEMS_EVENT, load);
     };
-  }, [load, pollMs]);
+  }, [fetchItems, load, pollMs]);
   // Notifications allowed here: tell the server once, so the setup agent (which reads GET /api/setup-items, not this
   // browser) no longer names it as open, e.g. on its done card's "Set up the rest later".
   const notifyOpen = !!data?.items.some((i) => i.id === "notify" && (i.state === "todo" || i.state === "skipped"));
@@ -171,13 +190,19 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
         </div>
         <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>
-      <ul className="sr-list">{groups.open.map(row)}</ul>
-      {groups.finished.length > 0 && (
+      {data === null ? (
+        <SkeletonRows rows={5} meta={false} label={tr("Loading…")} className="set-skel" />
+      ) : (
         <>
-          {groups.open.length > 0 && <hr className="sr-divider" />}
-          <ul className="sr-list sr-finished" aria-label={tr("Done or skipped")}>
-            {groups.finished.map(row)}
-          </ul>
+          <ul className="sr-list td-enter">{groups.open.map(row)}</ul>
+          {groups.finished.length > 0 && (
+            <>
+              {groups.open.length > 0 && <hr className="sr-divider" />}
+              <ul className="sr-list sr-finished td-enter" aria-label={tr("Done or skipped")}>
+                {groups.finished.map(row)}
+              </ul>
+            </>
+          )}
         </>
       )}
     </aside>
