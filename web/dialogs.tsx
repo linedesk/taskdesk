@@ -86,6 +86,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Z  (after Send)', 'Undo send: the text goes back into the compose'],
     ['U', 'Mark read or unread (in the list)'],
     ['⇧O', 'Open in Gmail or Slack'],
+    ['0', 'Calendar: show or hide the day’s agenda (in the list)'],
+    ['← / →   T', 'Calendar: previous / next day, today'],
     ['⌘K', 'Inbox commands for the selected conversation'],
     ['#Scheduled page', ''],
     ['J / K, ↵', 'Move, open its task'],

@@ -2918,8 +2918,8 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 @media (prefers-color-scheme: dark) { .ib-tag.need { color: #f2c46b; } .ib-ch.logo { box-shadow: none; } }
 .ib-tag.fyi { background: var(--surface-strong); color: var(--ink-muted); }
 .ib-tag.urg { background: var(--danger-soft); color: var(--danger); }
-.ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
-.ib-keys span { display: inline-flex; gap: 3px; align-items: center; }
+.ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); overflow: hidden; }
+.ib-keys span { display: inline-flex; gap: 3px; align-items: center; flex: none; white-space: nowrap; }
 .ib-setup { max-width: 620px; margin: 48px auto; padding: 24px 28px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .ib-setup h2 { margin: 0 0 8px; font-size: var(--fs-2xl); }
 .ib-setup p { line-height: 22px; }

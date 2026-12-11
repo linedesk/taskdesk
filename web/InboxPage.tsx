@@ -47,6 +47,10 @@ import { cachedSlack, loadSlack, patchSlack, prefetchSlack, viewKey } from "./sl
 /** How long a conversation waits for the first read of its Slack look before it shows the plain text. */
 const SLACK_WAIT_MS = 4000;
 import { SlackCompose } from "./SlackCompose.tsx";
+import { CalendarPane, localZone } from "./InboxCalendar.tsx";
+import { dayOf, shiftDay } from "./inboxcalendar.ts";
+/** The Inbox page's width from which the calendar pane stands beside the list; narrower, it opens over the list. */
+const CAL_BESIDE = 900;
 import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
@@ -673,16 +677,35 @@ export function InboxList(props: {
     },
     [flash, tr],
   );
+  // The calendar pane (InboxCalendar.tsx, docs/inbox.md "Calendar"): 0 shows or hides it. Beside the list while the page
+  // is wide enough (kept on this device); narrower, the pane leaves the row and 0 opens it over the list (not kept).
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < CAL_BESIDE));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const [calKept, setCalKept] = useKept<boolean>("inbox:calendar", false);
+  const [calOver, setCalOver] = useState(false);
+  const calShown = narrow ? calOver : calKept;
+  const [calDay, setCalDay] = useState(() => dayOf(Date.now(), localZone()));
+  const toggleCal = useCallback(() => (narrow ? setCalOver((v) => !v) : setCalKept(!calKept)), [narrow, calKept, setCalKept]);
+  const calStep = useCallback((by: number) => setCalDay((d) => (by ? shiftDay(d, by) : dayOf(Date.now(), localZone()))), []);
   // The selected conversation, for ⌘K (inboxcommands.ts): the search's cursor while searching, else the list's.
   const selected = searching ? found.local.find((x) => x.id === scurKey) ?? null : view === "channels" ? null : cur ?? null;
   useEffect(() => {
-    setInboxSel({ thread: selected, open: false, starred: null, sources, splits: view === "inbox" ? splits.map((x) => ({ id: x.id, name: splitLabel(x, tr) })) : undefined, query: searching && q ? q : undefined });
-  }, [selected, sources, splits, view, searching, q, tr]);
+    setInboxSel({ thread: selected, open: false, starred: null, sources, splits: view === "inbox" ? splits.map((x) => ({ id: x.id, name: splitLabel(x, tr) })) : undefined, query: searching && q ? q : undefined, calendar: calShown });
+  }, [selected, sources, splits, view, searching, q, tr, calShown]);
   useEffect(() => () => setInboxSel(null), []);
   /** One command of ⌘K or a key (inboxcommands.ts) on the selected conversation, or on the list itself. */
   const act = useCallback(
     (a: InboxAct) => {
       if (a === "compose") return void window.dispatchEvent(new Event(INBOX_COMPOSE));
+      if (a === "calendar") return toggleCal();
+      if (a === "calendar:prev" || a === "calendar:next" || a === "calendar:today") return calStep(a === "calendar:prev" ? -1 : a === "calendar:next" ? 1 : 0);
       if (a === "search") return openSearch();
       if (a.startsWith("view:")) return closeSearch(), setView(a.slice(5) as InboxView | "channels" | "scheduled");
       if (a === "splits:next" || a === "splits:prev") return closeSearch(), goSplit(stepSplit(splits, split.id, a === "splits:next" ? 1 : -1));
@@ -704,7 +727,7 @@ export function InboxList(props: {
         props.onOpen(t.id);
       }
     },
-    [selected, done, markRead, openSearch, closeSearch, setView, setSource, searching, props, splits, split.id, goSplit, q, splitFromSearch],
+    [selected, done, markRead, openSearch, closeSearch, setView, setSource, searching, props, splits, split.id, goSplit, q, splitFromSearch, toggleCal, calStep],
   );
   useEffect(() => {
     const on = (e: Event) => act((e as CustomEvent<InboxAct>).detail);
@@ -720,6 +743,14 @@ export function InboxList(props: {
         e.stopPropagation();
       };
       const k = e.key;
+      // The calendar pane: 0 shows or hides it; while it shows, ← → step a day (→ leaves the toast's Next task alone), T today.
+      if (k === "0") return take(), toggleCal();
+      if (calShown && !e.shiftKey) {
+        if (k === "ArrowLeft") return take(), calStep(-1);
+        if (k === "ArrowRight" && !document.querySelector(".toast-btn.go")) return take(), calStep(1);
+        if (k === "t") return take(), calStep(0);
+        if (k === "Escape" && narrow) return take(), setCalOver(false);
+      }
       if (k === "/" && view !== "channels") return take(), openSearch();
       if (k === "c" && sources.some((x) => x.channel === "email" && x.connector)) return take(), act("compose");
       if (k === "O" && selected?.url) return take(), act("open");
@@ -753,7 +784,7 @@ export function InboxList(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, live, cur, view, done, props, searching, openSearch, closeSearch, stepSearch, openKey, scurKey, found.local, act, selected, sources, splits, split.id, goSplit, askRow]);
+  }, [list, live, cur, view, done, props, searching, openSearch, closeSearch, stepSearch, openKey, scurKey, found.local, act, selected, sources, splits, split.id, goSplit, askRow, toggleCal, calStep, calShown, narrow]);
 
   const counts = useMemo(() => sourceCounts(threads, now), [threads, now]);
 
@@ -885,7 +916,7 @@ export function InboxList(props: {
 
   let lastGroup = "";
   return (
-    <div className="ib-page">
+    <div className="ib-page" ref={pageRef}>
       <header className="ib-head">
         <h1>{tr("Inbox")}</h1>
         <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Archive") }, { value: "snoozed", label: tr("Later") }, { value: "scheduled", label: tr("Scheduled") }]} />
@@ -900,85 +931,93 @@ export function InboxList(props: {
             <I.search />
           </IconButton>
         )}
+        <IconButton label={calShown ? tr("Hide the calendar") : tr("Show the calendar")} tip={calShown ? tr("Hide the calendar · 0") : tr("Show the calendar · 0")} on={calShown} onClick={toggleCal}>
+          <I.calendar />
+        </IconButton>
         <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label={tr("Channels and style")} data-tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
           <I.gear /> <span className="ib-chan-label">{tr("Channels and style")}</span>
         </button>
       </header>
-      {searching && view !== "channels" && (
-        <div className="ib-search">
-          <I.search />
-          <input
-            ref={searchBox}
-            // Back from a result: the results keep the keys (J/K); a new search starts in the field.
-            autoFocus={!q}
-            value={query ?? ""}
-            onChange={(e) => (setQuery(e.target.value), setScur(null))}
-            onKeyDown={onSearchKey}
-            placeholder={tr("Search: words, from:, subject:, is:unread, has:attachment…")}
-            aria-label={tr("Search the Inbox")}
-            spellCheck={false}
-          />
-          {asking === q && !!q && <Spinner size="sm" label={tr("Searching your mailbox…")} />}
-          {!!q && (
-            <Button size="sm" tip={tr("Keep this search as a tab of the Inbox")} onClick={() => splitFromSearch(q)}>
-              <I.split /> {tr("Make a split")}
-            </Button>
+      <div className="ib-cols">
+        <div className="ib-colmain">
+          {searching && view !== "channels" && (
+            <div className="ib-search">
+              <I.search />
+              <input
+                ref={searchBox}
+                // Back from a result: the results keep the keys (J/K); a new search starts in the field.
+                autoFocus={!q}
+                value={query ?? ""}
+                onChange={(e) => (setQuery(e.target.value), setScur(null))}
+                onKeyDown={onSearchKey}
+                placeholder={tr("Search: words, from:, subject:, is:unread, has:attachment…")}
+                aria-label={tr("Search the Inbox")}
+                spellCheck={false}
+              />
+              {asking === q && !!q && <Spinner size="sm" label={tr("Searching your mailbox…")} />}
+              {!!q && (
+                <Button size="sm" tip={tr("Keep this search as a tab of the Inbox")} onClick={() => splitFromSearch(q)}>
+                  <I.split /> {tr("Make a split")}
+                </Button>
+              )}
+              <CloseX label={tr("Close the search")} tip={tr("Close the search · Esc")} onClick={closeSearch} />
+            </div>
           )}
-          <CloseX label={tr("Close the search")} tip={tr("Close the search · Esc")} onClick={closeSearch} />
+          {view === "inbox" && !searching && !!sources.length && (
+            <SplitTabs
+              splits={splits}
+              lists={lists}
+              cur={split.id}
+              onPick={goSplit}
+              editing={editSplits}
+              onEdit={() => setEditSplits(!editSplits)}
+              onSearch={openSearch}
+            />
+          )}
+          {view === "inbox" && !searching && editSplits && <SplitEditor splits={splits} save={saveSplits} onClose={() => setEditSplits(false)} onSearch={openSearch} />}
+          {view !== "channels" && !searching && sources.length > 1 && (
+            <div className="ib-filter">
+              <Chip on={!src} onClick={() => setSource(null)}>
+                {tr("All")}
+              </Chip>
+              {sources.map((s) => (
+                <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
+                  <SrcBadge s={s} small /> {s.label || s.account}
+                  {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
+                </Chip>
+              ))}
+            </div>
+          )}
+          {!data ? (
+            <Empty page>{tr("Loading…")}</Empty>
+          ) : !sources.length ? (
+            <SetupCard flash={flash} />
+          ) : view === "channels" ? (
+            <Channels sources={sources} auto={data.auto} rules={data.rules ?? ""} flash={flash} />
+          ) : searching ? (
+            searchBody()
+          ) : view === "scheduled" ? (
+            <ScheduledView sources={sources} threads={threads} onOpen={props.onOpen} flash={flash} badge={(s) => <SrcBadge s={s} small />} />
+          ) : !list.length ? (
+            <Empty
+              page
+              icon={view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}
+              title={view === "inbox" ? (sources.length ? (splits.length > 1 ? tr("{split} is empty", { split: splitLabel(split, tr) }) : tr("Inbox zero")) : tr("No channel yet")) : view === "done" ? tr("Nothing archived yet") : tr("Nothing for later")}
+            >
+              {view !== "inbox" ? "" : sources.length ? tr("New messages come in here by themselves, every 2 minutes.") : tr("Add a channel under Channels and style.")}
+            </Empty>
+          ) : (
+            <div className="ib-list" role="listbox" aria-label={tr("Conversations")}>
+              {list.map((t) => {
+                const g = view === "inbox" ? (noReply.has(t.id) ? tr("No reply yet") : tr(GROUPS.find((x) => x.state === t.state)?.label ?? "")) : "";
+                const head = g && g !== lastGroup ? ((lastGroup = g), g) : null;
+                return threadRow(t, { rowView: view, sel: cur?.id === t.id, hover: () => setCursor(t.id), head, leaving: leaving.has(t.id) });
+              })}
+            </div>
+          )}
         </div>
-      )}
-      {view === "inbox" && !searching && !!sources.length && (
-        <SplitTabs
-          splits={splits}
-          lists={lists}
-          cur={split.id}
-          onPick={goSplit}
-          editing={editSplits}
-          onEdit={() => setEditSplits(!editSplits)}
-          onSearch={openSearch}
-        />
-      )}
-      {view === "inbox" && !searching && editSplits && <SplitEditor splits={splits} save={saveSplits} onClose={() => setEditSplits(false)} onSearch={openSearch} />}
-      {view !== "channels" && !searching && sources.length > 1 && (
-        <div className="ib-filter">
-          <Chip on={!src} onClick={() => setSource(null)}>
-            {tr("All")}
-          </Chip>
-          {sources.map((s) => (
-            <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
-              <SrcBadge s={s} small /> {s.label || s.account}
-              {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
-            </Chip>
-          ))}
-        </div>
-      )}
-      {!data ? (
-        <Empty page>{tr("Loading…")}</Empty>
-      ) : !sources.length ? (
-        <SetupCard flash={flash} />
-      ) : view === "channels" ? (
-        <Channels sources={sources} auto={data.auto} rules={data.rules ?? ""} flash={flash} />
-      ) : searching ? (
-        searchBody()
-      ) : view === "scheduled" ? (
-        <ScheduledView sources={sources} threads={threads} onOpen={props.onOpen} flash={flash} badge={(s) => <SrcBadge s={s} small />} />
-      ) : !list.length ? (
-        <Empty
-          page
-          icon={view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}
-          title={view === "inbox" ? (sources.length ? (splits.length > 1 ? tr("{split} is empty", { split: splitLabel(split, tr) }) : tr("Inbox zero")) : tr("No channel yet")) : view === "done" ? tr("Nothing archived yet") : tr("Nothing for later")}
-        >
-          {view !== "inbox" ? "" : sources.length ? tr("New messages come in here by themselves, every 2 minutes.") : tr("Add a channel under Channels and style.")}
-        </Empty>
-      ) : (
-        <div className="ib-list" role="listbox" aria-label={tr("Conversations")}>
-          {list.map((t) => {
-            const g = view === "inbox" ? (noReply.has(t.id) ? tr("No reply yet") : tr(GROUPS.find((x) => x.state === t.state)?.label ?? "")) : "";
-            const head = g && g !== lastGroup ? ((lastGroup = g), g) : null;
-            return threadRow(t, { rowView: view, sel: cur?.id === t.id, hover: () => setCursor(t.id), head, leaving: leaving.has(t.id) });
-          })}
-        </div>
-      )}
+        {calShown && <CalendarPane day={calDay} setDay={setCalDay} now={now} full={narrow} onClose={() => (narrow ? setCalOver(false) : setCalKept(false))} onChannels={() => (setCalOver(false), closeSearch(), setView("channels"))} />}
+      </div>
       <footer className="ib-keys muted">
         <span>{tn("{keys} move", { keys: <><kbd>J</kbd><kbd>K</kbd></> })}</span>
         <span>{tn("{key} open", { key: <kbd>↵</kbd> })}</span>
@@ -988,6 +1027,8 @@ export function InboxList(props: {
         <span>{tn("{key} search", { key: <kbd>/</kbd> })}</span>
         <span>{tn("{key} new mail", { key: <kbd>C</kbd> })}</span>
         <span>{tn("{key} send later", { key: <kbd>⌘⇧↵</kbd> })}</span>
+        <span>{tn("{key} calendar", { key: <kbd>0</kbd> })}</span>
+        {calShown && <span>{tn("{keys} day", { keys: <><kbd>←</kbd><kbd>→</kbd></> })}</span>}
         <span>{tn("{key} commands", { key: <kbd>⌘K</kbd> })}</span>
         <span>{searching ? tn("{key} close the search", { key: <kbd>Esc</kbd> }) : tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
       </footer>
