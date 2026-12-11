@@ -687,6 +687,8 @@ let showingOffline = false;
 // File › Change Server… shows the start page with no retry waiting: its Cancel (and Esc) must still load the server again.
 let changingServer = false;
 let lastKickstart = 0;
+// While the app's own service starts, a quick look every second whether it answers (stopWatchStart, scheduleRetry).
+let startWatch = null;
 const PROBE_MS = 6000;
 const LOAD_MS = 30_000;
 // What a start with no internet yet used to leave behind as an empty window, and what does it now (connect.cjs):
@@ -726,6 +728,18 @@ function scheduleRetry(reason) {
   attempt += 1;
   showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC, selfService: SELF_SERVICE, privateSide: Boolean(PRIVATE_URL), mesh: MESH }));
   retryTimer = setTimeout(load, wait);
+  // The app's own service on this computer is starting (the first start on a new Mac takes long, #1284): look every
+  // second whether it answers, so the window opens as soon as it does, not at the end of a backoff wait (up to 15 s).
+  stopWatchStart();
+  if (connect.watchesStart(reason)) {
+    startWatch = setInterval(async () => {
+      const up = verifyLocalOwner() && (await fetch(`${URL}/api/version`, { headers: { 'x-taskdesk': '1' }, cache: 'no-store', signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false));
+      if (up && retryTimer) {
+        stopWatchStart();
+        retryNow();
+      }
+    }, connect.START_WATCH_MS);
+  }
   // The app's own service ran as a child and ended (a crash): start it again (localservice.cjs waits between starts).
   if (reason.kind === 'starting') local?.retry();
   // The local service is not up after a few tries (a login where launchd started it before its files were there):
@@ -734,6 +748,11 @@ function scheduleRetry(reason) {
     lastKickstart = Date.now();
     execFile('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`], () => {});
   }
+}
+
+function stopWatchStart() {
+  clearInterval(startWatch);
+  startWatch = null;
 }
 
 function withTimeout(promise, ms, onTimeout) {
@@ -865,6 +884,7 @@ async function joinServer(code) {
   joining = true;
   clearTimeout(retryTimer);
   retryTimer = null;
+  stopWatchStart();
   showingOffline = false;
   showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'joining' }, mac: MAC }), host: mesh.serverName(j.target) });
   let node = null;
@@ -955,6 +975,7 @@ async function load() {
   changingServer = false;
   clearTimeout(retryTimer);
   retryTimer = null;
+  stopWatchStart();
   let status = null;
   try {
     await withTimeout(ensureMesh(), connect.MESH_WAIT_MS);
@@ -1830,6 +1851,7 @@ function changeServer() {
   if (!win) return;
   clearTimeout(retryTimer);
   retryTimer = null;
+  stopWatchStart();
   changingServer = true;
   showingOffline = false;
   showOffline({
@@ -1885,7 +1907,9 @@ function tourSetupModel() {
     // In the person's language (i18n.cjs): the steps, where it runs and "Other provider". The prompt stays English: an agent reads it.
     return { ...p, name: i18n.t(p.name), where: i18n.t(p.where), steps: setupClaim.createSteps(p.id, i18n.t), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
   });
-  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers };
+  // The tour's first choice: one prompt for any coding agent, for a server the person has or a new one (English: an agent reads it).
+  const prompt = setupClaim.anyPrompt(token, ownChannel.now());
+  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers, prompt };
 }
 
 function renderSetup() {
@@ -1913,6 +1937,7 @@ function openSetup(token, { trusted = true, fresh = false, error = '', tour = fa
   if (!tour) {
     clearTimeout(retryTimer);
     retryTimer = null;
+    stopWatchStart();
     setupOpen = true;
     setupShown = false;
     createShown = false;
@@ -2092,6 +2117,7 @@ function openCreate(preset) {
   if (!win) return;
   clearTimeout(retryTimer);
   retryTimer = null;
+  stopWatchStart();
   setupOpen = true;
   createShown = false;
   createFlow ??= createFlowMod.createFlow({
