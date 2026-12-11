@@ -119,3 +119,59 @@ test('the pages: English as before, German in German', () => {
   assert.match(pages.de.setup, /Einrichtungs-Token erstellen/);
   assert.doesNotMatch(pages.de.setup, /Make a setup token/);
 });
+
+// keysUsed sees only literals passed to L()/h(): text a page's own script puts together, or a template string in
+// main.cjs, never reaches it. The setup page's line about a server this app created and the menu items and dialogs
+// about it were English in German that way.
+test('the setup page script builds no English text of its own: its words come in translated', () => {
+  const html = (url) => decodeURIComponent(url.slice(url.indexOf(',') + 1));
+  const made = { mode: 'watch', token: 'tdc1_x', view: { phase: 'running', steps: [], server: {}, log: [], checks: {} }, made: { providerName: 'Hetzner', name: 'taskdesk', ip: '192.0.2.10', price: '€8.49' } };
+  const script = html(setupPage(made)).split('<script>')[1];
+  const english = [...script.matchAll(/'([A-Z][a-z]+ [a-z][^']*)'/g)].map((m) => m[1]);
+  assert.deepEqual(english, []);
+  const de = both(() => html(setupPage(made))).de;
+  assert.match(de, /"madeAt":"Erstellt bei \{provider\}"/);
+  assert.match(de, /"madeDelete":"Zum Löschen später: „Diesen Server löschen“ im Menü der App\."/);
+});
+
+test('main.cjs: menu items, dialogs and notifications go through L(), no English template of their own', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const raw = [...src.matchAll(/\b(?:label|message|detail|title|body):\s*(['"`])([A-Z][a-z]+ [a-z][^'"`]*)\1?/g)].map((m) => m[2]);
+  assert.deepEqual(raw, []);
+  const buttons = [...src.matchAll(/\bbuttons:\s*\[\s*['"`]/g)].map((m) => src.slice(m.index, m.index + 60));
+  assert.deepEqual(buttons, []);
+});
+
+test('the setup page: every title, body and step label viewOf writes is one of its translated words', () => {
+  const claim = require('./setupclaim.cjs');
+  const { VIEW_WORDS, STOPPED } = require('./setuppage.cjs');
+  const words = new Set(VIEW_WORDS);
+  for (const k of [...VIEW_WORDS, STOPPED]) assert.notEqual(i18n.tr('de', k), k, `German for ${k}`);
+  const now = 1_800_000_000_000;
+  const base = { v: 1, id: 'x', steps: [], server: { meshHost: 'h.example.com' }, current: 'a line the server wrote' };
+  const join = { code: 'taskdesk://join?control=https%3A%2F%2Fh.example.com&target=taskdesk.mesh.internal%3A80&key=k', until: now + 60_000 };
+  const views = [
+    claim.viewOf(null),
+    claim.viewOf(base, { now, ended: 'tampered' }),
+    claim.viewOf(base, { now, ended: 'gone' }),
+    claim.viewOf({ ...base, expired: true }, { now }),
+    claim.viewOf({ ...base, joined: true }, { now }),
+    claim.viewOf({ ...base, join }, { now }),
+    claim.viewOf({ ...base, join: { ...join, until: now - 1 } }, { now }),
+  ];
+  for (const v of views) {
+    assert.ok(words.has(v.title), v.title);
+    assert.ok(words.has(v.body), v.body);
+  }
+  // The server's own lines (the current step, a stop reason, an old release's note) are not the app's words.
+  const running = claim.viewOf(base, { now });
+  assert.ok(words.has(running.title) && running.body === 'a line the server wrote');
+  assert.equal(claim.viewOf({ ...base, noReport: 'too old' }, { now }).body, 'too old');
+  for (const s of claim.STEPS) {
+    assert.ok(words.has(s.label), s.label);
+    const v = claim.viewOf({ ...base, steps: [{ id: s.id, status: 'failed', text: 'apt broke' }] }, { now });
+    assert.equal(v.title, STOPPED.replace('{what}', s.label));
+    assert.equal(v.body, 'apt broke');
+  }
+  assert.ok(words.has(claim.viewOf({ ...base, noReport: 'too old' }, { now }).title));
+});

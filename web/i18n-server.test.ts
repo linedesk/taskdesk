@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { DE_SERVER } from './i18n/de/server.ts';
 import { serverTextIn, templateOf } from './i18n/server.ts';
 
@@ -50,4 +51,15 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Free up disk and memory on this server'), 'Speicherplatz und Arbeitsspeicher auf diesem Server freigeben');
   assert.equal(serverTextIn('de', 'Budget stays $40/month'), 'Budget bleibt bei $40/Monat');
   assert.equal(serverTextIn('de', 'Error: Claude rejected the token of this account.'), 'Fehler: Claude hat das Token dieses Kontos abgelehnt.');
+});
+
+test('the desktop setup window shows the same German as the tour for viewOf\'s titles, bodies and step labels', () => {
+  // electron/setuppage.cjs translates these words with electron/i18n.cjs; the tour with this table.
+  const require = createRequire(import.meta.url);
+  const { tr } = require('../electron/i18n.cjs') as { tr: (lang: string, key: string) => string };
+  const { VIEW_WORDS, STOPPED } = require('../electron/setuppage.cjs') as { VIEW_WORDS: string[]; STOPPED: string };
+  for (const en of [...VIEW_WORDS, STOPPED]) {
+    assert.ok(DE_SERVER[en], `the tour has ${en}`);
+    assert.equal(tr('de', en), DE_SERVER[en], en);
+  }
 });

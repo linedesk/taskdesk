@@ -288,6 +288,63 @@ const DE = {
     'Die Einrichtungsseite auf der Website zeigt dasselbe. Das Token steht im Teil nach #, den nie ein Server sieht.',
   'Copy the link': 'Link kopieren',
   'Stop watching': 'Nicht mehr verfolgen',
+  // viewOf's titles, bodies and step labels (setupclaim.cjs), as the tour shows them: the German of web/i18n/de/server.ts
+  'This setup report changed its server': 'Dieser Einrichtungsbericht hat seinen Server gewechselt',
+  'The server deleted its setup report': 'Der Server hat seinen Einrichtungsbericht gelöscht',
+  'A newer report names another server than the first one did, so Taskdesk stopped watching it. Someone else may have your setup token (it is in the user data). Join only with a code you make on your server: sudo taskdesk-join':
+    'Ein neuerer Bericht nennt einen anderen Server als der erste, deshalb verfolgt Taskdesk ihn nicht mehr. Vielleicht hat jemand anderes dein Einrichtungs-Token (es steht in den User Data). Tritt nur mit einem Code bei, den du auf deinem Server erstellst: sudo taskdesk-join',
+  'It does that once the first device joined, or when the token ran out. Make a join code on the server with: sudo taskdesk-join':
+    'Das macht er, sobald das erste Gerät beigetreten ist oder das Token abgelaufen ist. Erstell auf dem Server einen Beitrittscode mit: sudo taskdesk-join',
+  'Waiting for your server': 'Warte auf deinen Server',
+  'Your server reports here once it has started and downloaded the installer, usually a minute or two after you created it. (Once your first device joined, the server deletes its report, and this stays empty.)':
+    'Dein Server meldet sich hier, sobald er gestartet ist und den Installer geladen hat, meist ein, zwei Minuten nach dem Erstellen. (Sobald dein erstes Gerät beigetreten ist, löscht der Server seinen Bericht, und hier bleibt es leer.)',
+  'Setting up your server': 'Dein Server wird eingerichtet',
+  'This release cannot report its setup': 'Diese Version kann ihre Einrichtung nicht melden',
+  'This setup token has expired': 'Dieses Einrichtungs-Token ist abgelaufen',
+  'It lives 48 hours. Make a join code on the server with: sudo taskdesk-join':
+    'Es gilt 48 Stunden. Erstell auf dem Server einen Beitrittscode mit: sudo taskdesk-join',
+  'Your device joined the server': 'Dein Gerät ist dem Server beigetreten',
+  'The setup is finished. This token no longer works.': 'Die Einrichtung ist fertig. Dieses Token funktioniert nicht mehr.',
+  'The setup stopped: {what}': 'Die Einrichtung ist stehen geblieben: {what}',
+  'Your server is ready': 'Dein Server ist bereit',
+  'Join it with the code below. It works once, for one device.': 'Tritt mit dem Code unten bei. Er funktioniert einmal, für ein Gerät.',
+  'The last join code ran out. A fresh one comes within a few minutes.':
+    'Der letzte Beitrittscode ist abgelaufen. Ein neuer kommt in ein paar Minuten.',
+  'The server started': 'Der Server ist gestartet',
+  'Taskdesk’s code': 'Der Code von Taskdesk',
+  'Install (10 to 15 minutes)': 'Installation (10 bis 15 Minuten)',
+  'The Taskdesk network and its certificate': 'Das Taskdesk-Netzwerk und sein Zertifikat',
+  'You, the first person': 'Du, die erste Person',
+  'Firewall and automatic updates': 'Firewall und automatische Updates',
+  // The setup watch's notification when the window is not in front (main.cjs onJoin)
+  'Your Taskdesk server is ready': 'Dein Taskdesk-Server ist bereit',
+  'Taskdesk asks once, then joins it.': 'Taskdesk fragt einmal nach und tritt dann bei.',
+  'Open Taskdesk to join it.': 'Öffne Taskdesk, um beizutreten.',
+  // A server this app created (main.cjs: cloudItems, askCreated, createdNotice; the setup page's line under its title)
+  'Created at {provider}': 'Erstellt bei {provider}',
+  'as {name}': 'als {name}',
+  '{price} a month': '{price} im Monat',
+  'To delete it later: Delete This Server in the app’s menu.': 'Zum Löschen später: „Diesen Server löschen“ im Menü der App.',
+  'Server at {provider} Not Joined ({server})…': 'Server bei {provider} nicht beigetreten ({server}) …',
+  'Unfinished Server Creation at {provider}…': 'Unfertige Servererstellung bei {provider} …',
+  'Delete This Server at {provider}…': 'Diesen Server bei {provider} löschen …',
+  'Open {provider}': '{provider} öffnen',
+  'Delete this server at {provider}?': 'Diesen Server bei {provider} löschen?',
+  'Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {provider} stops billing it.':
+    'Taskdesk löscht ihn nicht für dich. Das öffnet den Server „{server}“ in der Konsole von {provider}, wo du ihn löschst. Alles darauf (Aufgaben, Dateien, Anmeldungen) geht mit, und {provider} berechnet ihn nicht mehr.',
+  'I deleted it': 'Ich habe ihn gelöscht',
+  'A server Taskdesk created at {provider} is not joined: {server}': 'Taskdesk hat bei {provider} einen Server erstellt, dem dieser Computer noch nicht beigetreten ist: {server}',
+  'Created {time}, id {id}. {provider} bills it until you delete it. Join it from the setup page, or delete it in {provider}’s console.':
+    'Erstellt {time}, ID {id}. {provider} berechnet ihn, bis du ihn löschst. Tritt ihm über die Einrichtungsseite bei oder lösche ihn in der Konsole von {provider}.',
+  'Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.':
+    'Sein Einrichtungsskript „Taskdesk setup …“ (es enthält ein Einrichtungs-Token) ist vielleicht noch in deinem Hostinger-Konto: Lösche es unter VPS › Settings › Post-install scripts.',
+  'Yes, it is deleted': 'Ja, er ist gelöscht',
+  'Forget the server {server} at {provider}?': 'Den Server {server} bei {provider} vergessen?',
+  'Only when you deleted it in the console: Taskdesk then stops reminding you of it.': 'Nur wenn du ihn in der Konsole gelöscht hast: Taskdesk erinnert dich dann nicht mehr daran.',
+  'Open Create my server': '„Meinen Server erstellen“ öffnen',
+  'A server creation at {provider} did not finish': 'Eine Servererstellung bei {provider} wurde nicht abgeschlossen',
+  'It may have made a server that {provider} bills. Create my server checks for it first with a {provider} token and never makes a second one; or check {provider}’s console.':
+    'Dabei ist vielleicht ein Server entstanden, den {provider} berechnet. „Meinen Server erstellen“ sucht zuerst mit einem {provider}-Token danach und erstellt nie einen zweiten; oder sieh in der Konsole von {provider} nach.',
   'Server {where}': 'Server {where}',
   reachable: 'erreichbar',
   'not reachable': 'nicht erreichbar',

@@ -5,8 +5,38 @@
 // the server is ever put into the page.
 
 const ACTION = 'taskdesk-setup://';
-// Texts in the person's language (i18n.cjs). The server's own words (setupclaim.cjs viewOf, shared with the website) stay.
+// Texts in the person's language (i18n.cjs), viewOf's titles and step labels too (VIEW_WORDS, as the tour); the lines the
+// server reports itself stay as they came.
 const { t: L, esc, getLang } = require('./i18n.cjs');
+
+// The words of setupclaim.cjs viewOf (titles, bodies, step labels; not the server's own report lines): the tour shows
+// them translated (web's serverText, web/i18n/de/server.ts), so this page does too, with the same German from i18n.cjs
+// (web/i18n-server.test.ts checks both). A failed step's title is STOPPED with the step's label.
+const VIEW_WORDS = [
+  'This setup report changed its server',
+  'The server deleted its setup report',
+  'A newer report names another server than the first one did, so Taskdesk stopped watching it. Someone else may have your setup token (it is in the user data). Join only with a code you make on your server: sudo taskdesk-join',
+  'It does that once the first device joined, or when the token ran out. Make a join code on the server with: sudo taskdesk-join',
+  'Waiting for your server',
+  'Your server reports here once it has started and downloaded the installer, usually a minute or two after you created it. (Once your first device joined, the server deletes its report, and this stays empty.)',
+  'Setting up your server',
+  'This release cannot report its setup',
+  'This setup token has expired',
+  'It lives 48 hours. Make a join code on the server with: sudo taskdesk-join',
+  'Your device joined the server',
+  'The setup is finished. This token no longer works.',
+  'Your server is ready',
+  'Join it with the code below. It works once, for one device.',
+  'The last join code ran out. A fresh one comes within a few minutes.',
+  'The server started',
+  'Taskdesk’s code',
+  'Install (10 to 15 minutes)',
+  'The Taskdesk network and its certificate',
+  'You, the first person',
+  'Firewall and automatic updates',
+  'Your join code',
+];
+const STOPPED = 'The setup stopped: {what}';
 
 function setupPage(model) {
   const json = JSON.stringify(model).replace(/</g, '\\u003c');
@@ -16,6 +46,8 @@ function setupPage(model) {
     server: L('Server {where}'), reachable: L('reachable'), unreachable: L('not reachable'), checking: L('checking'),
     open: L('Open {ports} in the firewall in front of the server ({name}):'), join: L('Join {host}'), joinNow: L('Join now'),
     joining: L('Joining…'), until: L('valid until {time}'),
+    view: Object.fromEntries(VIEW_WORDS.map((k) => [k, L(k)])), stoppedEn: STOPPED, stopped: L(STOPPED),
+    madeAt: L('Created at {provider}'), madeAs: L('as {name}'), madePrice: L('{price} a month'), madeDelete: L('To delete it later: Delete This Server in the app’s menu.'),
   }).replace(/</g, '\\u003c');
   const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Taskdesk · Set up a new server')}</title><style>
   :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --soft:#f1eeea; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
@@ -101,20 +133,23 @@ function setupPage(model) {
   const W = ${words};
   const $ = (id) => document.getElementById(id);
   const go = (a) => { location.href = ${JSON.stringify(ACTION)} + a; };
+  // viewOf's words in the page's language, as the tour shows them; anything else (the server's report lines) as it came.
+  const pre = W.stoppedEn.split('{what}')[0];
+  const tx = (s) => (!s ? s : Object.prototype.hasOwnProperty.call(W.view, s) ? W.view[s] : s.startsWith(pre) ? W.stopped.replace('{what}', () => tx(s.slice(pre.length))) : s);
   function render() {
     $('start').hidden = m.mode !== 'start';
     $('watch').hidden = m.mode !== 'watch';
     $('serr').hidden = !m.error; $('serr').textContent = m.error || '';
     if (m.mode !== 'watch') return;
     const v = m.view || {};
-    $('t').textContent = v.title || ''; $('b').textContent = v.body || ''; $('b').hidden = !v.body;
+    $('t').textContent = tx(v.title) || ''; $('b').textContent = tx(v.body) || ''; $('b').hidden = !v.body;
     $('werr').hidden = !v.error; $('werr').textContent = v.error || '';
     $('steps').innerHTML = '';
     $('steps').hidden = !(v.steps || []).length;
     for (const s of v.steps || []) {
       const li = document.createElement('li'); li.className = s.status;
       li.append(document.createElement('i'));
-      const d = document.createElement('div'); d.textContent = s.label;
+      const d = document.createElement('div'); d.textContent = tx(s.label);
       if (s.text && s.status !== 'pending') { const sm = document.createElement('small'); sm.textContent = s.text; d.append(sm); }
       li.append(d); $('steps').append(li);
     }
@@ -138,7 +173,7 @@ function setupPage(model) {
     $('tcloud').setAttribute('aria-pressed', String(tab === 'cloud')); $('tbash').setAttribute('aria-pressed', String(tab === 'bash'));
     $('ud').hidden = !m.cloud || !!m.made;
     $('made').hidden = !m.made;
-    if (m.made) $('made').textContent = 'Created at ' + m.made.providerName + (m.made.name ? ' as ' + m.made.name : '') + (m.made.ip ? ' · ' + m.made.ip : '') + (m.made.price ? ' · ' + m.made.price + ' a month' : '') + '. To delete it later: Delete This Server in the app’s menu.';
+    if (m.made) $('made').textContent = W.madeAt.replace('{provider}', m.made.providerName) + (m.made.name ? ' ' + W.madeAs.replace('{name}', m.made.name) : '') + (m.made.ip ? ' · ' + m.made.ip : '') + (m.made.price ? ' · ' + W.madePrice.replace('{price}', m.made.price) : '') + '. ' + W.madeDelete;
   }
   window.tdSetup = (next) => { const first = m.mode !== next.mode; m = next; render(); if (first && m.mode === 'watch') $('ud').open = !!m.fresh; };
   $('new').onclick = () => go('new');
@@ -174,4 +209,4 @@ function parseAction(url) {
   return { action: action.replace(/\/+$/, ''), params: new URLSearchParams(query) };
 }
 
-module.exports = { ACTION, setupPage, parseAction };
+module.exports = { ACTION, setupPage, parseAction, VIEW_WORDS, STOPPED };
