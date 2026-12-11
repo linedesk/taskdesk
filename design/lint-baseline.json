@@ -54,7 +54,7 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 9
+    "button-raw": 4
   },
   "web/Browser.tsx": {
     "button-raw": 4,
@@ -99,19 +99,16 @@
     "dialog-raw": 1
   },
   "web/HireBot.tsx": {
-    "button-raw": 5,
-    "dialog-raw": 1
+    "button-raw": 3
   },
   "web/ImportComputer.tsx": {
     "part-class": 1
   },
   "web/InboxPage.tsx": {
-    "btn-class": 3,
-    "button-raw": 3
+    "button-raw": 2
   },
   "web/Issues.tsx": {
-    "btn-class": 1,
-    "button-raw": 6,
+    "button-raw": 2,
     "color-raw": 2,
     "svg-inline": 4
   },
@@ -255,7 +252,7 @@
     "button-raw": 3
   },
   "web/Todos.tsx": {
-    "button-raw": 6
+    "button-raw": 4
   },
   "web/UpdateProgress.tsx": {
     "btn-class": 1
@@ -353,12 +350,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 139,
+    "color-raw": 138,
     "css-unset": 12,
     "font-size-raw": 23,
     "radius-raw": 129,
     "selector-dup": 10,
-    "styles-rule": 2623,
+    "styles-rule": 2607,
     "z-index-raw": 35
   }
 }
