@@ -2,6 +2,7 @@
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
 import type { Issue, IssueFields } from './api.ts';
+import { dueAt } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
@@ -190,7 +191,7 @@ type Ranked = Sortable & { status?: string };
 /** One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order); 0 on a tie. */
 function fieldCompare(f: OrderField, a: Ranked, b: Ranked): number {
   if (f === 'priority') return a.priority - b.priority;
-  if (f === 'due') return (a.due ?? '').localeCompare(b.due ?? '');
+  if (f === 'due') return dueAt(a.due!) - dueAt(b.due!);
   if (f === 'updated') return b.updatedAt - a.updatedAt;
   if (f === 'created') return b.at - a.at;
   if (f === 'title') return a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true });
