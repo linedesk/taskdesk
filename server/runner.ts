@@ -30,7 +30,7 @@ import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
-import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
+import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { jobZone, nextCron } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
@@ -414,7 +414,8 @@ export const isPlacing = (taskId: string): boolean => placing.has(taskId) || pla
 export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
   if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
   const person = task.owner ?? null;
-  const mode = useMacOf(getSettings(person).useMac);
+  const settings = getSettings(person);
+  const mode = useMacOf(settings.useMac);
   if (mode === 'off') return null;
   const mac = macPlace(person);
   if (!mac) return null;
@@ -422,7 +423,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
   const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
-  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there });
+  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
   const folder = await placementDeps.folder(person, task.cwd);
   const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);

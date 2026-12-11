@@ -1,12 +1,11 @@
 # Dev servers
 
-Taskdesk runs the dev servers a project names in `.claude/launch.json`. The preview pane can then start or restart a
+Taskdesk runs the dev servers a project names in `.taskdesk/launch.json` (and also reads `.claude/launch.json` as a fallback for existing repos). The preview pane can then start or restart a
 page's server in one click, without an agent turn, and a server does not end when the agent's work ends.
 
 ## The file
 
-`.claude/launch.json` in the task's folder (or the top folder of its git repository), the same format other coding
-tools read:
+`.taskdesk/launch.json` in the task's folder (or the top folder of its git repository; `.claude/launch.json` is also read as a fallback):
 
 ```json
 {

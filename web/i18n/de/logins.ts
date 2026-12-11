@@ -538,13 +538,33 @@ export const DE_LOGINS: Record<string, string> = {
   "I'm closing my {cw}": 'Ich klappe meinen {cw} zu',
   'New tasks always start on this server': 'Neue Aufgaben starten immer auf diesem Server',
   'When the server is busy': 'Wenn der Server ausgelastet ist',
-  'A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer than 3 tasks there)':
-    'Eine neue Aufgabe oder eine Nachricht an eine ruhende Aufgabe geht an deinen Computer, solange der Server ausgelastet ist (CPU 5 Min. über 80 %, unter 20 % Speicher frei) und dein Computer Platz hat (CPU und Speicher unter 80 %, weniger als 3 Aufgaben dort)',
+  'A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer tasks there than your limit)':
+    'Eine neue Aufgabe oder eine Nachricht an eine ruhende Aufgabe geht an deinen Computer, solange der Server ausgelastet ist (CPU 5 Min. über 80 %, unter 20 % Speicher frei) und dein Computer Platz hat (CPU und Speicher unter 80 %, weniger Aufgaben dort als dein Limit)',
   'Prefer my computer': 'Meinen Computer bevorzugen',
   'New tasks and messages to idle tasks go to your computer whenever it has room': 'Neue Aufgaben und Nachrichten an ruhende Aufgaben gehen an deinen Computer, wann immer er Platz hat',
   '{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U':
     '{tip}. Bots, Workflows, Browserarbeit und Ordner mit nicht gepushter Arbeit bleiben auf diesem Server · U',
   'Use my {cw} for tasks': 'Meinen {cw} für Aufgaben nutzen',
+  'Tasks on my {cw} at once': 'Aufgaben gleichzeitig auf meinem {cw}',
+  'Task limit on my {cw}': 'Aufgabenlimit auf meinem {cw}',
+  'No limit': 'Kein Limit',
+  'No task-count limit on your {cw}; its CPU and memory are still checked · − + 0':
+    'Kein Limit für die Aufgabenanzahl auf deinem {cw}; CPU und Speicher werden weiter geprüft · − + 0',
+  'When this many of your tasks work on your {cw}, new ones stay on this server or wait for room. Its CPU and memory are checked too · − + 0':
+    'Wenn so viele deiner Aufgaben auf deinem {cw} arbeiten, bleiben neue auf diesem Server oder warten auf Platz. CPU und Speicher werden auch geprüft · − + 0',
+  'Tasks on my computer at once: {n}': 'Aufgaben gleichzeitig auf meinem Computer: {n}',
+  'Tasks on my computer at once: no limit': 'Aufgaben gleichzeitig auf meinem Computer: kein Limit',
+  'Tasks on my computer at once: no limit.': 'Aufgaben gleichzeitig auf meinem Computer: kein Limit.',
+  'No task-count limit; its CPU and memory are still checked': 'Kein Limit für die Aufgabenanzahl; CPU und Speicher werden weiter geprüft',
+  'Tasks on my computer at once: more': 'Aufgaben gleichzeitig auf meinem Computer: mehr',
+  'Tasks on my computer at once: fewer': 'Aufgaben gleichzeitig auf meinem Computer: weniger',
+  'Tasks on my computer at once: {n}.': 'Aufgaben gleichzeitig auf meinem Computer: {n}.',
+  'Its CPU and memory are checked too': 'CPU und Speicher werden auch geprüft',
+  'At least 1': 'Mindestens 1',
+  'Tasks on my computer at once: fewer, more, or no limit': 'Aufgaben gleichzeitig auf meinem Computer: weniger, mehr oder kein Limit',
+  'Fewer': 'Weniger',
+  'Fewer · −': 'Weniger · −',
+  'More · +': 'Mehr · +',
   // Final sweep: web/pwapps.tsx app names
   "Apple Passwords": "Apple Passwörter",
   // web/Mac.tsx: a computer that waits for the OK in the sidebar
