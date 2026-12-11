@@ -78,7 +78,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
 import { agentSpec, antigravityModel, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -2045,7 +2045,7 @@ function codexEnv(useServiceKey: boolean) {
  *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
-  const key = readKeyFor(p.key, owner?.id ?? null);
+  const key = readSharedKeyFor(p, owner?.id ?? null).key;
   const env = codexEnv(!owner && !key);
   if (owner) {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
@@ -2053,6 +2053,8 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
     // Under the relay: the turn outlives a restart of the service (detach, codexReattach).
     if (relay) env.TASKDESK_CODEX_RELAY = '1';
+    const sharedFrom = !key ? sharedSourceUser(p, owner.id) : undefined;
+    if (sharedFrom) env.TASKDESK_CODEX_SHARED_FROM = sharedFrom;
   }
   // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
   const account = accountOf(p);
@@ -2605,11 +2607,14 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   if (isMultiplayer()) {
     const owner = taskOwner(task);
     if (run) run.unit = unit;
+    const provider = getProvider(task.provider);
     // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
-    const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
+    const secrets = agentKeyEnv(provider, task.owner ?? null);
     // Another Antigravity account (accountOf): the wrapper runs agy with the account's own HOME.
-    const account = accountOf(getProvider(task.provider));
-    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}) };
+    const account = accountOf(provider);
+    // Shared Antigravity sign-in from another member: the wrapper copies only the OAuth token into the owner's unit.
+    const sharedFrom = !secrets ? sharedSourceUser(provider, owner.id) : undefined;
+    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;

@@ -243,6 +243,7 @@ export type ProviderAccountGrant = { id: string; source: string; owner: string; 
 export type ProviderStatus = {
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
+  sharedFrom?: string;
   email?: string;
   emailReported?: boolean;
   id: string;

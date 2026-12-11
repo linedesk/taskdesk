@@ -364,7 +364,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
       ...(admin && p.accountGrants?.length ? [{ label: tr('Sharing'), run: () => setSharing((id) => id === p.id ? null : p.id) }] : []),
-      ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+      ...(!p.emailReported && !p.sharedFrom ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
       ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
       ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
@@ -394,7 +394,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => (
           <div className="mrow-form" key={g.id}>
             <span>{g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}</span>
-            {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account · task access pending') : tr('Private account')}</span>}
+            {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
             {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
               <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
                 {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
