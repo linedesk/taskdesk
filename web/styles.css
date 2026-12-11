@@ -137,15 +137,7 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 .msg-mode { display: block; font-size: var(--fs-2xs); color: var(--ink-faint); text-align: right; margin-top: 2px; }
 /* Voice messages (Voice.tsx): the recorder in the box and the voice bubble in the chat. */
 .composer textarea[hidden] { display: none; }
-.voice-bar { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 0 6px; }
-.voice-bar .voice-bin { color: var(--danger); }
-.voice-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; animation: voice-blink 1s steps(2, start) infinite; }
-@keyframes voice-blink { to { opacity: 0.25; } }
-.voice-clock { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ink); min-width: 34px; }
-.voice-wave { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
-.voice-wave i { flex: none; width: 3px; border-radius: 2px; background: var(--ink-muted); transition: height 80ms linear; }
 .voice-tip { font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; }
-.voice-error { font-size: var(--fs-xs); color: var(--danger); padding: 0 0 6px; }
 .msg-user.voice { min-width: 220px; }
 /* A reply's quote (quote.ts), like WhatsApp's: a bar on the left, whose message, its first lines. In a message a click
    jumps to the quoted message; in the reply box it has an × (esc). */
@@ -1963,10 +1955,13 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .chat-foot .composer .send { width: 48px; height: 48px; }
   .phone .chat-foot .composer .send svg { width: 20px; height: 20px; }
   /* Nothing to send: the mic takes the place of the send button (as in WhatsApp); with text, the send button. */
-  .phone .chat-foot .composer:has(.send:disabled) .composer-btns { display: none; }
+  .phone .chat-foot .composer .composer-btns .send:disabled { display: none; }
+  .phone .chat-foot .composer .composer-btns .dev-only { display: none; }
   .phone .chat-foot .composer:has(.send:not(:disabled):not(.stop)) .voice-mic { display: none; }
   .phone .chat-foot .composer:has(.voice-bar) textarea { display: none; }
-  .phone .chat-foot .composer .voice-bar { order: 2; flex: 1; flex-basis: auto; min-height: 48px; padding: 0 12px; border-radius: 24px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  .phone .chat-foot .composer:has(.voice-bar) .composer-btns { flex: 1; min-width: 0; }
+  .phone .chat-foot .composer .voice-bar { flex: 1; width: auto; height: 48px; padding: 0 4px 0 6px; border-radius: 24px; background: var(--surface); }
+  .phone .chat-foot .composer .voice-pill .send.voice-done { width: 40px; height: 40px; }
 
   /* New task */
   .phone .phone-new-head { display: flex; align-items: center; gap: 4px; padding: env(safe-area-inset-top) 6px 0 2px; min-height: 52px; border-bottom: 0.5px solid var(--line); }
