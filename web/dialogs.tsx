@@ -199,6 +199,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],
     ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
+    ['⇧D, − + 0', 'Tasks on my computer at once: fewer, more, or no limit'],
     ['⇧D, W', 'Show or hide what ran on my computer'],
     ...(server ? ([['⇧D, I', 'Import from your computer: connectors, keys, memory and rules']] as [string, string][]) : []),
     ['⇧I', 'Connect phone'],
