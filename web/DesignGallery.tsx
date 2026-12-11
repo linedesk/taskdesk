@@ -80,7 +80,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
   // Esc goes back (Page.tsx), unless the example dialog or a field has it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || inOverlay(e)) return;
+      if (e.key !== "Escape" || inOverlay(e)) return;
       if (dialog) return setDialog(false);
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea")) return;
       onBack();
