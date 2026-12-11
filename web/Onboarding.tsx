@@ -8,12 +8,12 @@
 // From ⌘K › Welcome tour: optional computer permissions, then the three cards and tips. (No shortcut practice.)
 import { Button } from "./ui/parts.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type CuaPermissions, type InstallItem, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
+import { api, type InstallItem, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel, TOUR_MODEL_NEXT } from './TourModel.tsx';
 import { InstallList } from './TourInstall.tsx';
-import { AllowMac, canAllowMac, cuaState } from './AllowMac.tsx';
+import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { accessShown } from './tourcua.ts';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
 import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
@@ -161,20 +161,12 @@ export function Onboarding({
   const installReady = !!inst?.ready;
   // The answer of the 'computer' screen (null: not picked yet; Enter takes the preselected yes). No: no permissions screen.
   const [cu, setCu] = useState<boolean | null>(null);
-  // Whether this computer's service knows Cua Driver ('none': the desktop app on a server). Without it the
-  // permissions screen is left out (accessShown in tourcua.ts): it could only say Cua Driver is not here.
-  const [cuaHere, setCuaHere] = useState<CuaPermissions | 'none' | null>(null);
-  useEffect(() => {
-    if (screen !== 'computer') return;
-    let live = true;
-    cuaState()
-      .then((c) => live && setCuaHere(c))
-      .catch(() => live && setCuaHere('none'));
-    return () => {
-      live = false;
-    };
-  }, [screen]);
   const server = setup?.mode === 'server';
+  // Whether this computer's service can set Cua Driver up ('none': the desktop app on a server, whose service is not a
+  // Mac). Without it the permissions screen is left out (accessShown in tourcua.ts): it could only say Cua Driver is
+  // not here. From the mode, not GET /api/mac-permissions: Cua Driver is not run before the yes (its status check
+  // makes macOS attribute app access to Taskdesk, and that notice came in the middle of the tour).
+  const cuaHere = server ? ('none' as const) : null;
   // Server-wide setup (/etc/taskdesk/env) is the admin's; an older server without caps: as before.
   const admin = setup?.caps?.admin !== false;
 

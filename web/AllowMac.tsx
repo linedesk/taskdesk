@@ -27,8 +27,7 @@ const previewApp: App = {
   },
 };
 const app = (): App | undefined => (preview ? previewApp : (window as Window & { taskdeskApp?: App }).taskdeskApp);
-/** Cua Driver's state from this computer's service (the preview's sample in the preview); fails where there is none. */
-export const cuaState = (): Promise<CuaPermissions> => (preview ? Promise.resolve({ ...sampleCua }) : api.macPermissions());
+const cuaState = (): Promise<CuaPermissions> => (preview ? Promise.resolve({ ...sampleCua }) : api.macPermissions());
 // Cua Driver's switches: the desktop app's drag helper next to System Settings (askPermission('cua'), the panel with
 // CuaDriver.app to drag into the list); without it (no helper, Cua Driver not on this computer) Cua Driver's own guide.
 const cuaAllow = async (): Promise<CuaPermissions> => {
