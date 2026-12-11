@@ -5748,15 +5748,16 @@ export function App() {
             </div>
             <div className="sched-strip-acts">
               {!panel && (
-                <button type="button" className="sched-strip-btn" onClick={() => setPanel(true)}>
+                <Button size="sm" variant="outline" onClick={() => setPanel(true)}>
                   {tr("Details")}
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
-                className="sched-strip-btn stop"
+              <Button
+                size="sm"
+                variant="outline"
+                className="sched-strip-stop"
                 disabled={!isMine(task)}
-                data-tip={tr("Stop all scheduled runs on this task")}
+                tip={tr("Stop all scheduled runs on this task")}
                 onClick={() =>
                   !denied(task, "schedule") &&
                   void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
@@ -5766,7 +5767,7 @@ export function App() {
                 }
               >
                 {tr("Stop schedule")}
-              </button>
+              </Button>
             </div>
           </div>
         ) : null;
