@@ -37,7 +37,7 @@ export function whisperThreads(cores = os.availableParallelism()): number {
 // Words Whisper gets wrong without a hint. The prompt also sets the style: punctuation, German and English mixed.
 // Add your own names and terms as "words": ["…"] in ~/.taskdesk/dictation.json (read at each service start).
 const BASE_VOCAB =
-  'Taskdesk, Linear, Claude, Claude Code, Opus, Sonnet, Haiku, PR, Pull Request, Merge, Staging, Deploy, Sentry, Slack, Electron, TypeScript, API, MCP, CLI, Repo, Branch, Commit';
+  'Taskdesk, Linear, Claude, Claude Code, Opus, Sonnet, Haiku, OpenAI, Whisper, PR, Pull Request, Merge, Staging, Deploy, Sentry, Slack, Electron, TypeScript, API, MCP, CLI, Repo, Branch, Commit, Preview, Bug, Default';
 function ownWords(): string[] {
   try {
     const w = (JSON.parse(fs.readFileSync(path.join(os.homedir(), '.taskdesk', 'dictation.json'), 'utf8')) as { words?: unknown }).words;
@@ -587,6 +587,7 @@ let llmReady: Promise<void> | null = null;
 const CLEANUP_PROMPT = `You clean up dictated text before it is typed into a chat, an email or a document.
 Rules:
 - Keep the speaker's language: German stays German, English stays English, mixed stays mixed. Never translate.
+- Speakers often mix English words, technical terms and product names into non-English sentences (German, French, Spanish, Dutch, etc.), and speech recognition often mangles them phonetically ("Open-A" -> "OpenAI", "bei Default" -> "by default", "Poll Request" -> "Pull Request"). Restore clearly intended English words and terms to clean English spelling while keeping the rest of the sentence in the speaker's language.
 - Keep their words, tone and meaning. Do not summarize, shorten content, or add anything.
 - Remove filler words (ähm, äh, hm, also at the start, uh, um, you know), stutters, false starts and repeated words.
 - When the speaker corrects themselves ("nein, ich meine …", "sorry, …", "actually …"), keep only the corrected version.
@@ -604,6 +605,10 @@ const EXAMPLES: [string, string][] = [
   [
     'so um I think we should uh we should ship the the fix today and you know tell the team',
     'I think we should ship the fix today and tell the team.',
+  ],
+  [
+    'wir sollten den Poll Request für Open-A heute noch reinmergen und das bei Default testen',
+    'Wir sollten den Pull Request für OpenAI heute noch reinmergen und das by default testen.',
   ],
   [
     'also erstens die Rechnung schicken zweitens äh den Termin bestätigen und drittens Alex anrufen',

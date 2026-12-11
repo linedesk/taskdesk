@@ -3784,7 +3784,7 @@ export function App() {
         label: tr("Restart the preview's dev server"),
         group: "This task",
         keys: "⌥⇧R",
-        hint: tr("The server of .claude/launch.json the page in the preview belongs to"),
+        hint: tr("The project dev server this preview page belongs to"),
         when: !!task && showPreview && !task.incognito,
         run: () => window.dispatchEvent(new Event(DEV_RESTART)),
       },
