@@ -42,7 +42,13 @@ export function previewStopCommand(env: NodeJS.ProcessEnv = process.env): string
 
 /** What the task owner has paired: `computer` = the platform of their paired computer (macchannel.ts `computerPlatform`),
  *  null or missing = none, and then the agent hears nothing of a computer of theirs (no run_on_mac, no Mac). */
-export type AgentDevices = { computer?: ComputerPlatform | null; /** The Cua Driver connector its tasks get (computercua.ts). */ cua?: 'cua_mac' | 'cua_pc' | null };
+export type AgentDevices = {
+  computer?: ComputerPlatform | null;
+  /** The Cua Driver connector its tasks get (computercua.ts). */
+  cua?: 'cua_mac' | 'cua_pc' | null;
+  /** Retry server-browser captchas on the paired computer when online (settings.ts `captchaOnComputer`, default on). */
+  captchaOnComputer?: boolean;
+};
 
 /** The prompt's line about the person's paired computer; without one, that there is none (say "your computer"). Mac-only tools (`cua_mac`, the Mac's
  *  Chrome) and the macOS-builds-in-CI note only for a Mac; Cua Driver on a Windows PC or a Linux desktop is `cua_pc`. */
@@ -58,8 +64,17 @@ export function computerLine(n: string, devices: AgentDevices): string {
 /** The default order of tools: server first, then the person's computer, there the browser connection, then Cua Driver. */
 export function whereToWork(n: string, devices: AgentDevices = {}): string {
   if (!devices.computer) return '';
-  if (devices.computer !== 'mac') return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)} (\`run_on_mac\`). Never jump ahead without a reason you can name.`;
-  return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)}. 3) There, work in the browser through the browser connection (\`browser_mac\`, in the background; other agents may work in the same browser at once, so only touch the tabs your task needs and never close or navigate a tab you did not open or were not asked to use; it shows only the tabs you open. Need one of ${n}'s own tabs: list them with \`api\` \`GET /api/chromebridge/tabs\`, share only that one with \`POST /api/chromebridge/tabs/<id>/share\`, and \`DELETE\` the same path when done). 4) Only when the browser connection does not work, or the work is not in Chrome, use Cua Driver (\`cua_mac\`) computer use. Never jump ahead to a later step without a reason you can name.`;
+  const captchaFallback = devices.captchaOnComputer !== false;
+  if (devices.computer !== 'mac') {
+    const captchaNote = captchaFallback && devices.cua === 'cua_pc'
+      ? ` If the server browser hits a captcha or anti-bot check and ${n}'s ${computerName(devices.computer)} is online with \`cua_pc\` available, retry the page there before asking ${n} (many checks only appear for server IPs).`
+      : '';
+    return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)} (\`run_on_mac\`). Never jump ahead without a reason you can name.${captchaNote}`;
+  }
+  const captchaNote = captchaFallback
+    ? ` If the server browser hits a captcha or anti-bot check and ${n}'s Mac is online (with \`browser_mac\` available), retry the page on ${n}'s Mac in \`browser_mac\` before asking ${n} (many checks only appear for server IPs).`
+    : '';
+  return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)}. 3) There, work in the browser through the browser connection (\`browser_mac\`, in the background; other agents may work in the same browser at once, so only touch the tabs your task needs and never close or navigate a tab you did not open or were not asked to use; it shows only the tabs you open. Need one of ${n}'s own tabs: list them with \`api\` \`GET /api/chromebridge/tabs\`, share only that one with \`POST /api/chromebridge/tabs/<id>/share\`, and \`DELETE\` the same path when done). 4) Only when the browser connection does not work, or the work is not in Chrome, use Cua Driver (\`cua_mac\`) computer use. Never jump ahead to a later step without a reason you can name.${captchaNote}`;
 }
 
 /** Plain chat text is a normal reply; cards only for Needs you (ask_user) and Done (report_done). */
