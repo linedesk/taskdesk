@@ -136,7 +136,7 @@ if [ "$MODE" = local ]; then
   start td-dnf "$FEDORA" -v "$WORK/key.asc:/key.asc:ro"
   in_ td-dnf "
     printf '[check]\nname=check\nbaseurl=$base/rpm/\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///key.asc\nmetadata_expire=0\n' > /etc/yum.repos.d/check.repo
-    dnf install -y -q taskdesk >/dev/null" || fail "dnf install from the repository"
+    dnf install -y taskdesk" || fail "dnf install from the repository"
   rpm_ok td-dnf "$VA"
   ok "dnf installs $VA from the signed repository (package and repomd.xml checked)"
 
@@ -145,7 +145,7 @@ if [ "$MODE" = local ]; then
   in_ td-apt "for i in 1 2 3; do apt-get $APT update -qq && DEBIAN_FRONTEND=noninteractive apt-get $APT upgrade -y -qq >/dev/null && break; [ \$i = 3 ] && exit 1; sleep 20; done" || fail "apt upgrade"
   deb_ok td-apt "$VB"
   ok "apt upgrade: $VA → $VB"
-  in_ td-dnf "dnf upgrade -y -q --disablerepo=taskdesk --refresh taskdesk >/dev/null" || fail "dnf upgrade"
+  in_ td-dnf "dnf repoquery --repo check taskdesk || true; dnf upgrade -y --disablerepo=taskdesk --refresh taskdesk" || fail "dnf upgrade"
   rpm_ok td-dnf "$VB"
   ok "dnf upgrade: $VA → $VB"
   echo "All repository checks passed."
@@ -178,8 +178,9 @@ in_ td-dnf "
   [ -f /etc/yum.repos.d/taskdesk.repo ] || curl -fsSLo /etc/yum.repos.d/taskdesk.repo $SITE/linux/taskdesk.repo
   [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk ] || curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk $SITE/linux/taskdesk.asc
   # Without its key dnf would skip the repository and still exit 0; this makes it fail instead.
+  dnf repoquery --repo taskdesk taskdesk || true
   if rpm -q taskdesk >/dev/null; then cmd=upgrade; else cmd=install; fi
-  dnf \$cmd -y -q --refresh --setopt=taskdesk.skip_if_unavailable=False taskdesk >/dev/null" || fail "dnf from the real repository"
+  dnf \$cmd -y --refresh --setopt=taskdesk.skip_if_unavailable=False taskdesk" || fail "dnf from the real repository"
 rpm_ok td-dnf "$VB"
 ok "dnf: taskdesk $VB from $SITE/rpm/${PREV:+ (updated from $PREV)}"
 echo "All repository checks passed."
