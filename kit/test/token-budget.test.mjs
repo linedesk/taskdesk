@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { compactWindow, openTasks, parseTokens, rotationOn, runningAgents, scanTranscript } from '../lib/context.mjs'
 import { wantedAutoCompact } from '../lib/compact.mjs'
-import { claudeCommand, handoffBrief, shellQuote } from '../lib/status.mjs'
+import { claudeCommand, handoffBrief, handoffOpenBlock, handoffOpenFailure, shellQuote } from '../lib/status.mjs'
 import { toDeny } from '../lib/mcp.mjs'
 import { claudeMdFiles, memoryFile, missedCompactions } from '../lib/budget.mjs'
 import { contextReminder, contextStep, suggestMessage } from '../hooks/status-reminder.mjs'
@@ -175,6 +175,17 @@ test('handoff brief: one standard text, and a shell line that survives quoting',
   assert.equal(claudeCommand('go', "/a b/c'd"), `cd '/a b/c'\\''d' && claude 'go'`)
 })
 
+test('handoff --open names macOS off darwin and keeps an empty osascript error out of the parentheses', () => {
+  const cmd = `cd '/w' && claude 'go'`
+  assert.equal(handoffOpenBlock('darwin', cmd), null)
+  assert.equal(handoffOpenBlock('linux', cmd), `--open needs macOS (Terminal.app); run this yourself:\n${cmd}`)
+  assert.equal(handoffOpenBlock('win32', cmd), `--open needs macOS (Terminal.app); run this yourself:\n${cmd}`)
+  assert.equal(handoffOpenFailure(cmd, { stderr: '', error: { message: 'spawn osascript ENOENT' } }), `Could not open a Terminal window (spawn osascript ENOENT). Run it yourself:\n${cmd}`)
+  assert.equal(handoffOpenFailure(cmd, { stderr: '  User canceled.\n' }), `Could not open a Terminal window (User canceled.). Run it yourself:\n${cmd}`)
+  assert.equal(handoffOpenFailure(cmd, { stderr: '' }), `Could not open a Terminal window. Run it yourself:\n${cmd}`)
+  assert.doesNotMatch(handoffOpenFailure(cmd, {}), /\(\)/)
+})
+
 test('taskdesk handoff --brief / --command / --open', () => {
   const root = tmp()
   const kitHome = path.join(root, 'kit')
@@ -196,8 +207,27 @@ test('taskdesk handoff --brief / --command / --open', () => {
   r = kit('handoff', '--brief', '--command')
   assert.match(r.stdout, /^cd '.*' && claude 'Coordinator mode: /)
   r = kit('handoff', '--brief', '--open')
-  assert.equal(r.status, 0, r.stderr)
-  assert.match(fs.readFileSync(path.join(root, 'osa.log'), 'utf8'), /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+  const osaPath = path.join(root, 'osa.log')
+  const macOSMessage = /^--open needs macOS \(Terminal\.app\); run this yourself:\ncd '.*' && claude 'Coordinator mode: /
+  if (process.platform === 'darwin') {
+    assert.equal(r.status, 0, r.stderr)
+    const osa = fs.readFileSync(osaPath, 'utf8')
+    assert.match(osa, /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+    // The command above takes this machine, so a Mac never reaches the Linux stop. Call it with linux while the fake osascript stays on PATH: a skipped check would open Terminal.
+    const offMac = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { handoffCommand } from ${JSON.stringify(path.join(KIT, 'lib/status.mjs'))}
+      try { handoffCommand({ brief: true, open: true, platform: 'linux' }) }
+      catch (e) { console.log(e.message); process.exit(0) }
+      process.exit(1)
+    `], { cwd: root, env, encoding: 'utf8' })
+    assert.equal(offMac.status, 0, offMac.stderr)
+    assert.match(offMac.stdout, macOSMessage)
+    assert.equal(fs.readFileSync(osaPath, 'utf8'), osa)
+  } else {
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, macOSMessage)
+    assert.equal(fs.existsSync(osaPath), false)
+  }
   assert.notEqual(kit('handoff').status, 0, 'needs --brief')
   fs.rmSync(path.join(coord, 'HANDOFF.md'))
   r = kit('handoff', '--brief')

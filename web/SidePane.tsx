@@ -186,6 +186,7 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
                 type="button"
                 className="sp-fold"
                 aria-expanded={!shut}
+                aria-label={shut ? tr("Show the changes in {file}", { file: f.path }) : tr("Hide the changes in {file}", { file: f.path })}
                 onClick={() => setFolded((s) => {
                   const n = new Set(s);
                   if (n.has(f.path)) n.delete(f.path);
