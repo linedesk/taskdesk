@@ -1,4 +1,5 @@
-// Stop while a voice message is transcribed: the agent never acts on it, the chat keeps the words, the task stays stopped.
+// Stop while a voice message is transcribed: the transcription ends (as with Cancel), the agent never acts on it, the
+// bubble says Stopped (Transcribe again sends it), the task stays stopped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,7 +39,7 @@ process.env.TASKDESK_CLAUDE = sh;
 
 const store = await import('./store.ts');
 const voice = await import('./voice.ts');
-const { send, stop } = await import('./runner.ts');
+const { send, stop, retryVoiceMessage } = await import('./runner.ts');
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok: () => boolean, ms = 10_000) => {
@@ -63,12 +64,14 @@ const wav = (seconds: number) => {
   b.writeUInt32LE(data, 40);
   return b;
 };
-/** An idle task and a voice message to it whose transcription ends at `release()`. */
+/** An idle task and a voice message to it whose transcription ends at `release()` (or when it is aborted). */
 function voiceToIdle(said: string) {
   fs.writeFileSync(log, '');
   let release!: () => void;
   const slow = new Promise<void>((r) => (release = r));
-  voice._resetVoice(async () => {
+  const aborted: boolean[] = [];
+  voice._resetVoice(async (_wav, _lang, _person, signal) => {
+    signal.addEventListener('abort', () => aborted.push(true), { once: true });
     await slow;
     return said;
   });
@@ -77,30 +80,39 @@ function voiceToIdle(said: string) {
   const v = voice.saveVoice(wav(2), null);
   voice.claimVoice(v.id, t.id);
   const sending = send(t.id, '', 'continue', 'person', undefined, { voice: v });
-  return { id: t.id, sending, release };
+  return { id: t.id, sending, release, aborted };
 }
 const userEv = (id: string) => store.getEvents(id).find((e) => e.kind === 'user' && e.voice);
 const stoppedRows = (id: string) => store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
 
-test('Stop while a voice message is transcribed: no turn starts, the chat keeps the words, the task stays stopped', async () => {
-  const { id, sending, release } = voiceToIdle('please delete the build folder');
+test('Stop while a voice message is transcribed: the transcription ends, no turn starts, the bubble says Stopped, the task stays stopped', async () => {
+  const { id, sending, aborted } = voiceToIdle('please delete the build folder');
   await wait(200);
   assert.equal(store.getTask(id)?.status, 'working');
   stop(id);
-  release();
-  void sending;
-  await until(() => {
-    const e = userEv(id);
-    return e?.kind === 'user' && e.voice?.state === 'done';
-  });
+  await sending;
+  assert.deepEqual(aborted, [true], 'the engine was not stopped');
   const ev = userEv(id);
-  assert.ok(ev?.kind === 'user' && ev.voice?.state === 'done');
-  assert.equal(ev.text, 'please delete the build folder');
-  await wait(1500);
+  assert.ok(ev?.kind === 'user' && ev.voice?.state === 'failed');
+  assert.equal(ev.voice?.error, voice.STOPPED);
+  await wait(1000);
   assert.deepEqual(reads(), [], 'the agent read the message sent before Stop');
   assert.equal(store.getTask(id)?.status, 'input');
   assert.equal(store.getTask(id)?.pending, 'stopped');
   assert.equal(stoppedRows(id), 1);
+});
+
+test('Transcribe again after a Stop: the agent gets the whole voice message, as the first time', async () => {
+  const { id, sending, release } = voiceToIdle('please list the build folder');
+  await wait(200);
+  stop(id);
+  await sending;
+  release();
+  const ev = userEv(id)!;
+  assert.equal(retryVoiceMessage(id, ev.id), null);
+  assert.ok(await until(() => reads().length > 0), 'Transcribe again did not reach the agent');
+  assert.match(reads()[0], /please list the build folder/);
+  assert.doesNotMatch(reads()[0], /was transcribed again/, 'the agent never read it before');
 });
 
 test('a message typed after Stop, while the voice message is still transcribed, still runs, and the voice message is not sent as one', async () => {
