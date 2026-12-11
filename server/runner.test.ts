@@ -393,6 +393,39 @@ test('Send now works on non-Claude engines: stops the running step and delivers 
   }
 });
 
+test('answering a card while a non-Claude engine is still finishing its post-card turn hands off immediately without queuing', { timeout: 30_000 }, async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-card', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  const before = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+  writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  fs.writeFileSync(path.join(log, 'hang-codex'), '');
+  fs.rmSync(path.join(log, 'release-codex'), { force: true });
+  const starts = () => (fs.existsSync(path.join(log, 'codex-starts')) ? fs.readFileSync(path.join(log, 'codex-starts'), 'utf8').trim().split('\n') : []);
+  try {
+    const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-card', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    const first = send(cx.id, 'first', 'continue');
+    for (let i = 0; i < 200 && !starts().length; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(starts().length, 1);
+    // Simulate a card shown by the running turn before the agent finishes its closing step.
+    const ask = store.addEvent(cx.id, { kind: 'ask', question: 'Coffee or tea?', options: [{ label: 'Coffee' }, { label: 'Tea' }], links: [], commands: [] });
+    fs.writeFileSync(path.join(log, 'release-codex'), '');
+    await send(cx.id, 'Coffee', 'continue', 'person', ask.id, { person: 'sam' });
+    const answerEv = store.getEvents(cx.id).find((e) => e.kind === 'user' && e.text === 'Coffee');
+    assert.ok(answerEv && answerEv.kind === 'user' && !answerEv.queued, 'card answer is not left queued');
+    await first;
+    assert.ok(starts().length >= 2, 'post-card turn handed off immediately to the next turn');
+  } finally {
+    fs.writeFileSync(path.join(log, 'release-codex'), '');
+    for (const f of ['hang-codex', 'codex-starts']) fs.rmSync(path.join(log, f), { force: true });
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = before;
+  }
+});
+
 test('rewindPreview and rewind work on Antigravity (conversation rewind via session reset)', async () => {
   const { rewindPreview, rewind } = await import('./runner.ts');
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'agy-rw', kind: 'antigravity', name: 'Google Antigravity', models: [''] }]));
