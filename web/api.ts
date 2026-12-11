@@ -239,6 +239,8 @@ export type InboxSearchResult = { q: string; local: string[]; remote: InboxRemot
 export type InboxAuto = AutoDraft & { resolved?: { provider: string; model: string } | null };
 
 export type ProviderStatus = {
+  email?: string;
+  emailReported?: boolean;
   id: string;
   kind: ProviderKind;
   name: string;
@@ -592,6 +594,7 @@ const rawApi = {
   addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
   updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
   removeProvider: (id: string) => call('POST', `/api/providers/${id}/delete`, {}),
+  providerEmail: (id: string, email: string) => call('POST', `/api/providers/${id}/email`, { email }),
   providerKey: (id: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/key`, {}),
   /** Shared server: my own key for this provider (kept in the token store, never sent back). */
   setProviderKey: (id: string, value: string) => call<ProviderStatus>('POST', `/api/providers/${id}/key`, { value }),

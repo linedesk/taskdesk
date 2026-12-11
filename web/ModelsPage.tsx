@@ -1,3 +1,4 @@
+import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 // ⇧A on a shared server: Models. The head (Refresh, Add provider · A), then one short card with the general options:
 // the preferred model, how Automatic leans, and the priority of usage of the subscriptions (Your order or Most room
@@ -145,6 +146,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     document.addEventListener('pointerdown', away, true);
     return () => document.removeEventListener('pointerdown', away, true);
   }, [picker]);
+  const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
   const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; key: string; keyless: boolean; models: string } | null>(null);
@@ -284,7 +286,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
   const googleLogin = useAntigravitySignIn(providersChanged);
   useKeys((e) => {
-    if (adding || addKind || googleLogin.dialog) return false;
+    if (adding || addKind || emailFor || googleLogin.dialog) return false;
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
     if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
@@ -333,7 +335,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         logo={<Logo kind="claude" />}
         name={a.name}
         badges={st ? <Badge tone={st.tone || undefined}>{st.text}</Badge> : a.mayUse ? <Badge tone="ok">{tr('Ready')}</Badge> : null}
-        sub={[a.org, a.plan, a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : ''].filter(Boolean).join(' · ')}
+        sub={[a.email !== a.name ? a.email : null, a.org, a.plan, a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : ''].filter(Boolean).join(' · ')}
         note={a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined)}
         noteBad={!!a.problem}
         bars={a.mayUse && !a.problem && a.usage ? <OneBar wins={claudeWins(a.usage)} /> : undefined}
@@ -355,6 +357,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const st = providerState(p, limit);
     // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
+      ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
       ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
       ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
@@ -375,12 +378,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
           </>
         }
-        sub={p.name !== kindLabel && kindLabel ? tr(kindLabel) : undefined}
+        sub={[p.email, p.name !== kindLabel && kindLabel ? tr(kindLabel) : ''].filter(Boolean).join(' · ')}
         note={statusLine}
         noteBad={!p.ready}
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
+        {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
             <input

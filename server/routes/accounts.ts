@@ -8,7 +8,7 @@ import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
-import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
+import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
 import {
   reloginNow,
@@ -74,7 +74,8 @@ const addsDefault = (body: Record<string, unknown>) => {
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
   const limitedUntil = providerLimitedUntil(person, st.id);
-  return limitedUntil ? { ...st, limitedUntil } : st;
+  const email = st.email ?? providerEmail(getSettings(person).providerEmails?.[st.id]);
+  return { ...st, ...(email ? { email, emailReported: !!st.email } : {}), ...(limitedUntil ? { limitedUntil } : {}) };
 };
 
 /** Multiplayer account routes (people.json): owners, sharing, a person's order, adding an account with setup-token.
@@ -298,6 +299,17 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts[2] && method === 'POST') {
       const p = listProviders().find((x) => x.id === parts[2]);
       if (!p || p.id === 'claude') return json(res, 404, { error: 'No such provider' });
+      if (parts[3] === 'email' && parts.length === 4) {
+        if (mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+        const body = await readBody(req);
+        const email = typeof body.email === 'string' ? body.email.trim() : null;
+        if (email !== '' && !providerEmail(email)) return json(res, 400, { error: 'Enter a valid email address.' });
+        const providerEmails = { ...getSettings(ctx.person).providerEmails };
+        if (email) providerEmails[p.id] = email;
+        else delete providerEmails[p.id];
+        saveSettings({ providerEmails }, ctx.person);
+        return json(res, 200, { ok: true });
+      }
       if (parts[3] === 'authorize' && parts.length === 4 && p.kind === 'openrouter') {
         if (DEMO || ctx.via || (mp() && ctx.actor.kind !== 'person') || (!mp() && !caps.keychain)) {
           return json(res, 403, { error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' });

@@ -33,3 +33,5 @@ Adding a provider is one wizard (`web/ProviderWizard.tsx`, rules in `web/provide
 
 Account and provider routes register each sign-in terminal with its requester before returning its ID. The terminal WebSocket checks that owner on shared servers.
 Existing Antigravity accounts open the guided Google sign-in form from Models and the account switcher. The form uses the same link, code submission, and retry handling as the setup wizard.
+
+Provider account cards show the email returned by Codex account/read or stored by the Google CLI for the selected sign-in. Providers without a reported address can have an email label in the person's own settings. The reported address takes precedence.

@@ -22,7 +22,7 @@ import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys } from './ru
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
-import { accountLoginCommand, claudeConfigured } from './accounts.ts';
+import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
@@ -54,6 +54,8 @@ export type Model = { provider: string; id: string; label: string; options?: Opt
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
+  email?: string;
+  emailReported?: boolean;
   engine: Engine;
   /** What the provider's engine can do (engines.ts): the UI hides what is not there. */
   caps: EngineCaps;
@@ -764,9 +766,31 @@ export function agyRun(args: string[], person: string | null | undefined, timeou
   return cliRun('agy', agyBin(), args, person, timeout, env, account);
 }
 
+/** Only the display address leaves the CLI account's home. Shared servers read it as its owner. */
+export function providerEmail(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) ? value : undefined;
+}
+
+export async function googleAccountEmail(person: string | null | undefined, account?: string): Promise<string | undefined> {
+  const script = `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const home = process.env.TASKDESK_AGY_HOME || require('node:os').homedir();
+    try {
+      const file = path.join(home, '.gemini/antigravity-cli/antigravity-oauth-token');
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (data.token && typeof data.id_token_email === 'string') process.stdout.write(data.id_token_email);
+    } catch { process.exitCode = 1; }
+  `;
+  const r = perPerson()
+    ? await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 4000, undefined, account)
+    : await run(process.execPath, ['-e', script], 4000);
+  return r.ok ? providerEmail(r.out.trim()) : undefined;
+}
+
 /** Runs a short command of an engine's CLI as the person: on a shared server through the run-as wrapper (the person's
  *  own sign-in in their home), else this user with `bin`. */
-function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
+function cliRun(mode: 'agy' | 'codex' | 'pty', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
   if (!perPerson()) {
     if (account && mode === 'agy') return Promise.resolve({ ok: false, out: 'Another Antigravity account works on a shared Taskdesk server only.' });
     return bin ? run(bin, args, timeout, { ...(env ?? {}), ...(mode === 'codex' ? codexAccountEnv(account) : {}) }) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
@@ -1089,7 +1113,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
-  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
   const key = readKeyFor(p.key, person);
   if (p.kind === 'openrouter') {
     if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };
@@ -1121,8 +1145,12 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     if (problem) return { ...base, ready: false, status: problem };
     const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000, undefined, account);
     const ok = r.ok && !/not logged in/i.test(r.out);
-    const usage = ok ? await readCodexUsage(bin, person, 6_000, account) : [];
-    return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
+    const [usage, identity] = ok ? await Promise.all([
+      readCodexUsage(bin, person, 6_000, account),
+      codexRpc(bin, person, 'account/read', 6_000, account),
+    ]) : [[], null];
+    const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+    return { ...base, email, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
   }
   if (p.kind === 'acp') {
     const spec = agentSpec(p.agent);
@@ -1146,7 +1174,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
       agyModels.set(person ?? '', models);
       modelCache.delete(p.id);
       const usage = u.ok ? googleUsage(parseUsage(u.out)) : [];
-      return { ...base, ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login, ...(usage.length ? { usage } : {}) };
+      return { ...base, email: key ? undefined : await googleAccountEmail(person, account), ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login, ...(usage.length ? { usage } : {}) };
     }
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }

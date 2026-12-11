@@ -434,7 +434,7 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
           <Logo kind={logoKey({ kind: entry.kind, agent: entry.agent })} size={20} />
           <span className="wiz-entry-name">{status?.name ?? tr(entry.label)}</span>
           {status ? <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge> : <Spinner />}
-          <span className="wiz-status" role="status">{status ? serverText(status.status) : tr('Checking…')}</span>
+          <span className="wiz-status" role="status">{status ? [status.email, serverText(status.status)].filter(Boolean).join(' · ') : tr('Checking…')}</span>
         </div>
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}

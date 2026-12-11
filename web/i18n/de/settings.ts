@@ -1,5 +1,6 @@
 // German for the settings area of the UI (see web/i18n/de.ts). Keys are the English source strings.
 export const DE_SETTINGS: Record<string, string> = {
+  "Account email": "E-Mail-Adresse des Kontos",
   "1 model": "1 Modell",
   "choose a model": "Modell wählen",
   "{n} models": "{n} Modelle",
