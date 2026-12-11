@@ -112,9 +112,11 @@ fw_fix() {
   printf '%s\n' "${fix:-$def}"
 }
 
-# le_problem HOST IP LOG: the message for the person. A limit of Let's Encrypt is named as one; a connection error or
-# too many failed tries say plainly that 443/tcp is blocked from outside; when the log names no clear reason the
-# blocked port is still the first thing to check (a firewall in front of the server leaves no connection error in
+# le_problem HOST IP LOG: the message for the person. A limit of Let's Encrypt is named as one; a connection error
+# says plainly that 443/tcp is blocked from outside; too many failed tries name the pause they caused, which outlasts
+# the closed port: open now, the certificate comes by itself at the time Let's Encrypt names, else the steps (an install
+# run again right after opening 443/tcp reads this, #1362); when the log names no clear reason the blocked port is
+# still the first thing to check (a firewall in front of the server leaves no connection error in
 # Headscale's log, #1198). Every 443/tcp message ends in how to open it at this server's provider (fw_fix).
 le_problem() {
   local host="$1" ip="$2" log="$3" other when type fix
@@ -128,7 +130,7 @@ le_problem() {
       printf '%s\n' "A rate limit of Let's Encrypt stops the certificate for $host. Install again with another name, e.g. TASKDESK_MESH_HOST=$other, or wait${when:+ until $when}." ;;
     failedauth)
       fix="$(fw_fix)"
-      printf '%s\n' "$blocked Let's Encrypt could not reach it for a certificate for $host and paused new tries after 5 failed ones in an hour. $fix Headscale tries again by itself${when:+ after $when}." ;;
+      printf '%s\n' "Let's Encrypt could not reach this server on 443/tcp for a certificate for $host and paused new tries after 5 failed ones in an hour. If 443/tcp is open now, nothing else is needed: Headscale gets the certificate by itself${when:+ after $when}. If not, a firewall in front of the server (the provider's cloud firewall or security group, which ufw cannot see) lets nothing in. $fix" ;;
     connection)
       fix="$(fw_fix)"
       printf '%s\n' "$blocked Let's Encrypt could not reach it for a certificate for $host. $fix Headscale tries again by itself." ;;
