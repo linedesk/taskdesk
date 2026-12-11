@@ -13,11 +13,11 @@ import { channelName, type InboxSource } from "./inbox-rules.ts";
 import { SnippetBox, snippetPickerOpen, type SnippetApply } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
 import { RemindControl, sendTimed, TimePicker } from "./SendTiming.tsx";
-import type { Remind } from "./sendlater.ts";
+import { endAttempt, type Remind } from "./sendlater.ts";
 import { whenAt } from "./i18n.ts";
 
 const KEY = "inbox:compose";
-const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
+const COMPOSE_SCOPE = "compose";
 const readDraft = (): MailDraft | null => {
   try {
     const raw = localStorage.getItem(KEY);
@@ -99,9 +99,6 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const [draft, setDraft] = useState<MailDraft | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [posting, setPosting] = useState(false);
-  // One key per send attempt: the service answers a repeat with the first answer and never sends twice. After a send
-  // that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
-  const attempt = useRef(newKey());
   const [unsure, setUnsure] = useState<string | null>(null);
   // Send timing (SendTiming.tsx): "Remind me if no reply" (⌘⇧H) and Send later (⌘⇧↵).
   const [remind, setRemind] = useState<Remind | null>(null);
@@ -147,7 +144,9 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const send = (anyway = false, at?: number) => {
     if (!draft || posting) return;
     if (unsure && !anyway) return flash(tr("Check your Sent mail first: it may have gone out. Send anyway sends it again."));
-    if (anyway) (attempt.current = newKey(), setUnsure(null));
+    // One key per send attempt (`scope` in sendTimed): the service answers a repeat with the first answer and never
+    // sends twice. After a send that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
+    if (anyway) (endAttempt(COMPOSE_SCOPE), setUnsure(null));
     if (!draft.source) return flash(tr("Add a Gmail channel under Channels and style to send mail."));
     const bad = recipientsProblem(draft);
     if (bad) {
@@ -159,10 +158,9 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     setPosting(true);
     const clean = (v: string) => v.trim().replace(/,\s*$/, "");
     const who = clean(draft.to);
-    sendTimed({ kind: "compose", key: attempt.current, source: draft.source, body: { to: who, cc: clean(draft.cc), bcc: clean(draft.bcc), subject: draft.subject, text: draft.text }, sendAt: at, remind, what: tr("Sent {name}", { name: draft.subject.trim() ? `“${draft.subject.trim().slice(0, 40)}”` : who }), snapshot: { ...draft } }).then(
+    sendTimed({ kind: "compose", scope: COMPOSE_SCOPE, source: draft.source, body: { to: who, cc: clean(draft.cc), bcc: clean(draft.bcc), subject: draft.subject, text: draft.text }, sendAt: at, remind, what: tr("Sent {name}", { name: draft.subject.trim() ? `“${draft.subject.trim().slice(0, 40)}”` : who }), snapshot: { ...draft } }).then(
       (r) => {
         setPosting(false);
-        attempt.current = newKey();
         keepDraft(null);
         setDraft(null);
         setRemind(null);
@@ -170,10 +168,11 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
         else if (r.item.state === "sent") flash(tr("Sent to {who}", { who }));
         onSent?.(r.item.thread ?? null);
       },
-      (e: Error & { unsure?: boolean }) => {
+      (e: Error & { unsure?: boolean; network?: boolean }) => {
         setPosting(false);
         if (e.unsure || /^Not sure it went out/.test(e.message)) return setUnsure(e.message);
-        attempt.current = newKey();
+        // No answer: the service may have the send. The same key again returns it, never a second mail.
+        if (e.network) return flash(e.message);
         flash(tr("Not sent: {error}", { error: e.message }));
       },
     );
