@@ -73,7 +73,13 @@ has room for one VM at a time next to one emulator.
 ## To automate next
 
 - `promote.yml` opens the `changelog-vX.Y.Z` pull request itself, with `queue:hotfix`.
-- A platform choice in `promote.yml` (phones only, or server and desktop only) for "mobile first".
 - `desktop-release.yml`: retry the `spctl` check after notarization and `fail-fast: false` on the Mac matrix.
 - `appstore-release.mjs`: the reply and resubmission after an App Review question.
 - The password fill reaches sign-in forms in frames of another origin (#1432).
+
+## Select the release platforms
+
+Nightly beta and regular promotions ship server and desktop. After Janik approves a phone release, run a manual
+beta with `platforms=ios`, `platforms=android`, or `platforms=all`. Before promoting that beta to stable, check
+the selected builds are live on their public test tracks and that a new submission will not interrupt a store
+review. Promote the approved beta by commit when needed. See [Channels and promotion](RELEASING.md#channels-and-promotion).
