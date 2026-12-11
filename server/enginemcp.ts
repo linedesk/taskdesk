@@ -69,7 +69,7 @@ export function registerEngineServers(taskId: string, servers: Record<string, Sd
  * phone approval), and its connectors must stay.
  */
 export function dropEngineServers(taskId: string, owner?: object) {
-  if (owner && owners.has(taskId) && owners.get(taskId) !== owner) return;
+  if (owner && owners.get(taskId) !== owner) return;
   const old = sets.get(taskId);
   sets.delete(taskId);
   owners.delete(taskId);
