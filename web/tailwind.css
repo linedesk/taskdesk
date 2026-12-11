@@ -108,6 +108,10 @@
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   /* shadcn parts draw their borders in the border token unless they say otherwise. */
   [data-slot], [data-slot] * { border-color: var(--color-border); }
+  /* Fields take the page's font (browsers give <textarea> a monospace one); the parts' text-* utilities set the size. */
+  [data-slot=input], [data-slot=textarea] { font: inherit; }
+  /* A closed Collapsible stays in the page with `hidden`; a page's own `display` must not show it. */
+  [data-slot=collapsible-content][hidden] { display: none !important; }
 }
 
 /* z-index layers of the tokens (z-dropdown, z-popover, …). */
