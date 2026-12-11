@@ -233,6 +233,9 @@ function backOf(task: Task, from: Provider, to: Provider, until?: number): Task[
 export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
 /** Claude Code cannot resume the task's session: its transcript is gone (another user or machine, a cleaned folder). */
 export const SESSION_LOST = /No conversation found with session ID/i;
+/** The task's provider or place was removed in Settings (`providerOf`, `placeOf`): a setup state the person fixes by
+ *  picking another one, not a crash to retry, an error in the task or a Taskdesk bug to report (#1369). */
+export const SETUP_GONE = /^The (?:provider|place) "[^"]*" of this task was removed\./;
 /** Errors of the API or the network that pass by themselves. */
 export const TRANSIENT_ERROR =
   /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out)\b/i;
@@ -3595,6 +3598,14 @@ async function settleTurn(taskId: string, run: Run) {
   routeErrors(taskId, !!outcome.error);
   if (!outcome.error) await routeTurnDone(taskId);
   if (newerStarted(taskId, run)) return;
+  // The task's provider or place was removed (Settings › AI models › Remove, a removed place): like a task without a
+  // model, a plain line with the way on, and the task waits for the person; no Error, no retry, no bug report (#1369).
+  if (outcome.error && SETUP_GONE.test(outcome.error.trim())) {
+    crashTries.delete(taskId);
+    addEvent(taskId, { kind: 'status', text: outcome.error.trim() });
+    updateTask(taskId, { status: 'input', pending: 'reply' });
+    return;
+  }
   // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
   // not help and it is no Taskdesk bug to report. Say so and how to go on.
   if (outcome.error && !task.place && task.cwd && !fs.existsSync(task.cwd)) {

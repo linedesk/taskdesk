@@ -485,9 +485,10 @@ export function startReportTimers() {
 
 // ---------- offers ----------
 
-/** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins. */
+/** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins, a provider
+ *  or place the person removed (#1369). */
 export function notABug(text: string): boolean {
-  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed/i.test(text);
+  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed|of this task was removed/i.test(text);
 }
 
 const offered = new Map<string, number>();

@@ -193,9 +193,36 @@ test('an account its organization turned off is skipped: the task goes on with t
 test('other providers are refused in multiplayer', async () => {
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam' });
   await send(task.id, 'hi', 'continue');
-  // The provider is not configured here, so it is the removed-provider error; either way nothing ran.
+  // The provider is not configured here, so it is the removed-provider hint (#1369); either way nothing ran.
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
-  assert.equal(store.getTask(task.id)!.pending, 'error');
+  assert.equal(store.getTask(task.id)!.status, 'input');
+});
+
+test('a removed provider is a plain hint to pick another model: no Error, no retry, no bug report (#1369)', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'gone-provider', owner: 'sam' });
+  await send(task.id, 'hi', 'continue');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.status, 'input');
+  assert.equal(t.pending, 'reply', 'waits for the person in Needs you, not as Error');
+  const evs = store.getEvents(task.id);
+  const line = evs.find((e) => e.kind === 'status' && /of this task was removed/.test(e.text));
+  assert.ok(line?.kind === 'status' && /Pick another model/.test(line.text), 'a plain line with the way on');
+  assert.ok(!evs.some((e) => e.kind === 'error'), 'no red error line');
+  assert.ok(!evs.some((e) => e.kind === 'ask' && e.proposal?.kind === 'bug'), 'no bug report offer');
+  assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'nothing ran');
+});
+
+test('SETUP_GONE and notABug: a removed provider or place, not other errors (#1369)', async () => {
+  const { SETUP_GONE } = await import('./runner.ts');
+  const { notABug } = await import('./bugreport.ts');
+  const provider = 'The provider "openrouter" of this task was removed. Pick another model: ⌘K → Change the model of this task.';
+  const place = 'The place "box" of this task was removed. Pick another one: ⌘K → Run this task on….';
+  for (const e of [provider, place]) {
+    assert.ok(SETUP_GONE.test(e));
+    assert.ok(notABug(e));
+  }
+  assert.ok(!SETUP_GONE.test('Claude Code process exited with code 1'));
+  assert.ok(!SETUP_GONE.test('I noticed the provider "x" of this task was removed. earlier'), 'only the error itself');
 });
 
 test('a shared server: OpenRouter and Codex run as the owner with their own key as a secret', async () => {
