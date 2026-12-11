@@ -1,5 +1,5 @@
 // Dev servers (docs/devservers.md): Taskdesk itself starts, stops and restarts the dev servers a project names in
-// `.claude/launch.json` (the same file and format other coding tools read), so the preview pane's Start server
+// `.taskdesk/launch.json` (falling back to `.claude/launch.json` when present), so the preview pane's Start server
 // and Restart work in one click, without an agent turn, and the server does not end with the agent's work.
 // On a shared server each one runs as the task's owner in a unit of its own (the wrapper's mode dev, td-dev-*), which
 // outlives a restart of the service; on a computer or a single-person server it is a detached process group with a log
@@ -16,7 +16,7 @@ import { isServer } from './mode.ts';
 import { cleanEnv } from './env.ts';
 import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } from './runas.ts';
 import { getPlace, isMacPlace, isRemote } from './places.ts';
-import { previewCommand } from './prompts.ts';
+import { previewCommand, previewStopCommand } from './prompts.ts';
 
 export type DevConfig = {
   name: string;
@@ -195,9 +195,9 @@ async function serverHost(): Promise<string | null> {
 }
 
 const READ_MARK = '@@taskdesk-launch-root ';
-const READ_SCRIPT = `for d in "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null)"; do if [ -n "$d" ] && [ -f "$d/.claude/launch.json" ]; then printf '\\n${READ_MARK}%s\\n' "$d"; cat -- "$d/.claude/launch.json"; exit 0; fi; done; exit 3`;
+const READ_SCRIPT = `for d in "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null)"; do for f in .taskdesk/launch.json .claude/launch.json; do if [ -n "$d" ] && [ -f "$d/$f" ]; then printf '\\n${READ_MARK}%s\\n' "$d"; cat -- "$d/$f"; exit 0; fi; done; done; exit 3`;
 
-/** The task's `.claude/launch.json` (its folder, else the git top level) and the folder it is in; null when there is none. */
+/** The task's `.taskdesk/launch.json` (or `.claude/launch.json`, in its folder else git top level); null when there is none. */
 export async function readLaunch(task: Task): Promise<{ root: string; configs: DevConfig[]; errors: string[] } | null> {
   checkPlace(task);
   const owner = ownerOf(task);
@@ -219,7 +219,7 @@ export async function readLaunch(task: Task): Promise<{ root: string; configs: D
       child.stderr?.resume();
       const timer = setTimeout(() => child.kill(), 15_000);
       child.once('error', (e) => (clearTimeout(timer), reject(e)));
-      child.once('exit', () => (clearTimeout(timer), capped ? reject(new DevError(413, '.claude/launch.json is too large.')) : resolve(buf)));
+      child.once('exit', () => (clearTimeout(timer), capped ? reject(new DevError(413, 'launch.json is too large.')) : resolve(buf)));
     });
   } else {
     out = await new Promise<string>((resolve) => {
@@ -282,6 +282,19 @@ async function stopEntry(e: DevEntry) {
     await stopRunAs(e.unit).catch((err) => console.log(`[devservers] stop ${e.unit}: ${(err as Error).message}`));
   }
   drop(e.unit);
+  const unexpose = isServer() && e.port ? previewStopCommand() : null;
+  if (unexpose && e.port && !load().some((x) => x.port === e.port)) {
+    const cmd = `( ${unexpose.replaceAll('<port>', String(e.port))} ) >/dev/null 2>&1 </dev/null || true`;
+    const task = getTask(e.taskId);
+    const owner = isMultiplayer() && task?.owner ? getPerson(task.owner) : null;
+    if (owner) {
+      const child = runAs(owner, 'pty', ['-c', cmd], { cwd: e.root, unit: `td-devoff-${createHash('sha256').update(e.unit + Date.now()).digest('hex').slice(0, 12)}`, tmp: null });
+      child.stdout?.resume();
+      child.stderr?.resume();
+    } else if (!isMultiplayer()) {
+      execFile('/bin/bash', ['-c', cmd], { timeout: 10_000 }, () => {});
+    }
+  }
 }
 
 async function logsOf(e: DevEntry, lines = 200): Promise<string> {
@@ -314,7 +327,7 @@ export async function listDevServers(task: Task): Promise<{ root: string | null;
   const servers: DevServerView[] = [];
   for (const c of launch?.configs ?? []) {
     const e = mine.find((x) => x.name === c.name);
-    const on = e ? await running(e) : false;
+    const on = (e ? await running(e) : false) || (c.port ? await portAnswers(c.port, 200) : false);
     const port = (on && e?.port) || c.port || null;
     servers.push({ name: c.name, port, url: on && e ? e.url : devUrl(c, port ?? undefined, host), running: on, startedAt: on && e ? e.startedAt : null, configured: true });
   }
@@ -336,9 +349,9 @@ function withUnitLock<T>(unit: string, fn: () => Promise<T>): Promise<T> {
 /** Starts (or restarts) one dev server; waits until its port answers (up to `waitMs`). */
 export async function startDevServer(task: Task, name: string, waitMs = 45_000): Promise<{ ok: boolean; name: string; url: string | null; port: number | null; error?: string; log?: string }> {
   const launch = await readLaunch(task);
-  if (!launch) throw new DevError(404, 'This task\'s folder has no .claude/launch.json.');
+  if (!launch) throw new DevError(404, 'This task\'s folder has no .taskdesk/launch.json.');
   const c = launch.configs.find((x) => x.name === name);
-  if (!c) throw new DevError(404, `No dev server "${name}" in ${launch.root}/.claude/launch.json${launch.errors.length ? ` (${launch.errors.join('; ')})` : ''}.`);
+  if (!c) throw new DevError(404, `No dev server "${name}" in ${launch.root}/.taskdesk/launch.json${launch.errors.length ? ` (${launch.errors.join('; ')})` : ''}.`);
   const owner = ownerOf(task);
   const unit = devUnit(task.id, name);
   return withUnitLock(unit, async () => {
