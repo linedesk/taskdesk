@@ -6,7 +6,7 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
-import { Badge, Button, Notice, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Notice, Segmented, Select, Skeleton, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { uiLocale, t, useT, useTN } from "./i18n.ts";
 
@@ -95,7 +95,13 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
     return (
       <>
         <SetTitle title="WhatsApp" />
-        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
+        {error ? (
+          <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>
+        ) : (
+          <SetGroup>
+            <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+          </SetGroup>
+        )}
       </>
     );
   }
@@ -191,7 +197,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                 </div>
               ) : (
                 <div className="mrow wa-qr-box">
-                  <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt={tr("WhatsApp link QR code")} /> : <span className="skel-line w40" />}</div>
+                  <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt={tr("WhatsApp link QR code")} /> : <Skeleton shape="block" className="pair-qr-skel-lg" />}</div>
                   <ol className="wa-steps">
                     <li>{tr("On the phone with the number Taskdesk uses, open WhatsApp.")}</li>
                     <li>{tr("Settings › Linked devices › Link a device.")}</li>

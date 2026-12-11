@@ -283,6 +283,8 @@ export type ProviderStatus = {
   /** The provider hit its usage or rate limit; tasks skip it until then (ms). */
   limitedUntil?: number | null;
 };
+/** Fast metadata of a configured provider (GET /api/providers?fast=1), before its live status is checked. */
+export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent?: string };
 /** One way a provider signs in (server/loginmethods.ts): a link from a sign-in command (browser), a one-time code
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
@@ -629,6 +631,8 @@ const rawApi = {
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
   providers: () => call<{ providers: ProviderStatus[]; use: Use; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers'),
+  providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers?fast=1'),
+  providerStatus: (id: string) => call<ProviderStatus>('GET', `/api/providers/${encodeURIComponent(id)}/status`),
   providerCatalog: () => call<ProviderCatalog>('GET', '/api/providers/catalog'),
   addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
   updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),

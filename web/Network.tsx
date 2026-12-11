@@ -10,7 +10,7 @@ import QRCode from "qrcode";
 import { api, type MeshDevice, type MeshShare } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
-import { Button, Notice } from "./ui.tsx";
+import { Button, Notice, SkeletonRows } from "./ui.tsx";
 import { GetAppTile, QrTile } from "./GetPhoneApp.tsx";
 import { uiLocale, useT } from "./i18n.ts";
 
@@ -160,7 +160,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
         </SetGroup>
       )}
       <SetGroup title={tr("My devices")} tip={tr("Your devices on this server's network. Each one reaches only this server, never another person's devices")}>
-        {devices === null && <span className="skel-line w40" />}
+        {devices === null && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
         {devices?.length === 0 && <div className="mrow set-row muted">{tr("No device yet. Add your computer or your phone.")}</div>}
         {devices?.map((d) => (
           <SetRow key={d.id} label={<>{d.name}</>} tip={d.ip ?? undefined}>

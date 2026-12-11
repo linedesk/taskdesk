@@ -31,7 +31,7 @@ export type SpeechPrefs = {
   cleanup: Cleanup;
 };
 
-export const DEFAULT_CLEANUP_PROMPT = `Clean this speech-to-text transcript. Fix punctuation, capitalization, and obvious spelling errors. Convert spoken numbers and punctuation where appropriate. Remove hesitation sounds and filler words, except when they contribute to the speaker's meaning. For example, keep words such as "like" when they serve a purpose in the sentence, and keep repetition used for emphasis.
+export const DEFAULT_CLEANUP_PROMPT = `Clean this speech-to-text transcript. Fix punctuation, capitalization, and obvious spelling errors. Convert spoken numbers and punctuation where appropriate. Remove hesitation sounds (such as "hm", "ähm", "äh", "uh", "um", "euh"), stutters, false starts, unintentional repeated words, sentence-leading fillers (such as "also,", "so,", "okay,"), and empty verbal tics (such as "sozusagen", "halt", "quasi", "you know", "basically", or filler "like") whenever they do not contribute to the speaker's meaning. Keep words when they carry real meaning (for example "also" meaning "therefore", or "like" meaning "such as") and keep repetition used for emphasis.
 
 Resolve clear spoken corrections. "Make it 42, sorry, 24" becomes "Make it 24". Keep contrasts such as "42, not 24".
 
