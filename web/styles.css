@@ -289,8 +289,8 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .step-strip, .composer, .composer-hint { max-width: 704px; margin-left: auto; margin-right: auto; }
 .composer textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 30px; border: 0; background: none; padding: 2px 0 6px; font: inherit; font-size: var(--fs-md); line-height: 22px; color: var(--ink); outline: none; max-height: 260px; }
 .composer textarea::placeholder { color: var(--ink-faint); }
-.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.composer-btns { display: inline-flex; align-items: center; gap: 6px; }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.composer-btns { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .send { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--action); color: var(--on-action); }
 .send:disabled { opacity: 0.25; }
 .send.stop { background: var(--surface-strong); color: var(--ink); }
@@ -526,7 +526,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 textarea.dictating, input.dictating { caret-color: var(--danger); }
 textarea.polishing, input.polishing { color: var(--ink-faint); transition: color 0.18s ease; }
 .composer:has(textarea.polishing) { box-shadow: var(--shadow-card), 0 0 0 2px var(--surface-strong); }
-.composer-meta { font-size: var(--fs-xs); color: var(--ink-faint); display: inline-flex; align-items: center; gap: 4px; }
+.composer-meta { font-size: var(--fs-xs); color: var(--ink-faint); display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
 .attach-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px -4px; }
 .chat-foot .composer .attach-row { margin: 8px 0 8px -4px; }
 .attach { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 4px 4px 4px 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }

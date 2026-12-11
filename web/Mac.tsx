@@ -1063,8 +1063,8 @@ function UseMacRow({ cw }: { cw: string }) {
 /** How many of a person's tasks may work on their computer at once (server/settings.ts `MAC_TASKS`). */
 export const MAC_TASKS = { default: 3, min: 1, max: 999 };
 
-/** "Retry captchas on my computer" (server/prompts.ts): when the server browser hits a captcha or anti-bot check,
- *  retry the page on the paired computer first while it is online. On by default. */
+/** "Retry failed browser steps on my computer" (server/prompts.ts): when the server browser hits a captcha,
+ *  anti-bot check, or anything else that fails there, retry it on the paired computer first while it is online. On by default. */
 function CaptchaOnComputerRow({ cw }: { cw: string }) {
   const tr = useT();
   const [on, setOn] = useState(true);
@@ -1073,7 +1073,7 @@ function CaptchaOnComputerRow({ cw }: { cw: string }) {
   }, []);
   const toggle = useCallback((next: boolean) => {
     const was = on;
-    record(t(next ? "Retry captchas on my {cw}: on" : "Retry captchas on my {cw}: off", { cw: t(cw) }), () => {
+    record(t(next ? "Retry failed browser steps on my {cw}: on" : "Retry failed browser steps on my {cw}: off", { cw: t(cw) }), () => {
       setOn(was);
       return api.saveSettings({ captchaOnComputer: was });
     });
@@ -1081,9 +1081,9 @@ function CaptchaOnComputerRow({ cw }: { cw: string }) {
     void api.saveSettings({ captchaOnComputer: next }).catch(() => {});
   }, [on, cw]);
   return (
-    <div className="mrow set-row" data-tip={tr("On (default): when the server browser hits a captcha or bot check and your {cw} is online, agents retry the page on your {cw} before asking you", { cw: tr(cw) })}>
+    <div className="mrow set-row" data-tip={tr("On (default): when the server browser hits a captcha, bot check, or anything else that fails there and your {cw} is online, agents retry it on your {cw} before asking you", { cw: tr(cw) })}>
       <Label htmlFor="captcha-on-computer" className="set-label">
-        {tr("Retry captchas on my {cw}", { cw: tr(cw) })}
+        {tr("Retry failed browser steps on my {cw}", { cw: tr(cw) })}
       </Label>
       <Switch id="captcha-on-computer" checked={on} onCheckedChange={toggle} />
     </div>

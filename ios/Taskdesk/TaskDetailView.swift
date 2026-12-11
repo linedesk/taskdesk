@@ -1118,8 +1118,11 @@ struct TaskDetailView: View {
             let liveNow = voice.phase != .idle ? dictation.live.trimmingCharacters(in: .whitespacesAndNewlines) : ""
             let livePreview = [pendingPreview, liveNow].filter { !$0.isEmpty }.joined(separator: " ")
             let typedTrimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            if voice.phase != .idle, !typedTrimmed.isEmpty || !livePreview.isEmpty {
+            if voice.phase != .idle {
                 let previewText: Text = {
+                    if typedTrimmed.isEmpty && livePreview.isEmpty {
+                        return Text(placeholder).foregroundColor(Palette.inkFaint)
+                    }
                     if typedTrimmed.isEmpty {
                         return Text(livePreview).foregroundColor(Palette.inkFaint)
                     }
@@ -1130,12 +1133,13 @@ struct TaskDetailView: View {
                     return Text(draft).foregroundColor(Palette.ink) + Text(sep + livePreview).foregroundColor(Palette.inkFaint)
                 }()
                 previewText
-                    .font(.subheadline)
+                    .font(.body)
                     .lineLimit(1 ... 4).truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .frame(minHeight: Composer.row)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
                     .accessibilityLabel(tr("Typed text, sent with the voice reply"))
                     .transition(.opacity)
             }

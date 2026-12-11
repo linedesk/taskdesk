@@ -46,7 +46,7 @@ export type AgentDevices = {
   computer?: ComputerPlatform | null;
   /** The Cua Driver connector its tasks get (computercua.ts). */
   cua?: 'cua_mac' | 'cua_pc' | null;
-  /** Retry server-browser captchas on the paired computer when online (settings.ts `captchaOnComputer`, default on). */
+  /** Retry failed server-browser steps (captchas, bot checks, or anything else that fails there) on the paired computer when online (settings.ts `captchaOnComputer`, default on). */
   captchaOnComputer?: boolean;
 };
 
@@ -67,12 +67,12 @@ export function whereToWork(n: string, devices: AgentDevices = {}): string {
   const captchaFallback = devices.captchaOnComputer !== false;
   if (devices.computer !== 'mac') {
     const captchaNote = captchaFallback && devices.cua === 'cua_pc'
-      ? ` If the server browser hits a captcha or anti-bot check and ${n}'s ${computerName(devices.computer)} is online with \`cua_pc\` available, retry the page there before asking ${n} (many checks only appear for server IPs).`
+      ? ` If the server browser hits a captcha, anti-bot check, or anything else that fails there and you suspect it will work on ${n}'s ${computerName(devices.computer)} while it is online (with \`cua_pc\` available), retry it there before asking ${n} (many blocks and failures only happen in the server browser).`
       : '';
     return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)} (\`run_on_mac\`). Never jump ahead without a reason you can name.${captchaNote}`;
   }
   const captchaNote = captchaFallback
-    ? ` If the server browser hits a captcha or anti-bot check and ${n}'s Mac is online (with \`browser_mac\` available), retry the page on ${n}'s Mac in \`browser_mac\` before asking ${n} (many checks only appear for server IPs).`
+    ? ` If the server browser hits a captcha, anti-bot check, or anything else that fails there and you suspect it will work on ${n}'s Mac while it is online (with \`browser_mac\` available), retry it on ${n}'s Mac in \`browser_mac\` before asking ${n} (many blocks and failures only happen in the server browser).`
     : '';
   return `\n- Where to work, in this order: 1) on this server, whenever the work can be done here. 2) Only when it cannot, on ${n}'s ${computerName(devices.computer)}. 3) There, work in the browser through the browser connection (\`browser_mac\`, in the background; other agents may work in the same browser at once, so only touch the tabs your task needs and never close or navigate a tab you did not open or were not asked to use; it shows only the tabs you open. Need one of ${n}'s own tabs: list them with \`api\` \`GET /api/chromebridge/tabs\`, share only that one with \`POST /api/chromebridge/tabs/<id>/share\`, and \`DELETE\` the same path when done). 4) Only when the browser connection does not work, or the work is not in Chrome, use Cua Driver (\`cua_mac\`) computer use. Never jump ahead to a later step without a reason you can name.${captchaNote}`;
 }
