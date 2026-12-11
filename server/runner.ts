@@ -2025,7 +2025,7 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
     }
   }
-  const names = registerEngineServers(task.id, out);
+  const names = registerEngineServers(task.id, out, run);
   // The caller for every tool of these connectors (enginemcp.ts), for engines that show only part of a server's tools.
   // First in the list: agy shows tools in a budget and a server late in the list may get none.
   if (!names.includes(CALLER)) names.unshift(CALLER);
@@ -2164,8 +2164,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
 
 /** The end of a Codex or Antigravity turn: its connectors go, and sensitive sites lose their sign-ins as after a Claude
  *  Code turn (sensitive.ts; the server browser is one of its connectors now). */
-function endEngineTurn(task: Task) {
-  dropEngineServers(task.id);
+function endEngineTurn(task: Task, run: Run) {
+  // Only this turn's own connectors: a newer turn of the task (started while this one ended) keeps its own.
+  dropEngineServers(task.id, run);
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
@@ -2252,7 +2253,7 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
       }
     }
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2306,7 +2307,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       run.abort.signal.removeEventListener('abort', onAbort);
     }
   } finally {
-    if (!run.parked) endEngineTurn(task);
+    if (!run.parked) endEngineTurn(task, run);
   }
 }
 
@@ -2314,7 +2315,7 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
   try {
     await agyTurn(task, run, provider, message);
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2478,7 +2479,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › Models.`;
     else run.outcome.error = text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2868,7 +2869,7 @@ async function runAcp(task: Task, run: Run, provider: Provider, message: string)
     }
     await acpTurn(task, run, provider, message, acpFlavor(spec));
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2895,7 +2896,7 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
   try {
     await acpTurnEnd(task, run, provider, AGY, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
