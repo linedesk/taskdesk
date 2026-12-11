@@ -69,9 +69,9 @@ export const useMacOf = (v: unknown): UseMac => (v === 'busy' || v === 'prefer' 
  *  checks still apply). */
 export const MAC_TASKS = { default: 3, min: 1, max: 999 };
 export const macTasksOf = (v: unknown): number | null => (v === null ? null : typeof v === 'number' && Number.isInteger(v) && v >= MAC_TASKS.min && v <= MAC_TASKS.max ? v : MAC_TASKS.default);
-/** captchaOnComputer (server mode, prompts.ts): when the server browser hits a captcha or anti-bot check and the
- *  person's paired computer is online with browser/computer access, agents retry the page on the computer first
- *  before asking the person. Each person's own, on by default. */
+/** captchaOnComputer (server mode, prompts.ts): when the server browser hits a captcha, anti-bot check, or anything
+ *  else that fails there and the agent suspects it will work on the person's paired computer while it is online,
+ *  agents retry it on the computer first before asking the person. Each person's own, on by default. */
 
 /** memory: whose memory the agents use (memory.ts, docs/memory.md): Taskdesk's one store for every engine (default),
  *  each engine its own (native), or none (off). Each person's own. */
