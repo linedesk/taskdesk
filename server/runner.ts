@@ -406,6 +406,8 @@ const placeStarts = new Map<string, Start>();
 const placeOk = new Set<string>();
 /** Turns whose placement is being decided now (it reads git): messages that come meanwhile, which go along. */
 const placing = new Map<string, Start[]>();
+/** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
+export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
 /** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
 export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {

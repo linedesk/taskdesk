@@ -598,14 +598,26 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   const act = async (no: boolean) => {
     setBusy(true);
     try {
-      await api.takeBot(task.id, no);
-      flash(no ? tr("Said no: it stays with {name}.", { name: personName(task.owner) }) : `${faceText(task.bot!.face)} ${tr("{name} is yours now.", { name: task.bot!.name })}`.trim());
+      const r = await api.takeBot(task.id, no);
+      flash(no ? tr("Said no: it stays with {name}.", { name: personName(task.owner) }) : r.waits ? tr("{name} works right now: it is yours as soon as this turn ends.", { name: task.bot!.name }) : `${faceText(task.bot!.face)} ${tr("{name} is yours now.", { name: task.bot!.name })}`.trim());
       onClose();
     } catch (e) {
       flash((e as Error).message);
       setBusy(false);
     }
   };
+  if (task.ownerOffer?.taken && task.ownerOffer.bot)
+    return (
+      <div className="bot-team">
+        <span className="bot-team-label">{tr("You took it over")}</span>
+        <span className="bot-hint">{tr("It works right now: it is yours as soon as this turn ends.")}</span>
+        <div className="bot-chips">
+          <Button size="sm" disabled={busy} onClick={() => void act(true)}>
+            {tr("Undo")}
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
