@@ -16,19 +16,38 @@ const permission = () => (typeof Notification === "undefined" ? null : Notificat
 
 /** The checklist, kept fresh: on the server's "setup-items" message, and every `pollMs`. */
 export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checklist) => void, () => void] {
-  const [data, setData] = useState<Checklist | null>(null);
-  const load = useCallback(() => {
-    api.setupItems().then(setData).catch(() => {});
+  const [data, setDataRaw] = useState<Checklist | null>(null);
+  const seqRef = useRef(0);
+  const inFlight = useRef(false);
+  // Any direct update (e.g. clicking Later / No / I did it) advances the sequence so an earlier poll cannot revert it.
+  const setData = useCallback((c: Checklist) => {
+    seqRef.current++;
+    setDataRaw(c);
   }, []);
+  const fetchItems = useCallback((force: boolean) => {
+    if (!force && inFlight.current) return;
+    const seq = ++seqRef.current;
+    inFlight.current = true;
+    api
+      .setupItems()
+      .then((c) => {
+        if (seq === seqRef.current) setDataRaw(c);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (seq === seqRef.current) inFlight.current = false;
+      });
+  }, []);
+  const load = useCallback(() => fetchItems(true), [fetchItems]);
   useEffect(() => {
-    load();
-    const t = setInterval(load, pollMs);
+    fetchItems(true);
+    const t = setInterval(() => fetchItems(false), pollMs);
     window.addEventListener(SETUP_ITEMS_EVENT, load);
     return () => {
       clearInterval(t);
       window.removeEventListener(SETUP_ITEMS_EVENT, load);
     };
-  }, [load, pollMs]);
+  }, [fetchItems, load, pollMs]);
   // Notifications allowed here: tell the server once, so the setup agent (which reads GET /api/setup-items, not this
   // browser) no longer names it as open, e.g. on its done card's "Set up the rest later".
   const notifyOpen = !!data?.items.some((i) => i.id === "notify" && (i.state === "todo" || i.state === "skipped"));
