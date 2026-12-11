@@ -1,3 +1,5 @@
+import { ProviderEmailForm } from './ProviderEmail.tsx';
+import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
@@ -421,6 +423,7 @@ export function AccountSwitch({
   const [removing, setRemoving] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   // Shared server: each person types their own provider key here (no terminal, no env file).
+  const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<ProviderStatus | null>(null);
   const [keyValue, setKeyValue] = useState('');
   // Mac only: the email of a Claude account to add (taskdesk signs it in, in a terminal). null = the form is closed.
@@ -508,7 +511,9 @@ export function AccountSwitch({
       .catch((e) => setError((e as Error).message));
   };
 
+  const googleLogin = useAntigravitySignIn(load);
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
+    if (what === 'login' && p.kind === 'antigravity') return void googleLogin.start(p);
     if (what === 'key' && server && isMultiplayer()) {
       setKeyFor(p);
       setKeyValue('');
@@ -599,7 +604,7 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -633,6 +638,7 @@ export function AccountSwitch({
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
+  if (googleLogin.dialog) return googleLogin.dialog;
   if (adding)
     return (
       <ProviderWizard
@@ -785,6 +791,7 @@ export function AccountSwitch({
           const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
           const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
           const items: Item[] = [
+            ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
             ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
             ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
             ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
@@ -809,7 +816,7 @@ export function AccountSwitch({
                     {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                   </>
                 }
-                sub={sub}
+                sub={[p.email, sub].filter(Boolean).join(' · ')}
                 note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : statusLine}
                 noteBad={!p.ready}
                 bars={removing !== p.id && <WinBars wins={wins} />}
@@ -820,7 +827,9 @@ export function AccountSwitch({
                   ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
                 ]}
                 items={items}
-              />
+              >
+                {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+              </ProviderCard>
             </Fragment>
           );
         })}

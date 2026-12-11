@@ -226,3 +226,21 @@ test('release notes: thanks every contributor once, A-Z, no bots; then the star 
     'Thanks to everyone who contributed to this release: @Alice, @zoe.\n\nIf Taskdesk is useful to you, a star helps other people find it.')
   assert.equal(thanksLines([]), 'If Taskdesk is useful to you, a star helps other people find it.')
 })
+
+test('release metadata records each opt-in and keeps the previous phone builds readable', async () => {
+  const { mobilePlatforms, platformLine, releaseBuildLine, releasePlatformChoice, phoneBuildsFromNotes } = await import('./release-lib.mjs')
+  for (const choice of ['server,desktop', 'ios', 'android', 'all']) {
+    assert.equal(releasePlatformChoice(platformLine(choice)), choice)
+  }
+  assert.deepEqual(mobilePlatforms('ios'), ['ios'])
+  assert.deepEqual(mobilePlatforms('android'), ['android'])
+  assert.deepEqual(mobilePlatforms('all'), ['ios', 'android'])
+  assert.deepEqual(mobilePlatforms(), [])
+  assert.throws(() => mobilePlatforms('desktop'), /Unknown platform selection/)
+  const previous = 'Stable from v0.4.0-beta.2. iPhone build: 2163. Android: 0.4.0 (223). Desktop app: desktop-v0.3.74.'
+  assert.equal(releasePlatformChoice(previous), 'server,desktop')
+  const channelPhones = phoneBuildsFromNotes(previous)
+  const line = releaseBuildLine({ channelPhones, desktop: { tag: 'desktop-v0.3.90' } })
+  assert.equal(line, 'iPhone build: 2163. Android: 0.4.0 (223). Desktop app: desktop-v0.3.90.')
+  assert.deepEqual(phoneBuildsFromNotes(line), channelPhones)
+})

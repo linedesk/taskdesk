@@ -219,6 +219,43 @@ export function setPackageVersion(text, version) {
   return text.replace(/"version":\s*"[^"]*"/, `"version": "${version}"`)
 }
 
+const PLATFORM_CHOICES = {
+  'server,desktop': [],
+  ios: ['ios'],
+  android: ['android'],
+  all: ['ios', 'android'],
+}
+
+export function mobilePlatforms(choice = 'server,desktop') {
+  if (!Object.hasOwn(PLATFORM_CHOICES, choice)) throw new Error(`Unknown platform selection: ${choice}.`)
+  return PLATFORM_CHOICES[choice]
+}
+
+/** Older releases have build notes but no record of an explicit mobile opt-in. */
+export function platformLine(choice) {
+  return `Platforms: ${['server', 'desktop', ...mobilePlatforms(choice)].join(',')}`
+}
+
+export function releasePlatformChoice(notes = '') {
+  const line = [...notes.matchAll(/^Platforms: [^\r\n]+\r?$/gm)].at(-1)?.[0].trim()
+  return Object.keys(PLATFORM_CHOICES).find((choice) => platformLine(choice) === line) ?? 'server,desktop'
+}
+
+export function phoneBuildsFromNotes(notes = '') {
+  const match = [...notes.matchAll(/iPhone build: (\d+|-)\. Android: (?:(\d+\.\d+\.\d+) \((\d+)\)|-)\./g)].at(-1)
+  if (!match) return {}
+  const [, ios, androidVersion, androidCode] = match
+  const build = Number(ios)
+  return {
+    ios: build ? { build } : null,
+    android: androidCode ? { versionName: androidVersion, versionCode: Number(androidCode) } : null,
+  }
+}
+
+export function releaseBuildLine(plan) {
+  return buildsLine({ ...(plan.channelPhones ?? plan), desktop: plan.desktop })
+}
+
 /**
  * The line at the end of a release's notes that names its phone and desktop builds. server/track.ts reads the phone
  * builds back out of it on every server, also on servers older than this code, whose rule is

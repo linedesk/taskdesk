@@ -4,7 +4,7 @@ import { wsUrl } from './api.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { pasteCodeDelayMs, tourSignIn, type BrowserProvider } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
-import { Button } from './ui.tsx';
+import { Button, Spinner } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
 
 export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
@@ -32,6 +32,8 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
   const socket = useRef<WebSocket | null>(null);
+  const codeSent = useRef(false);
+  const confirming = provider === 'antigravity' && submitted;
 
   useEffect(() => {
     setLink(null);
@@ -39,6 +41,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
     setDisconnected(false);
     setCode('');
     setSubmitted(false);
+    codeSent.current = false;
     setShowPasteCode(false);
     setManual(false);
     if (!spec.id) return;
@@ -109,12 +112,21 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (provider === 'antigravity' && codeSent.current) return;
     const value = code.trim();
     if (!value || /[\u0000-\u0020\u007f]/.test(value) || socket.current?.readyState !== WebSocket.OPEN) return;
     socket.current.send(JSON.stringify({ type: 'input', data: value + '\r' }));
+    codeSent.current = true;
     setCode('');
     setSubmitted(true);
   };
+
+  const codeForm = (
+    <form className="tm-row" onSubmit={submit}>
+      <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+      <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
+    </form>
+  );
 
   return (
     <>
@@ -125,6 +137,11 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
           <p className="tm-note" role="alert">{tr('Sign-in didn’t finish. You can try again.')}</p>
           <Button size="sm" onClick={onRetry}>{tr('Try again')}</Button>
         </div>
+      ) : confirming ? (
+        <div className="tm-actions">
+          <Spinner size="sm" label={tr('Checking authorization code…')} />
+          <p className="tm-note">{tr('Checking authorization code…')}</p>
+        </div>
       ) : link ? (
         <>
           <div className="tm-actions">
@@ -132,16 +149,13 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
             <CopySignInLink key={link.url} url={link.url} />
             {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
-          <p className="tm-note">{link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
-          {showPasteCode && (
+          <p className="tm-note">{provider === 'antigravity' && showPasteCode ? tr('Sign in with Google, then paste the code here.') : link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
+          {showPasteCode && (provider === 'antigravity' ? codeForm : (
             <details className="tm-alternatives">
               <summary>{tr('Use a sign-in code instead')}</summary>
-              <form className="tm-row" onSubmit={submit}>
-                <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
-                <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
-              </form>
+              {codeForm}
             </details>
-          )}
+          ))}
         </>
       ) : (
         <p className="tm-note" role="status">{tr('Getting your sign-in link…')}</p>
