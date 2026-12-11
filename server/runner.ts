@@ -75,8 +75,8 @@ import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsT
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
-import { agentSpec, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
+import { agentSpec, antigravityModel, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
@@ -99,7 +99,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
@@ -1056,7 +1056,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: { id: string; seconds: number }; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1080,7 +1080,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
       const r = await gate.result;
       text = joinVoice(typed, r.text);
       patchEvent(taskId, ev.id, { text, voice: voiceMeta(opts.voice, r) });
-      forAgent = voiceForAgent(typed, r, opts.voice.id);
+      forAgent = voiceForAgent(typed, r, opts.voice.id, !!opts.voice.asText);
     }
     task = getTask(taskId);
     if (!task) return;
@@ -1116,7 +1116,7 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   const r = await gate.result!;
   const text = joinVoice(ev.text, r.text);
   patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
-  const forAgent = voiceForAgent(ev.text, r, v.id);
+  const forAgent = voiceForAgent(ev.text, r, v.id, !!v.asText);
   const task = getTask(taskId);
   if (!task || !forAgent.trim()) return;
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
@@ -2812,17 +2812,31 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     };
     // Full access: Taskdesk never asks the person mid-turn (permission requests are allowed too, allowPermission).
     if (spec) for (const c of fullAccessCalls(sess, sid, spec)) await call(c).catch((e) => console.error(`${spec.id} full access ${task.id}: ${(e as Error).message}`));
+    const migrated = !spec && task.model ? antigravityModel(sess, task.model) : null;
+    const traits = migrated ? { thought_level: migrated.effort, ...task.traits } : task.traits;
     if (task.model) {
-      const c = modelCall(sess, sid, task.model);
+      let c = modelCall(sess, sid, migrated?.model ?? task.model);
+      let replacement: string | undefined;
+      if (!spec && c && 'error' in c) {
+        const { models, current } = sessionModels(sess);
+        const available = googleModels(models);
+        replacement = available.find((m) => m.id === current)?.id ?? available[0]?.id;
+        if (replacement) c = modelCall(sess, sid, replacement);
+      }
       try {
         if (c && 'error' in c) throw new Error(c.error);
         if (c) await call(c);
+        if (migrated && !replacement) updateTask(task.id, { model: migrated.model, traits });
+        if (replacement) {
+          updateTask(task.id, { model: replacement });
+          addEvent(task.id, { kind: 'status', text: `${provider.name} offered no ${task.model} for this account. Using ${replacement}.` });
+        }
       } catch (e) {
         throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
       }
     }
     // The person's picks of the model's options: only values this live session lists.
-    for (const c of traitCalls(sess, sid, task.traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
+    for (const c of traitCalls(sess, sid, traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
     // What this session offers for its model: the picker shows it next time (acpprobe.ts).
     if (spec) remember(spec, sess, task.model ?? '', task.owner);
     if (run.abort.signal.aborted) throw new Error('stopped');
@@ -2892,7 +2906,8 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
     // Read only: a read-only mode when the session has one, and every permission request is rejected (above).
     if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);
     if (task.model) {
-      const c = modelCall(s, s.sessionId, task.model);
+      const migrated = flavor === AGY ? antigravityModel(s, task.model) : null;
+      const c = modelCall(s, s.sessionId, migrated?.model ?? task.model);
       if (c && !('error' in c)) await acp.request(c.method, c.params).catch(() => null);
     }
     await acp.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: prompt }] });
