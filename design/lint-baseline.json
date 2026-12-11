@@ -48,8 +48,7 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 9,
-    "control-raw": 5
+    "button-raw": 4
   },
   "web/Browser.tsx": {
     "button-raw": 1,
@@ -72,20 +71,14 @@
     "button-raw": 1
   },
   "web/HireBot.tsx": {
-    "button-raw": 5,
-    "control-raw": 2,
-    "dialog-raw": 1
+    "button-raw": 3
   },
   "web/InboxPage.tsx": {
-    "btn-class": 3,
-    "button-raw": 3,
-    "control-raw": 13
+    "button-raw": 2
   },
   "web/Issues.tsx": {
-    "btn-class": 1,
-    "button-raw": 6,
+    "button-raw": 2,
     "color-raw": 2,
-    "control-raw": 10,
     "svg-inline": 4
   },
   "web/Lightbox.tsx": {
@@ -96,12 +89,6 @@
   },
   "web/LinkPicker.tsx": {
     "button-raw": 1
-  },
-  "web/MailCompose.tsx": {
-    "control-raw": 3
-  },
-  "web/MailLabels.tsx": {
-    "control-raw": 1
   },
   "web/ModelPicker.tsx": {
     "svg-inline": 2
@@ -132,9 +119,6 @@
   "web/SideTabs.tsx": {
     "button-raw": 1
   },
-  "web/SlackReact.tsx": {
-    "control-raw": 1
-  },
   "web/SlashMenu.tsx": {
     "button-raw": 1,
     "part-class": 1
@@ -152,8 +136,7 @@
     "color-raw": 2
   },
   "web/Todos.tsx": {
-    "button-raw": 6,
-    "control-raw": 5
+    "button-raw": 4
   },
   "web/Widget.tsx": {
     "color-raw": 8
@@ -217,12 +200,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 139,
+    "color-raw": 138,
     "css-unset": 6,
     "font-size-raw": 23,
     "radius-raw": 125,
     "selector-dup": 10,
-    "styles-rule": 2608,
+    "styles-rule": 2592,
     "z-index-raw": 30
   }
 }

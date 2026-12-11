@@ -3,11 +3,16 @@
 // puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
 // R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
 // the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I, RowMark } from "./icons.tsx";
 import type { RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Spinner } from "./ui.tsx";
+import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Spinner, Switch } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -47,6 +52,21 @@ import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.t
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
+
+/** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
+ *  panel under it. */
+function Disclosure({ label, className, children }: { label: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <Collapsible className={`disclosure ${className ?? ""}`}>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="disclosure-btn">
+          <I.chevron /> {label}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="disclosure-body">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
 /** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
@@ -683,14 +703,15 @@ export function InboxList(props: {
             <I.search />
           </IconButton>
         )}
-        <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label={tr("Channels and style")} data-tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
+        <Button size="sm" className="ib-chan" aria-pressed={view === "channels"} aria-label={tr("Channels and style")} tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
           <I.gear /> <span className="ib-chan-label">{tr("Channels and style")}</span>
-        </button>
+        </Button>
       </header>
       {searching && view !== "channels" && (
         <div className="ib-search">
           <I.search />
-          <input
+          <Input
+            bare
             ref={searchBox}
             // Back from a result: the results keep the keys (J/K); a new search starts in the field.
             autoFocus={!q}
@@ -867,28 +888,12 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
         <Button variant="ghost" size="sm" onClick={() => setOpen((x) => !x)}>
           {open ? tr("Close") : tr("Model")}
         </Button>
-        <button type="button" role="switch" aria-checked={on} className={`ib-switch ${on ? "on" : ""}`} onClick={() => set({ on: !on })} aria-label={tr("Drafts on their own")}>
-          <i />
-        </button>
+        <Switch checked={on} onCheckedChange={(v) => set({ on: v })} aria-label={tr("Drafts on their own")} />
       </div>
       {open && (
         <div className="row ib-auto-model">
-          <select value={auto?.provider ?? ""} onChange={(e) => set({ provider: e.target.value })} aria-label={tr("Provider")}>
-            <option value="">{tr("Your default provider")}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <select value={auto?.model ?? ""} onChange={(e) => set({ model: e.target.value })} aria-label={tr("Model")}>
-            <option value="">{r ? tr("Cheaper model ({model})", { model: r.model }) : tr("Cheaper model")}</option>
-            {(prov?.models ?? []).map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <Select value={auto?.provider ?? ""} onChange={(v) => set({ provider: v })} ariaLabel={tr("Provider")} options={[{ value: "", label: tr("Your default provider") }, ...providers.map((p) => ({ value: p.id, label: p.name }))]} />
+          <Select value={auto?.model ?? ""} onChange={(v) => set({ model: v })} ariaLabel={tr("Model")} options={[{ value: "", label: r ? tr("Cheaper model ({model})", { model: r.model }) : tr("Cheaper model") }, ...(prov?.models ?? []).map((m) => ({ value: m, label: m }))]} />
         </div>
       )}
     </section>
@@ -932,7 +937,7 @@ function SortRules({ rules, flash }: { rules: string; flash: Flash }) {
       </div>
       {editing ? (
         <div className="ib-style-edit">
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={16} placeholder={tr("## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes")} />
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={16} aria-label={tr("Sorting rules")} placeholder={tr("## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes")} />
           <div className="row">
             <Button variant="primary" size="sm" onClick={save}>
               {tr("Save")}
@@ -943,10 +948,9 @@ function SortRules({ rules, flash }: { rules: string; flash: Flash }) {
           </div>
         </div>
       ) : rules.trim() ? (
-        <details className="ib-style-text">
-          <summary>{tr("Show the rules")}</summary>
+        <Disclosure className="ib-style-text" label={tr("Show the rules")}>
           <Md className="ib-profile" text={rules} />
-        </details>
+        </Disclosure>
       ) : null}
     </section>
   );
@@ -1021,9 +1025,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               }
               options={LEVELS.map((l, i) => ({ value: String(i), label: `${i} · ${tr(l)}` }))}
             />
-            <button
-              type="button"
-              className={`btn sm ${removing === s.id ? "danger" : "ghost"}`}
+            <Button
+              size="sm"
+              variant={removing === s.id ? "danger" : "ghost"}
               onClick={() => {
                 if (removing !== s.id) return setRemoving(s.id);
                 setRemoving(null);
@@ -1035,7 +1039,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               onBlur={() => setRemoving(null)}
             >
               {removing === s.id ? tr("Click again to remove") : tr("Remove")}
-            </button>
+            </Button>
           </div>
           <div className="ib-style">
             <div className="ib-style-head">
@@ -1069,7 +1073,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             </div>
             {editing === s.id ? (
               <div className="ib-style-edit">
-                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} autoFocus />
+                <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} autoFocus aria-label={tr("Writing style")} />
                 <div className="row">
                   <Button
                     variant="primary" size="sm"
@@ -1090,10 +1094,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
                 </div>
               </div>
             ) : s.style ? (
-              <details className="ib-style-text">
-                <summary>{tr("Show the profile")}</summary>
+              <Disclosure className="ib-style-text" label={tr("Show the profile")}>
                 <Md className="ib-profile" text={s.style.text} />
-              </details>
+              </Disclosure>
             ) : (
               <p className="muted ib-style-what">{tr("The profile covers: {list}.", { list: STYLE_SECTIONS.map((x) => tr(x.split(" (")[0].toLowerCase().replace("the person uses", "you use"))).join(", ") })}</p>
             )}
@@ -1103,18 +1106,17 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <section className="ib-src ib-add">
         <b>{tr("Add a channel")}</b>
         <Offers offers={offers} reload={reload} flash={flash} />
-        <details>
-          <summary className="muted">{tr("Another channel by hand")}</summary>
+        <Disclosure className="ib-add-hand" label={tr("Another channel by hand")}>
         <div className="row">
           <Select value={adding.channel} onChange={(v) => setAdding({ ...adding, channel: v })} ariaLabel={tr("Channel")} options={ADD_CHANNELS.map((c) => ({ value: c, label: channelName(c) }))} />
-          <input placeholder={tr("Account (address, workspace, number)")} value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
-          <input placeholder={tr("Connector (optional)")} value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
+          <Input placeholder={tr("Account (address, workspace, number)")} aria-label={tr("Account (address, workspace, number)")} value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
+          <Input placeholder={tr("Connector (optional)")} aria-label={tr("Connector (optional)")} value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
           <Button variant="primary" size="sm" onClick={add}>
             {tr("Add")}
           </Button>
         </div>
         <p className="muted">{tr("Taskdesk reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
-        </details>
+        </Disclosure>
       </section>
     </div>
   );
@@ -1160,7 +1162,6 @@ export function InboxThreadPane(props: {
   const [labels, setLabels] = useState<Set<string> | null>(null);
   const [labelNames, setLabelNames] = useState<MailLabel[]>([]);
   const [labeling, setLabeling] = useState(false);
-  const labelBtn = useRef<HTMLSpanElement>(null);
   const [details, setDetails] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const toBox = useRef<HTMLInputElement>(null);
@@ -1490,6 +1491,8 @@ export function InboxThreadPane(props: {
       }
       if (document.activeElement === box.current) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
+        // Esc with the people to mention open (SlackCompose) closes only that list.
+        if (e.key === "Escape" && document.querySelector(".sl-mentions")) return;
         if (e.key === "Escape") return take(), saveDraft(), box.current?.blur();
         return;
       }
@@ -1694,9 +1697,11 @@ export function InboxThreadPane(props: {
           <I.back /> <span className="ib-btn-label">{tr("Inbox")}</span></Button>
         <span className="ib-sp" />
         {t.url && (
-          <a className="icon-btn" href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>
-            <I.external />
-          </a>
+          <UiButton asChild variant="ghost" size="icon">
+            <a href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>
+              <I.external />
+            </a>
+          </UiButton>
         )}
         {isMail && (
           <>
@@ -1716,12 +1721,11 @@ export function InboxThreadPane(props: {
             <IconButton label={starred ? tr("Remove the star") : tr("Star##mail")} tip={starred ? tr("Remove the star · S") : tr("Star · S")} on={starred} className="ib-star" onClick={star}>
               <I.star />
             </IconButton>
-            <span className="ib-labels-anchor" ref={labelBtn}>
-              <IconButton label={tr("Labels")} tip={tr("Labels · L")} on={labeling} onClick={() => (labeling ? setLabeling(false) : openLabels())}>
+            <LabelPicker threadId={t.id} on={labels} open={labeling} onOpenChange={(o) => (o ? openLabels() : setLabeling(false))} onChange={setLabel}>
+              <IconButton label={tr("Labels")} tip={tr("Labels · L")}>
                 <I.tag />
               </IconButton>
-              {labeling && <LabelPicker threadId={t.id} on={labels} at={labelBtn.current?.getBoundingClientRect() ?? null} onChange={setLabel} onClose={() => setLabeling(false)} />}
-            </span>
+            </LabelPicker>
           </>
         )}
         {isMail && (
@@ -1816,31 +1820,33 @@ export function InboxThreadPane(props: {
           </div>
           {isMail ? (
             <div className="ib-compose">
-              <div className="ib-compose-modes" role="tablist" aria-label={tr("Reply")}>
-                {(
-                  [
-                    ["reply", tr("Reply"), "R", <I.reply key="r" />],
-                    ["all", tr("Reply all"), "↵", <I.replyAll key="a" />],
-                    ["forward", tr("Forward##mail"), "F", <I.mailForward key="f" />],
-                  ] as const
-                ).map(([mode, label, key, icon]) => (
-                  <button /* design-lint: allow compose tabs with icon and label, like Superhuman */ key={mode} type="button" role="tab" aria-selected={compose.mode === mode} className={`ib-mode ${compose.mode === mode ? "on" : ""}`} onClick={() => startCompose(mode, compose.msg)} data-tip={`${label} · ${key}`}>
-                    {icon} {label}
-                  </button>
-                ))}
+              <div className="ib-compose-modes">
+                <Segmented
+                  className="ib-modes"
+                  label={tr("Reply")}
+                  value={compose.mode}
+                  onChange={(mode) => startCompose(mode, compose.msg)}
+                  options={(
+                    [
+                      ["reply", tr("Reply"), "R", <I.reply key="r" />],
+                      ["all", tr("Reply all"), "↵", <I.replyAll key="a" />],
+                      ["forward", tr("Forward##mail"), "F", <I.mailForward key="f" />],
+                    ] as const
+                  ).map(([mode, label, key, icon]) => ({ value: mode, tip: `${label} · ${key}`, label: <>{icon} {label}</> }))}
+                />
                 {compose.msg && answered && answered.id !== [...shown].reverse().find((m) => !m.fromMe)?.id && (
                   <span className="muted ib-compose-of">{tr("to the message of {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}</span>
                 )}
               </div>
-              <label className="ib-rcpt-row">
-                <span>{tr("To")}</span>
-                <input ref={toBox} value={cTo} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
-              </label>
+              <div className="ib-rcpt-row">
+                <Label htmlFor={`${t.id}-to`}>{tr("To")}</Label>
+                <Input bare id={`${t.id}-to`} ref={toBox} value={cTo} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
+              </div>
               {(cCc || compose.edited) && (
-                <label className="ib-rcpt-row">
-                  <span>{tr("Cc")}</span>
-                  <input className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
-                </label>
+                <div className="ib-rcpt-row">
+                  <Label htmlFor={`${t.id}-cc`}>{tr("Cc")}</Label>
+                  <Input bare id={`${t.id}-cc`} className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
+                </div>
               )}
             </div>
           ) : (
@@ -1865,7 +1871,7 @@ export function InboxThreadPane(props: {
           )}
           {fwd ? (
             <>
-              <textarea ref={box} value={fwdText} disabled={posting} placeholder={tr("Add a note (optional)")} onChange={(e) => setFwdText(e.target.value)} rows={Math.min(12, Math.max(2, fwdText.split("\n").length + 1))} />
+              <Textarea bare ref={box} aria-label={tr("Add a note (optional)")} value={fwdText} disabled={posting} placeholder={tr("Add a note (optional)")} onChange={(e) => setFwdText(e.target.value)} rows={Math.min(12, Math.max(2, fwdText.split("\n").length + 1))} />
               {answered && (
                 <div className="ib-fwd-of muted">
                   <I.mailForward /> {tr("Forwarded message from {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}
@@ -1880,9 +1886,9 @@ export function InboxThreadPane(props: {
                       <span key={`${f.name}-${i}`} className={`ib-file ${out ? "out" : ""}`} title={f.mime}>
                         <I.clip /> {f.name}
                         {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
-                        <button /* design-lint: allow the small × inside an attachment chip */ type="button" className="ib-file-x" onClick={flip} aria-label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} data-tip={out ? tr("Attach again") : tr("Leave out")}>
+                        <IconButton size="xs" className="ib-file-x" onClick={flip} label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} tip={out ? tr("Attach again") : tr("Leave out")}>
                           {out ? <I.plus /> : <I.close />}
-                        </button>
+                        </IconButton>
                       </span>
                     );
                   })}
@@ -1890,8 +1896,10 @@ export function InboxThreadPane(props: {
               )}
             </>
           ) : (
-          <textarea
+          <Textarea
+            bare
             ref={box}
+            aria-label={tr("Reply")}
             value={draft}
             disabled={sending}
             placeholder={t.draft ? "" : t.researching ? tr("Or write it yourself…") : tr("Write a reply yourself, or let the agent draft it…")}

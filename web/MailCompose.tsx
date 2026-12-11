@@ -6,6 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inOverlay } from "./typing.ts";
 import { api } from "./api.ts";
 import { Button, CloseX, IconButton, Select } from "./ui.tsx";
+import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
@@ -57,35 +61,41 @@ function Recipients({ field, label, value, onChange, contacts, taken, inputRef }
   const id = `mc-${field}`;
   return (
     <div className="mc-row">
-      <label htmlFor={id} className="mc-label">
+      <Label htmlFor={id} className="mc-label">
         {label}
-      </label>
-      <div className="mc-field">
-        <input
-          id={id}
-          ref={inputRef}
-          value={value}
-          onChange={(e) => (onChange(e.target.value), setFocus(true))}
-          onFocus={() => setFocus(true)}
-          onBlur={() => window.setTimeout(() => setFocus(false), 120)}
-          onKeyDown={onKey}
-          autoComplete="off"
-          spellCheck={false}
-          role="combobox"
-          aria-expanded={hits.length > 0}
-          aria-controls={`${id}-list`}
-        />
-        {hits.length > 0 && (
-          <div className="mc-suggest" role="listbox" id={`${id}-list`}>
-            {hits.map((c, i) => (
-              <div key={c.email} role="option" aria-selected={i === active} className={`mc-opt ${i === active ? "on" : ""}`} onMouseDown={(e) => (e.preventDefault(), pick(c))} onMouseMove={() => setActive(i)}>
-                <span className="mc-opt-name">{c.name || c.email}</span>
-                {c.name && <span className="mc-opt-mail">{c.email}</span>}
-              </div>
-            ))}
+      </Label>
+      {/* The suggestions: a listbox attached to the field (a popover under it); the focus stays in the field. */}
+      <Popover open={hits.length > 0} onOpenChange={(o) => o || setFocus(false)}>
+        <PopoverAnchor asChild>
+          <div className="mc-field">
+            <Input
+              bare
+              id={id}
+              ref={inputRef}
+              value={value}
+              onChange={(e) => (onChange(e.target.value), setFocus(true))}
+              onFocus={() => setFocus(true)}
+              onBlur={() => window.setTimeout(() => setFocus(false), 120)}
+              onKeyDown={onKey}
+              autoComplete="off"
+              spellCheck={false}
+              role="combobox"
+              aria-expanded={hits.length > 0}
+              aria-controls={`${id}-list`}
+              aria-autocomplete="list"
+              aria-activedescendant={hits.length ? `${id}-o${active}` : undefined}
+            />
           </div>
-        )}
-      </div>
+        </PopoverAnchor>
+        <PopoverContent className="mc-suggest" role="listbox" id={`${id}-list`} aria-label={label} alignOffset={-8} onOpenAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => e.target === inputRef?.current && e.preventDefault()}>
+          {hits.map((c, i) => (
+            <div key={c.email} id={`${id}-o${i}`} role="option" aria-selected={i === active} className={`mc-opt ${i === active ? "on" : ""}`} onMouseDown={(e) => (e.preventDefault(), pick(c))} onMouseMove={() => setActive(i)}>
+              <span className="mc-opt-name">{c.name || c.email}</span>
+              {c.name && <span className="mc-opt-mail">{c.email}</span>}
+            </div>
+          ))}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -217,12 +227,12 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       {draft.extra && <Recipients field="cc" label={tr("Cc")} value={draft.cc} onChange={(v) => set({ cc: v })} contacts={contacts} taken={taken} inputRef={refs.cc} />}
       {draft.extra && <Recipients field="bcc" label={tr("Bcc")} value={draft.bcc} onChange={(v) => set({ bcc: v })} contacts={contacts} taken={taken} inputRef={refs.bcc} />}
       <div className="mc-row">
-        <label htmlFor="mc-subject" className="mc-label">
+        <Label htmlFor="mc-subject" className="mc-label">
           {tr("Subject")}
-        </label>
-        <input id="mc-subject" ref={subject} className="mc-subject" value={draft.subject} onChange={(e) => set({ subject: e.target.value })} spellCheck />
+        </Label>
+        <Input bare id="mc-subject" ref={subject} className="mc-subject" value={draft.subject} onChange={(e) => set({ subject: e.target.value })} spellCheck />
       </div>
-      <textarea ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
+      <Textarea bare ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
       <footer className="mc-foot">
         {unsure ? (
           <>
