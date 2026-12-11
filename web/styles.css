@@ -173,7 +173,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .voice-skel { display: grid; gap: 7px; padding: 4px 0 3px; }
 .voice-skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 9%, transparent) 0%, color-mix(in srgb, var(--ink) 18%, transparent) 50%, color-mix(in srgb, var(--ink) 9%, transparent) 100%); background-size: 200% 100%; animation: voice-shimmer 1.4s linear infinite; }
 @keyframes voice-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-.msg-user.voice.done .md { td-enter var(--dur-slow) var(--ease) both; }
+.msg-user.voice.done .md { animation: td-enter var(--dur-slow) var(--ease) both; }
 .msg-user.voice.empty .voice-head, .msg-user.voice.failed .voice-head { margin-bottom: 1px; }
 .msg-agent.streaming > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px; background: var(--ink-muted); animation: pulse 1s ease-in-out infinite; }
 .sysline { font-size: var(--fs-xs); color: var(--ink-faint); }
@@ -244,7 +244,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .links-dialog .lc-end { display: inline-grid; place-items: center; width: 24px; height: 22px; border-radius: 11px; color: var(--ink-muted); cursor: pointer; }
 .links-dialog .lc-end:hover { background: var(--surface-strong); color: var(--ink); }
 /* Server mode: where a link chip opens (Chat.tsx, LinkChoicePopup). */
-.link-choice { position: static; width: 340px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-dialog), 0 0 0 1px var(--line); td-pop var(--dur) var(--ease) both; border: 0; }
+.link-choice { position: static; width: 340px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-dialog), 0 0 0 1px var(--line); animation: td-pop var(--dur) var(--ease) both; border: 0; }
 .lch-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 6px; min-width: 0; }
 .lch-title { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lch-host { margin-left: auto; font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; }
@@ -374,7 +374,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .help td.keys kbd { color: var(--ink); }
 .pal-keygroup { display: inline-flex; gap: inherit; align-items: center; }
 .pal-then { font-size: var(--fs-2xs); color: var(--ink-muted); }
-.toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 8px); translate: -50% 0; td-enter var(--dur-slow) var(--ease) both; background: color-mix(in srgb, var(--pill-bg) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: color-mix(in srgb, var(--pill-ink) 90%, transparent); padding: 2px 10px; min-height: 22px; border-radius: 12px; font-size: var(--fs-xs); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); z-index: 90; display: flex; align-items: center; gap: 8px; white-space: nowrap; -webkit-app-region: no-drag; }
+.toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 8px); translate: -50% 0; animation: td-enter var(--dur-slow) var(--ease) both; background: color-mix(in srgb, var(--pill-bg) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: color-mix(in srgb, var(--pill-ink) 90%, transparent); padding: 2px 10px; min-height: 22px; border-radius: 12px; font-size: var(--fs-xs); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); z-index: 90; display: flex; align-items: center; gap: 8px; white-space: nowrap; -webkit-app-region: no-drag; }
 /* The toast sits right below the open task's head bar, centered over the chat (never over the title or the head's
    buttons); without an open task (or anchor positioning) at the top of the window. */
 @supports (position-anchor: --a) { .toast { position-anchor: --chat-head; left: anchor(center, 50%); top: anchor(bottom, calc(env(safe-area-inset-top) + 2px)); margin-top: 6px; } }
@@ -603,7 +603,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .media-thumb:hover .media-expand, .media-thumb:focus-visible .media-expand { opacity: 1; transform: scale(1); }
 @media (prefers-reduced-motion: reduce) { .media-thumb, .media-thumb img, .media-expand { transition: none; } .media-thumb:hover, .media-thumb:hover img { transform: none; } }
 .media-item figcaption { font-size: var(--fs-2xs); opacity: .6; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lightbox-bar, .lightbox-nav { td-fade var(--dur-slow) var(--ease) both; }
+.lightbox-bar, .lightbox-nav { animation: td-fade var(--dur-slow) var(--ease) both; }
 .lightbox-stage { position: absolute; inset: 56px 64px 24px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .lightbox-stage img, .lightbox-stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; transition: transform .12s ease-out; user-select: none; }
 .lightbox-stage img { cursor: zoom-in; }
@@ -617,10 +617,10 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .lightbox-nav.prev { left: 12px; }
 .lightbox-nav.next { right: 12px; }
 /* Conductor style: the chat stays visible behind, blurred; the image sits on it with a shadow; a strip of previews below. */
-.lightbox { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; td-fade var(--dur-slow) var(--ease) both; background: rgb(10 9 8 / .62); backdrop-filter: blur(14px) saturate(.9); -webkit-backdrop-filter: blur(14px) saturate(.9); width: auto; max-width: none; padding: 0; gap: 0; border-radius: 0; box-shadow: none; flex-direction: row; }
+.lightbox { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; animation: td-fade var(--dur-slow) var(--ease) both; background: rgb(10 9 8 / .62); backdrop-filter: blur(14px) saturate(.9); -webkit-backdrop-filter: blur(14px) saturate(.9); width: auto; max-width: none; padding: 0; gap: 0; border-radius: 0; box-shadow: none; flex-direction: row; }
 .lightbox-stage img, .lightbox-stage video { box-shadow: 0 24px 70px -12px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .06); }
 .lightbox:has(.lightbox-strip) .lightbox-stage { bottom: 104px; }
-.lightbox-strip { position: absolute; left: 50%; bottom: 20px; translate: -50% 0; max-width: calc(100% - 32px); display: flex; gap: 8px; padding: 4px; overflow-x: auto; scrollbar-width: none; td-fade var(--dur-slow) var(--ease) both; }
+.lightbox-strip { position: absolute; left: 50%; bottom: 20px; translate: -50% 0; max-width: calc(100% - 32px); display: flex; gap: 8px; padding: 4px; overflow-x: auto; scrollbar-width: none; animation: td-fade var(--dur-slow) var(--ease) both; }
 .lightbox-strip-item { flex: none; width: 88px; height: 64px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #1c1917; cursor: pointer; opacity: .55; transition: opacity .15s ease, border-color .15s ease, transform .15s ease; }
 .lightbox-strip-item img, .lightbox-strip-item video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; pointer-events: none; }
 .lightbox-strip-item:hover { opacity: .85; }
@@ -803,7 +803,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .acct-foot-warn { color: var(--danger); }
 
 /* Welcome tour */
-.tour { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; overflow: auto; td-fade var(--dur-slow) var(--ease) both; }
+.tour { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; overflow: auto; animation: td-fade var(--dur-slow) var(--ease) both; }
 .tour-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 0 max(28px, calc(8px + var(--mac-buttons))); min-height: 52px; position: relative; z-index: 1; pointer-events: none; }
 .tour-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
 .tour-logo { width: 18px; height: 18px; color: var(--ink); }
@@ -1272,7 +1272,7 @@ div.out-row { cursor: default; }
 
 
 /* A new version: a small banner top right; a click (or ⇧U) loads it, else it loads after 15 s without input. */
-.update-banner { all: unset; box-sizing: border-box; position: fixed; top: 54px; right: 14px; z-index: 80; display: flex; align-items: center; gap: 12px; max-width: 420px; padding: 8px 8px 8px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); cursor: pointer; font-size: var(--fs-xs); color: var(--ink); td-enter var(--dur-slow) var(--ease) both; }
+.update-banner { all: unset; box-sizing: border-box; position: fixed; top: 54px; right: 14px; z-index: 80; display: flex; align-items: center; gap: 12px; max-width: 420px; padding: 8px 8px 8px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); cursor: pointer; font-size: var(--fs-xs); color: var(--ink); animation: td-enter var(--dur-slow) var(--ease) both; }
 .update-banner:hover { box-shadow: 0 0 0 1px var(--action), 0 6px 20px rgba(0, 0, 0, 0.18); }
 .update-banner:focus-visible { box-shadow: 0 0 0 2px var(--action); }
 .update-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -1281,7 +1281,7 @@ div.out-row { cursor: default; }
 .update-now { flex: none; display: inline-flex; align-items: center; gap: 8px; height: auto; margin-left: 4px; padding: 5px 6px 5px 10px; border-radius: var(--radius-xs); background: var(--ink); color: var(--bg); font-weight: 500; }
 .update-keys { display: inline-flex; gap: 2px; }
 /* Update Now's steps (web/UpdateProgress.tsx): where the "New version ready" banner sits, from the click until the end. */
-.update-panel { box-sizing: border-box; position: fixed; top: 54px; right: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; width: 340px; padding: 10px 12px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); font-size: var(--fs-xs); color: var(--ink); td-enter var(--dur-slow) var(--ease) both; }
+.update-panel { box-sizing: border-box; position: fixed; top: 54px; right: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; width: 340px; padding: 10px 12px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); font-size: var(--fs-xs); color: var(--ink); animation: td-enter var(--dur-slow) var(--ease) both; }
 .update-panel .up-head { display: flex; align-items: center; gap: 8px; }
 .update-panel .up-head strong { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .up-clock { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
@@ -2341,7 +2341,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 ::highlight(taskdesk-find-now) { background-color: rgb(249 115 22 / 0.75); color: inherit; }
 
 /* GitHub star prompt (StarPrompt.tsx), a card top right like T3 Code's. */
-.star-card { position: fixed; top: 54px; right: 14px; z-index: 85; box-sizing: border-box; width: 340px; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.16); font-size: var(--fs-sm); line-height: 18px; td-enter var(--dur-slow) var(--ease) both; -webkit-app-region: no-drag; }
+.star-card { position: fixed; top: 54px; right: 14px; z-index: 85; box-sizing: border-box; width: 340px; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.16); font-size: var(--fs-sm); line-height: 18px; animation: td-enter var(--dur-slow) var(--ease) both; -webkit-app-region: no-drag; }
 .star-icon { flex: none; display: inline-flex; margin-top: 1px; color: #d97706; }
 .star-icon svg { fill: #fbbf24; }
 .star-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -2409,7 +2409,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .srow.prio::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--prio); }
 .srow-prio { color: var(--prio); margin-right: 4px; font-size: var(--fs-xs); }
 .srow-prio-left { margin-left: 6px; color: var(--prio); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }
-.peek { position: fixed; left: 50%; top: 56px; z-index: 70; width: min(560px, calc(100vw - 32px)); translate: -50% 0; td-enter var(--dur-slow) var(--ease) both; }
+.peek { position: fixed; left: 50%; top: 56px; z-index: 70; width: min(560px, calc(100vw - 32px)); translate: -50% 0; animation: td-enter var(--dur-slow) var(--ease) both; }
 .peek-card { position: relative; overflow: hidden; padding: 12px 14px 10px 18px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-dialog), 0 0 0 1px var(--prio-line); }
 .peek-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--prio); }
 .peek-head { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--ink-faint); }

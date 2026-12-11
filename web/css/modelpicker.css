@@ -14,7 +14,7 @@
   box-shadow: var(--shadow-dialog);
   font-size: var(--fs-sm);
   color: var(--ink);
-  td-pop var(--dur) var(--ease) both;
+  animation: td-pop var(--dur) var(--ease) both;
 }
 .mp-main { display: flex; min-height: 0; flex: 1; }
 .mp-docked .mp-main { height: 306px; }
