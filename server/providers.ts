@@ -720,7 +720,7 @@ export const agyModels = new Map<string, { id: string; label: string }[]>();
 
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
 export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
-  return cliRun('agy', agyBin(), args, person, timeout, env);
+  return cliRun('agy', agyBin({ systemOnly: perPerson() }), args, person, timeout, env);
 }
 
 /** Runs a short command of an engine's CLI as the person: on a shared server through the run-as wrapper (the person's
@@ -1009,7 +1009,7 @@ function commandsOf(p: Provider, spec: AcpAgentSpec | undefined, person: string 
     return { codex: bin ? `"${bin}"` : null };
   }
   if (p.kind === 'antigravity') {
-    const bin = agyBin();
+    const bin = agyBin({ systemOnly: perPerson() });
     return { agy: bin ? `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}` : null };
   }
   if (spec) return { acp: acpLoginCommand(spec) ?? null, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) };
@@ -1081,7 +1081,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     return acpStatus(p, spec, base, person);
   }
   if (p.kind === 'antigravity') {
-    const bin = agyBin();
+    const bin = agyBin({ systemOnly: perPerson() });
     // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
     const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
@@ -1151,7 +1151,7 @@ export function providerCatalog(): CatalogEntry[] {
   const demoMissing = new Set(['muse-code', 'goose']);
   const kinds: CatalogEntry[] = (['claude', 'codex', 'antigravity', 'openrouter', 'ollama', 'lmstudio', 'anthropic'] as Kind[]).map((kind) => {
     const info = KINDS[kind];
-    const installed = kind === 'codex' ? DEMO || !!codexCli() : kind === 'antigravity' ? DEMO || !!agyBin() : undefined;
+    const installed = kind === 'codex' ? DEMO || !!codexCli() : kind === 'antigravity' ? DEMO || !!agyBin({ systemOnly: perPerson() }) : undefined;
     const script = kind === 'codex' ? 'install-codex.sh' : kind === 'antigravity' ? 'install-agy.sh' : null;
     return {
       kind,

@@ -26,9 +26,9 @@ test('googlePlan: asks with the sign-in, renews a stale token first, null withou
   assert.deepEqual(await googlePlan({ home: fresh, fetcher }), { id: 'g1-ultra-tier', name: 'Google AI Ultra' })
   assert.equal(seen, 'Bearer tok')
   const stale = home(new Date(Date.now() - 1000).toISOString())
-  let renewed = 0
-  assert.equal(await googlePlan({ home: stale, fetcher, renew: () => renewed++ }), null)
-  assert.equal(renewed, 1)
+  let renewedWith
+  assert.equal(await googlePlan({ home: stale, fetcher, renew: (h) => (renewedWith = h) }), null)
+  assert.equal(renewedWith, stale)
   assert.equal(readAgyToken(fs.mkdtempSync(path.join(os.tmpdir(), 'td-none-'))), null)
   assert.equal(await googlePlan({ home: fresh, fetcher: async () => new Response('no', { status: 401 }) }), null)
 })

@@ -6,23 +6,14 @@
 //
 // The taskdesk tools reach agy as an MCP server. ACP hands agy only stdio MCP servers, so a tiny bridge (BRIDGE, run
 // with `node -e`) forwards each JSON-RPC line to Taskdesk's /mcp/<task> endpoint (handleMcp in runner.ts).
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
+import { AGY_SYSTEM, agyBin, resolveAgyIn } from '../kit/lib/agybin.mjs';
+
+export { AGY_SYSTEM, agyBin, resolveAgyIn };
 
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
-
-/** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
-export const AGY_SYSTEM = '/usr/local/bin/agy';
-
-/** The agy binary on this machine: the pinned system one first, then a person's own install. */
-export function agyBin(): string | null {
-  for (const p of [AGY_SYSTEM, path.join(os.homedir(), '.local/bin/agy'), '/opt/homebrew/bin/agy']) if (fs.existsSync(p)) return p;
-  return null;
-}
 
 /** The sign-in: a one-shot run asks for the Google sign-in (a link, then a code to paste) and answers once signed in. */
 export const agyLoginArgs = ['-p', 'Reply with exactly: Signed in to Antigravity.'];

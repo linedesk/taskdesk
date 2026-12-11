@@ -72,7 +72,7 @@ export function claudeLoginWorks(bin: string): Promise<boolean | null> {
 export function looksReady(p: Provider, person: string | null): boolean {
   if (p.kind === 'claude') return claudeConfigured(person);
   if (p.kind === 'codex') return !!codexBin();
-  if (p.kind === 'antigravity') return !!agyBin();
+  if (p.kind === 'antigravity') return !!agyBin({ systemOnly: isMultiplayer() });
   if (p.kind === 'acp') {
     const spec = agentSpec(p.agent);
     return !!spec && !!acpBin(spec);

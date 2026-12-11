@@ -7,8 +7,10 @@
 // user agent like agy's. The access token lasts an hour and agy renews it whenever it runs, so a stale one is renewed
 // by `agy -p /usage` first (a built-in command, no model call). Nothing is logged; the token never leaves this process.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { agyBin } from './agybin.mjs'
 
 const TOKEN_FILE = (home) => path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
 const LOAD_URL = 'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist'
@@ -36,11 +38,11 @@ export function tierOf(j) {
 }
 
 /** This person's Google plan from their Antigravity sign-in; null without one or when Google does not say. */
-export async function googlePlan({ home = process.env.HOME, fetcher = fetch, renew = renewAgy } = {}) {
+export async function googlePlan({ home = process.env.HOME || os.homedir(), fetcher = fetch, renew = renewAgy } = {}) {
   let t = readAgyToken(home)
   if (!t) return null
   if (!t.fresh) {
-    renew()
+    renew(home)
     t = readAgyToken(home)
     if (!t?.fresh) return null
   }
@@ -58,9 +60,9 @@ export async function googlePlan({ home = process.env.HOME, fetcher = fetch, ren
 }
 
 /** Lets agy renew its token: its built-in /usage command signs in again with the saved refresh token. */
-function renewAgy() {
-  const bin = ['/usr/local/bin/agy', path.join(process.env.HOME ?? '', '.local/bin/agy')].find((p) => fs.existsSync(p))
-  if (bin) spawnSync(bin, ['-p', '/usage'], { stdio: 'ignore', timeout: 30_000, cwd: process.env.HOME })
+function renewAgy(home = process.env.HOME || os.homedir()) {
+  const bin = agyBin({ home })
+  if (bin) spawnSync(bin, ['-p', '/usage'], { stdio: 'ignore', timeout: 30_000, cwd: home })
 }
 
 export async function plansCommand() {
