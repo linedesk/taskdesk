@@ -310,9 +310,6 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 .working { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); padding: 2px 0; }
 .working .link-btn { margin-left: 6px; }
 .skeleton-lines { display: flex; flex-direction: column; gap: 12px; }
-/* A chat whose load failed (#1322): the reason and Try again in place of the placeholders. */
-.chat-load-failed { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 12px; text-align: center; color: var(--ink-muted); }
-.chat-load-failed strong { color: var(--ink); }
 .skeleton-lines div { height: 14px; border-radius: var(--radius-2xs); background: var(--skeleton); animation: pulse 1.4s ease-in-out infinite; }
 .skeleton-lines div:nth-child(2) { width: 80%; }
 .skeleton-lines div:nth-child(3) { width: 60%; }
