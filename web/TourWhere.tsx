@@ -15,6 +15,7 @@ import { isTyping } from './typing.ts';
 import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
+import { savedProvider, saveProvider } from './setupprovider.ts';
 
 /** Where Taskdesk Cloud will be announced (a plain link for now). */
 export const CLOUD_URL = 'https://taskdesk.dev/cloud';
@@ -110,7 +111,8 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
   const [joinErr, setJoinErr] = useState('');
   const [joining, setJoining] = useState(false);
   const [model, setModel] = useState<SetupModel | null>(null);
-  const [prov, setProv] = useState('digitalocean');
+  const [prov, setProv] = useState(() => savedProvider());
+  useEffect(() => saveProvider(prov), [prov]);
   const [more, setMore] = useState(false);
   const [flash, setFlash] = useState('');
   // Which copy button just copied ('prompt', 'data', 'help'): its label says Copied for a moment.
