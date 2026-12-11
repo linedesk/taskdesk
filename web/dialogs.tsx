@@ -13,6 +13,9 @@ import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
+import { Label } from './components/ui/label.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
@@ -228,11 +231,10 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     return false;
   });
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog help" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="help" onClose={onClose}>
         <div className="help-head">
           <h2>{tr('Keyboard shortcuts')}</h2>
-          <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
+          <Input bare className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
           <CloseButton onClose={onClose} />
         </div>
         <div className="help-body" role="region" tabIndex={0} aria-label={tr("All keys")}>
@@ -254,8 +256,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -707,9 +708,11 @@ export function AccountSwitch({
           }}
         >
           <Logo kind="claude" />
-          <input
+          <Input
+            bare
             autoFocus
             type="email"
+            aria-label={tr('Email of the Claude account')}
             placeholder={tr('Email of the Claude account')}
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
@@ -893,7 +896,7 @@ export function AccountSwitch({
       </div>
       {keyFor && (
         <div className="team-keyform acct-keyform">
-          <input
+          <Input
             className="plain"
             type="password"
             value={keyValue}
@@ -919,9 +922,10 @@ export function AccountSwitch({
       {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
-          <label>
-            <input type="checkbox" checked={chrome} onChange={(e) => setChrome(e.target.checked)} /> {tr('Also switch Claude in Chrome (restarts Chrome)')} <kbd>C</kbd>
-          </label>
+          <span className="acct-opt">
+            <Checkbox id="acct-chrome" checked={chrome} onCheckedChange={(v) => setChrome(v === true)} />
+            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <kbd>C</kbd>
+          </span>
         </div>
       )}
       {!providersOnly && !privateSide && (
@@ -961,8 +965,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   const tr = useT();
   const { models, providers } = useModels();
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="acct-dialog" onClose={onClose}>
         <h2>{tr('Model of this task')}</h2>
         <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task runs on Claude models only.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
         <div className="acct-models static">
@@ -991,8 +994,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -1054,9 +1056,8 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
 
   let lastGroup = '';
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} spellCheck={false} />
+    <Surface className="palette" onClose={onClose} aria-label={tr('Command palette')}>
+        <Input bare autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} aria-label={tr('Search commands')} spellCheck={false} />
         <div className="pick-list pal-list" ref={listRef}>
           {shown.length === 0 && <Empty center>{tr('No command matches.')}</Empty>}
           {shown.map((c, i) => {
@@ -1086,8 +1087,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
             );
           })}
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -1173,15 +1173,16 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   });
 
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog remind-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="remind-dialog" onClose={onClose}>
         <h2>{tr(heading ?? 'Remind me')}</h2>
         <p className="dialog-lede">
           {tr(lede ?? '“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
         </p>
-        <label className="remind-custom">
-          <input
+        <div className="remind-custom">
+          <Input
+            bare
             ref={inputRef}
+            aria-label={tr('Type a time')}
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             placeholder={tr('Type a time: 2 days, 3h, tomorrow evening, fri 3pm, next week, 24.12.')}
@@ -1189,7 +1190,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
             autoFocus
           />
           {q && rows.length === 0 && <span className="remind-preview bad">{tr('Not a time')}</span>}
-        </label>
+        </div>
         <div className="pick-list remind-list">
           {rows.map((r, i) => (
             <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>
@@ -1206,8 +1207,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
