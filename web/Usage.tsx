@@ -9,7 +9,7 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Card } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Button, Card, IconButton } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -252,17 +252,17 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       </SetTitle>
       {month && (
         <div className="umonth">
-          <button className="icon-btn" aria-label={tr("Previous month")} data-tip={tr("Previous month · ←")} onClick={() => setMonth(shiftMonth(month, -1))}>
+          <IconButton label={tr("Previous month")} tip={tr("Previous month · ←")} onClick={() => setMonth(shiftMonth(month, -1))}>
             ‹
-          </button>
+          </IconButton>
           <b>{monthName(month)}</b>
-          <button className="icon-btn" aria-label={tr("Next month")} data-tip={tr("Next month · →")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
+          <IconButton label={tr("Next month")} tip={tr("Next month · →")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
             ›
-          </button>
+          </IconButton>
           {month !== thisMonth && (
-            <button className="link-btn" onClick={() => setMonth(thisMonth)} data-tip={tr("Back to this month · T")}>
+            <Button variant="ghost" size="sm" onClick={() => setMonth(thisMonth)} tip={tr("Back to this month · T")}>
               {tr("This month")}
-            </button>
+            </Button>
           )}
         </div>
       )}

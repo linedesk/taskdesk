@@ -15,6 +15,9 @@ import { isTyping } from './typing.ts';
 import { Badge, Dot, Notice, Segmented, Switch } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
+import { Label } from "./components/ui/label.tsx";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -57,14 +60,13 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       <I.phone /> {tr("Open on phone")}
     </Button>
   );
-  const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
   const detail = (id: string, text: string) => (
-    <>
-      <button type="button" className="login-request-toggle" aria-expanded={!!open[id]} onClick={() => toggle(id)}>
-        {tr(open[id] ? "Hide details" : "Show details")}
-      </button>
-      {open[id] && <span className="hint login-request-detail">{text}</span>}
-    </>
+    <Collapsible className="login-request-more" open={!!open[id]} onOpenChange={(v) => setOpen((o) => ({ ...o, [id]: v }))}>
+      <CollapsibleTrigger className="login-request-toggle">{tr(open[id] ? "Hide details" : "Show details")}</CollapsibleTrigger>
+      <CollapsibleContent asChild>
+        <span className="hint login-request-detail">{text}</span>
+      </CollapsibleContent>
+    </Collapsible>
   );
   const dismissButton = (id: string) => (
     <IconButton size="sm" className="login-request-x" label={tr("Remove")} tip={tr("Remove this request: the agent is told no")} onClick={() => run(id, () => api.siteLoginsDeny(id), tr("Removed."), tr("Could not remove it."))}>
@@ -246,9 +248,11 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <span className="set-label">{tr("Your Chrome")}</span>
         <Badge tone={connected ? "ok" : "neutral"}>{badgeText}</Badge>
         {!connected && storeUrl && (
-          <a className={buttonClass("outline", "sm")} href={storeUrl} target="_blank" rel="noreferrer" data-tip={tr("Install the Taskdesk extension from the Chrome Web Store")}>
-            {tr("Add to Chrome")}
-          </a>
+          <UiButton asChild variant="outline" size="sm" className={buttonClass("outline", "sm")}>
+            <a href={storeUrl} target="_blank" rel="noreferrer" data-tip={tr("Install the Taskdesk extension from the Chrome Web Store")}>
+              {tr("Add to Chrome")}
+            </a>
+          </UiButton>
         )}
         {!connected && (
           <Button variant="primary" size="sm" disabled={!!busy} onClick={() => void connectCode()} tip={tr("Makes a one-time connect code (10 minutes). The extension asks you before it connects")}>
@@ -749,12 +753,12 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   </div>
                 </div>
               ))}
-              <label className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
-                <span className="set-label">
+              <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
+                <Label htmlFor="mac-auto" className="set-label">
                   {tr("Run on my {cw} without asking", { cw: cwT })} <kbd>A</kbd>
-                </span>
-                <Switch checked={auto.on} onCheckedChange={setAuto} />
-              </label>
+                </Label>
+                <Switch id="mac-auto" checked={auto.on} onCheckedChange={setAuto} />
+              </div>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
               {onImport && rows.length > 0 && (
@@ -772,34 +776,38 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               <MacLogins />
             </div>
 
-            <div className="mgroup mac-log">
-              <button type="button" className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} aria-expanded={logOpen} onClick={() => setLogOpen((o) => !o)} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })}>
-                <span className="chev">
-                  <I.chevron />
-                </span>
-                {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
-                <span className="mrow-fill" />
-                <kbd>W</kbd>
-              </button>
-              {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}
-              {(!logOpen ? [] : allLog ? s.log : s.log.slice(0, 15)).map((e, i) => (
-                <div className="mrow" key={e.at + ":" + i} data-tip={`${e.mac ? `${e.mac} · ` : ""}${e.taskTitle ? `${e.taskTitle} · ` : ""}${tr("approved by {who}", { who: e.approvedBy })} · ${Math.round(e.ms / 100) / 10} s${e.secret ? ` · ${tr("output not kept")}` : ""}`}>
-                  <div className="mrow-main">
-                    <span className={`team-state ${e.exitCode === 0 ? "ok" : "bad"}`} />
-                    <code className="mrow-name mono">{e.command}</code>
-                    <span className="mrow-fill" />
-                    <span className="mrow-usage">
-                      {e.exitCode === null ? (e.error ?? tr("did not run")) : tr("exit {code}", { code: e.exitCode })} · {ago(e.at)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              {logOpen && !allLog && s.log.length > 15 && (
-                <button type="button" className="mrow team-more" onClick={() => setAllLog(true)}>
-                  {tr("Show all {n}", { n: s.log.length })}
-                </button>
-              )}
-            </div>
+            <Collapsible asChild open={logOpen} onOpenChange={setLogOpen}>
+              <div className="mgroup mac-log">
+                <CollapsibleTrigger className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })}>
+                  <span className="chev">
+                    <I.chevron />
+                  </span>
+                  {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
+                  <span className="mrow-fill" />
+                  <kbd>W</kbd>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="mac-log-rows">
+                  {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}
+                  {(!logOpen ? [] : allLog ? s.log : s.log.slice(0, 15)).map((e, i) => (
+                    <div className="mrow" key={e.at + ":" + i} data-tip={`${e.mac ? `${e.mac} · ` : ""}${e.taskTitle ? `${e.taskTitle} · ` : ""}${tr("approved by {who}", { who: e.approvedBy })} · ${Math.round(e.ms / 100) / 10} s${e.secret ? ` · ${tr("output not kept")}` : ""}`}>
+                      <div className="mrow-main">
+                        <span className={`team-state ${e.exitCode === 0 ? "ok" : "bad"}`} />
+                        <code className="mrow-name mono">{e.command}</code>
+                        <span className="mrow-fill" />
+                        <span className="mrow-usage">
+                          {e.exitCode === null ? (e.error ?? tr("did not run")) : tr("exit {code}", { code: e.exitCode })} · {ago(e.at)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {logOpen && !allLog && s.log.length > 15 && (
+                    <Button variant="ghost" size="sm" className="mrow team-more" onClick={() => setAllLog(true)}>
+                      {tr("Show all {n}", { n: s.log.length })}
+                    </Button>
+                  )}
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
           </>
         )}
         <div className="dialog-bar">

@@ -59,9 +59,9 @@
     "control-raw": 5
   },
   "web/Browser.tsx": {
-    "button-raw": 4,
+    "button-raw": 1,
     "color-raw": 1,
-    "control-raw": 6,
+    "control-raw": 1,
     "svg-inline": 2
   },
   "web/BugReport.tsx": {
@@ -98,7 +98,7 @@
     "dialog-raw": 1
   },
   "web/DesignGallery.tsx": {
-    "control-raw": 6
+    "control-raw": 1
   },
   "web/Dock.tsx": {
     "btn-class": 16,
@@ -110,9 +110,6 @@
     "button-raw": 1,
     "control-raw": 1,
     "dialog-raw": 1
-  },
-  "web/GithubSettings.tsx": {
-    "control-raw": 2
   },
   "web/HireBot.tsx": {
     "button-raw": 5,
@@ -153,9 +150,6 @@
     "button-raw": 1,
     "control-raw": 3
   },
-  "web/Mac.tsx": {
-    "button-raw": 3
-  },
   "web/MailCompose.tsx": {
     "control-raw": 3
   },
@@ -194,15 +188,10 @@
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
-    "button-raw": 1,
-    "control-raw": 1,
     "svg-inline": 1
   },
   "web/Page.tsx": {
     "button-raw": 1
-  },
-  "web/PairPhone.tsx": {
-    "btn-class": 3
   },
   "web/Panel.tsx": {
     "btn-class": 1,
@@ -251,10 +240,6 @@
   "web/Settings.tsx": {
     "button-raw": 5,
     "control-raw": 2
-  },
-  "web/SetupChecklist.tsx": {
-    "btn-class": 4,
-    "button-raw": 1
   },
   "web/Side.tsx": {
     "btn-class": 2
@@ -310,27 +295,8 @@
     "button-raw": 6,
     "control-raw": 5
   },
-  "web/TourGithub.tsx": {
-    "control-raw": 1
-  },
-  "web/TourInstall.tsx": {
-    "control-raw": 1
-  },
-  "web/TourModel.tsx": {
-    "control-raw": 4
-  },
-  "web/TourSignIn.tsx": {
-    "control-raw": 2
-  },
-  "web/TourWhere.tsx": {
-    "control-raw": 1
-  },
   "web/UpdateProgress.tsx": {
     "btn-class": 1
-  },
-  "web/Usage.tsx": {
-    "btn-class": 2,
-    "button-raw": 1
   },
   "web/Voice.tsx": {
     "btn-class": 2,
@@ -429,11 +395,11 @@
   },
   "web/styles.css": {
     "color-raw": 139,
-    "css-unset": 12,
+    "css-unset": 11,
     "font-size-raw": 23,
-    "radius-raw": 129,
+    "radius-raw": 126,
     "selector-dup": 10,
-    "styles-rule": 2623,
+    "styles-rule": 2620,
     "z-index-raw": 35
   }
 }

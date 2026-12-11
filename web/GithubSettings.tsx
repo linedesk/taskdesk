@@ -8,6 +8,7 @@ import { api, type GithubAppState } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Button, Notice } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
 /** Where self-hosters read how to register their own app. */
@@ -104,7 +105,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
         }
       >
         <SetRow label={tr("App slug")} tip={tr("The last part of github.com/apps/<slug>")}>
-          <input
+          <Input
             className="set-input mono"
             type="text"
             autoComplete="off"
@@ -118,7 +119,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           />
         </SetRow>
         <SetRow label={tr("Client ID")} tip={tr("On the app's settings page on GitHub: starts with Iv1. or Iv23 (not the app ID number)")}>
-          <input
+          <Input
             className="set-input mono"
             type="text"
             autoComplete="off"

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus } from './api.ts';
 import { I } from './icons.tsx';
 import { Button, Spinner } from './ui/parts.tsx';
+import { TourMore } from './TourChoice.tsx';
 import { serverText, t, useT } from './i18n.ts';
 
 /** `only`: just these items (the model step installs Claude Code alone). `onStatus`: every status, for the tour.
@@ -126,10 +127,9 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
       )}
       {err && <p className="tm-note" role="alert">{err}</p>}
       {shown.log && (
-        <details className="tm-alternatives">
-          <summary>{tr('Details')}</summary>
+        <TourMore summary={tr('Details')}>
           <pre className="ti-log">{shown.log.trim()}</pre>
-        </details>
+        </TourMore>
       )}
     </div>
   );

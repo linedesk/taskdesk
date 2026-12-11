@@ -7,6 +7,8 @@
 // an agent sets up the rest with the person, its checklist on the right (SetupRail).
 // From ⌘K › Welcome tour: optional computer permissions, then the three cards and tips. (No shortcut practice.)
 import { Button } from "./ui/parts.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
@@ -450,9 +452,9 @@ export function Onboarding({
           ))}
         </span>
         {/* On the 'where' screen skipping means this computer: the same warning as its small link. */}
-        <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title={tr('Skip the tour (esc)')}>
-          {tr('Skip tour')} <kbd>esc</kbd>
-        </button>
+        <Button variant="ghost" size="sm" kbd="esc" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} tip={tr('Skip the tour (esc)')}>
+          {tr('Skip tour')}
+        </Button>
       </div>
 
       <div className="tour-body" key={screen}>
@@ -463,14 +465,14 @@ export function Onboarding({
             <Mascot say={mascotLine} />
             <p className="tour-eyebrow">{tr('About you')}</p>
             <h1>{tr('Hi! What should your agents call you?')}</h1>
-            <label className="tour-field">
-              <span>{tr('Your first name')}</span>
-              <input autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} aria-label={tr('Your first name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
-            </label>
+            <div className="tour-field">
+              <Label htmlFor="tour-name">{tr('Your first name')}</Label>
+              <Input id="tour-name" autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
+            </div>
             <p className="tour-lede">{tr('And what will you use Taskdesk for? Pick one or both; the setup then suggests what fits.')}</p>
             <div className="tour-uses" role="group" aria-label={tr('What will you use Taskdesk for?')}>
               {USES.map((u) => (
-                <TourChoice key={u.id} on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>
+                <TourChoice key={u.id} multi on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>
                   {tr(u.about)}
                 </TourChoice>
               ))}
