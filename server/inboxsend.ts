@@ -271,7 +271,6 @@ async function sendOnce(person: string | null, item: OutItem): Promise<SendResul
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<SendResult>((resolve) => {
     timer = setTimeout(() => resolve({ ok: false, unsure: true, error: `Not sure it went out (no answer within ${Math.round(sendTimeout / 1000)} s). Check the conversation before you send again.` }), sendTimeout);
-    timer.unref?.();
   });
   try {
     return await Promise.race([deps.send(person, item), late]);
