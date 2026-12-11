@@ -59,7 +59,6 @@ export function readOut(person: string | null): OutData {
 /** Written and flushed before anything goes out: the state on disk is never behind a send. */
 function save(person: string | null, data: OutData) {
   data.items = pruneItems(data.items, clock());
-  cache.set(person ?? '', data);
   const file = fileOf(person);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -71,6 +70,7 @@ function save(person: string | null, data: OutData) {
     fs.closeSync(fd);
   }
   fs.renameSync(tmp, file);
+  cache.set(person ?? '', data);
   broadcast({ type: 'inbox', person });
 }
 
@@ -175,8 +175,8 @@ export async function createSend(person: string | null, input: Record<string, un
     // conversation in Done, as after a send. Cancel puts both back.
     item.before = { state: thread.state, snoozeUntil: thread.snoozeUntil ?? null, draft: thread.draft?.text ?? null };
   }
-  data.items.push(item);
-  save(person, data);
+  // Only publish a waiting send after the write succeeds. The clock reads this same cache.
+  save(person, { ...data, items: [...data.items, item] });
   if (thread) await holdThread(person, item, thread);
   // Undo window off: it goes now, in this call (the page shows the result at once).
   if (sendAt <= now) await fire(person, item.id);
@@ -249,13 +249,11 @@ export async function restoreSend(person: string | null, id: string): Promise<Ou
   const t0 = item.thread ? findThread(person, item.thread) : undefined;
   if (t0 && item.body.mode !== 'forward' && t0.draft && t0.draft.state !== 'sending' && t0.draft.text !== item.body.text) throw new Error('You changed the text since: send it again from the compose.');
   const now = clock();
-  item.state = 'waiting';
-  item.cancelledAt = undefined;
-  item.sendAt = Math.max(item.sendAt, now);
-  save(person, data);
-  const t = item.thread ? findThread(person, item.thread) : undefined;
-  if (t) await holdThread(person, item, t);
-  return item;
+  // Keep the cached cancellation intact if restoring it fails.
+  const restored: OutItem = { ...item, state: 'waiting', cancelledAt: undefined, sendAt: Math.max(item.sendAt, now) };
+  save(person, { ...data, items: data.items.map((i) => (i === item ? restored : i)) });
+  if (t0) await holdThread(person, restored, t0);
+  return restored;
 }
 
 const firing = new Set<string>();
