@@ -138,7 +138,7 @@ enum AppleSpeechEngine {
         let transcriber = SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
-            reportingOptions: [.volatileResults],
+            reportingOptions: [.volatileResults, .fastResults], // fastResults: words show as they are spoken, not in groups
             attributeOptions: []
         )
         switch await AssetInventory.status(forModules: [transcriber]) {
