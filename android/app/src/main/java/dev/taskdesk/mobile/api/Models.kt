@@ -61,7 +61,11 @@ data class TaskItem(
     /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
     val limitLogin: Boolean? = null,
     val limitNoModel: Boolean? = null,
+    /** Multiplayer: a Bot offered to someone on its team (server handover.ts); theirs once they take it over. */
+    val ownerOffer: OwnerOffer? = null,
 ) : ViewTask, PeopleTask {
+    /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
+    @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms); `path`: a file preview's file or folder on the server (server/tools.ts `sourcePath`; older servers leave it out). */
     @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null)
@@ -117,8 +121,17 @@ data class TaskItem(
 }
 /** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
-@Serializable data class Proposal(val kind: String = "", val report: kotlinx.serialization.json.JsonElement? = null) {
+@Serializable data class Proposal(
+    val kind: String = "",
+    val report: kotlinx.serialization.json.JsonElement? = null,
+    /** kind "takeover": the person the Bot is offered to (only they see the card, Cards.proposalShown). */
+    val to: String? = null,
+    /** kind "takeover": the owner who offers it (a person id); kind "budget": the budget before (a number). */
+    val from: kotlinx.serialization.json.JsonElement? = null,
+) {
     val reportId: String? get() = (report as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    /** `from` as a person id (kind "takeover"); null when it is not text. */
+    val fromPerson: String? get() = (from as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
 }
 @Serializable data class InputField(val placeholder: String? = null)
 /** One box of a card's form (`fields` of ask_user): kind "long" is several lines, "code" a one-time code. */
@@ -378,7 +391,13 @@ data class ChatEvent(
     /** Claude use this week, information only. */
     val aiCost: Double? = null,
 ) {
-    @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null, val metric: Metric? = null)
+    /** `company` and `unit` (its team in the org, "Engineering / Platform") group the Bots; on a shared server `team`
+     *  (other people), `manager` (null: the owner) and `notify` (manager | team) say who works with it and who it asks. */
+    @Serializable data class Info(
+        val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0,
+        val company: String? = null, val unit: String? = null, val team: List<String>? = null, val manager: String? = null,
+        val notify: String? = null, val metric: Metric? = null,
+    )
     /** The Bot's outcome in a few words (the first of its tiles). */
     @Serializable data class Metric(val text: String = "", val at: Double = 0.0)
     @Serializable data class Stuck(val why: String = "", val since: Double = 0.0)

@@ -565,6 +565,11 @@ export const DE_LOGINS: Record<string, string> = {
   'Fewer': 'Weniger',
   'Fewer · −': 'Weniger · −',
   'More · +': 'Mehr · +',
+  'Retry captchas on my {cw}': 'Captchas auf meinem {cw} erneut versuchen',
+  'Retry captchas on my {cw}: on': 'Captchas auf meinem {cw} erneut versuchen: an',
+  'Retry captchas on my {cw}: off': 'Captchas auf meinem {cw} erneut versuchen: aus',
+  'On (default): when the server browser hits a captcha or bot check and your {cw} is online, agents retry the page on your {cw} before asking you':
+    'An (Standard): Stößt der Server-Browser auf ein Captcha oder eine Bot-Prüfung und dein {cw} ist online, versuchen Agenten die Seite zuerst auf deinem {cw}, bevor sie dich fragen',
   // Final sweep: web/pwapps.tsx app names
   "Apple Passwords": "Apple Passwörter",
   // web/Mac.tsx: a computer that waits for the OK in the sidebar

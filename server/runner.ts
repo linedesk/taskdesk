@@ -1296,7 +1296,11 @@ function stillOpen(taskId: string) {
  *  `explain`: an "Explain this option" click: the person's question, but it answers no card. */
 /** What the agent's text names of the owner's devices: their paired computer by its platform, only when one is paired
  *  (server mode), so a person without one never gets "Run on your Mac" cards. */
-export const agentDevices = (task: Pick<Task, 'owner'>) => ({ computer: isServer() ? computerPlatform(task.owner ?? null) : null, cua: isServer() ? computerCua(task.owner ?? null) : null });
+export const agentDevices = (task: Pick<Task, 'owner'>) => ({
+  computer: isServer() ? computerPlatform(task.owner ?? null) : null,
+  cua: isServer() ? computerCua(task.owner ?? null) : null,
+  captchaOnComputer: isServer() ? getSettings(task.owner ?? null).captchaOnComputer !== false : false,
+});
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.

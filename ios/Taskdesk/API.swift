@@ -58,6 +58,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)
     var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
+    /// Shared server: the Bot is offered to someone on its team (server handover.ts); it is theirs once they take it over.
+    var ownerOffer: OwnerOffer?
+    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double? }
     var followers: [String]? // a task a Bot started: the Bot's manager and team follow it (web/view.ts follows)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
@@ -334,7 +337,26 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var result: String?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
     /// `report`: a bug report offer's report id (kind "bug", server bugreport.ts offerReport).
-    struct Proposal: Codable, Equatable { var kind: String; var report: String? }
+    /// `to`, `from`: a Bot takeover offer (kind "takeover", server handover.ts): the person it is offered to and the
+    /// owner who offers it (Takeover.shown: only `to` sees the card). Other kinds use `from` for other things (a budget
+    /// card's old budget is a number), so it is read only when it is a text.
+    struct Proposal: Codable, Equatable {
+        var kind: String
+        var report: String?
+        var to: String?
+        var from: String?
+        enum CodingKeys: String, CodingKey { case kind, report, to, from }
+        init(kind: String, report: String? = nil, to: String? = nil, from: String? = nil) {
+            self.kind = kind; self.report = report; self.to = to; self.from = from
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            report = try? c.decodeIfPresent(String.self, forKey: .report)
+            to = try? c.decodeIfPresent(String.self, forKey: .to)
+            from = try? c.decodeIfPresent(String.self, forKey: .from)
+        }
+    }
     /// A voice message (server voice.ts): sent at once, Taskdesk transcribes it afterwards. While `state` is "pending"
     /// `text` is only the typed part; when "done" it is the typed part plus the transcript (`voice.text`).
     var voice: VoiceInfo?
@@ -498,6 +520,13 @@ struct BotStats: Codable, Identifiable, Equatable {
         var metric: Metric?
         /// The company it works for (`bot.company`); the Bots list groups by it like the web.
         var company: String?
+        /// Its team in the org (`bot.unit`, "Engineering / Platform").
+        var unit: String?
+        /// Shared server: the other people on its team, who it asks (`manager`, nil = the owner) and whether it asks
+        /// only the manager or everyone (`notify`: "manager" | "team").
+        var team: [String]?
+        var manager: String?
+        var notify: String?
         struct Metric: Codable, Equatable { var text: String; var at: Double }
     }
     struct Stuck: Codable, Equatable { var why: String; var since: Double }

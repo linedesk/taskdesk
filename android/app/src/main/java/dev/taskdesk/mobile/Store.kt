@@ -723,8 +723,11 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  worked. The Bots are read again after it, so the sheet shows the change. */
     fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = call { it.action(id, name, body) }
+            var answer: String? = null
+            val ok = call { answer = it.action(id, name, body) }
             if (ok) readBots()
+            // A higher budget an agent asked for is only a card (server routes/tasks.ts `budgetAsked`): say so.
+            if (ok) BotRules.budgetAsked(answer)?.let { toast.value = Toast(it) }
             done(ok)
         }
     }
@@ -759,7 +762,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (replies.isEmpty()) return
         if (card.proposal?.kind == "bug") { pickBug(id, card, replies.first()); return }
         viewModelScope.launch {
-            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, tr("Sent"))
+            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, Cards.proposalResult(card.proposal, replies.first()))
         }
     }
 
