@@ -57,4 +57,60 @@ final class UsageReportTests: XCTestCase {
         XCTAssertFalse(notes.contains("one.google.com"), "a vendor no row uses is not named")
         XCTAssertFalse(notes.contains("a month in total"))
     }
+
+    /// 2026-12-07 12:00 UTC, the day a price list was last read.
+    private let dec7 = 1_796_644_800_000.0
+    private func withPlan(_ vendor: String, _ plan: UsageSummary.PlanList) -> UsageSummary {
+        var s = summary()
+        s.plans?[vendor] = plan
+        return s
+    }
+
+    func testADayAsTheWebWritesIt() {
+        let utc = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(UsageReport.day(dec7, lang: .en, zone: utc), "12/7/2026")
+        XCTAssertEqual(UsageReport.day(dec7, lang: .de, zone: utc), "7.12.2026")
+    }
+
+    func testAStaleListStillCountsAndSaysItsDate() {
+        let s = withPlan("openai", .init(source: "openai.com", fetched: dec7, error: nil, stale: true))
+        let date = UsageReport.day(dec7)
+        XCTAssertEqual(UsageReport.staleSince(s), dec7)
+        XCTAssertEqual(UsageReport.paidNote(s), "actually paid · plan prices from \(date)")
+        let notes = UsageReport.subscriptionNotes(s)
+        XCTAssertTrue(notes.contains("Prices from \(date), the pricing page could not be read (openai.com). OpenAI subscriptions count at the last known prices."))
+        XCTAssertFalse(notes.contains("don't count"), "its prices still count, it is not broken")
+        var onlyBob = s
+        onlyBob.fees = s.fees?.filter { $0.vendor == "openai" }
+        XCTAssertTrue(UsageReport.subscriptionNotes(onlyBob).contains("$20 a month in total."), "the total still shows")
+    }
+
+    func testTheOldestStaleListGivesTheCardItsDate() {
+        let dec5 = 1_796_472_000_000.0
+        var s = withPlan("openai", .init(source: "openai.com", fetched: dec7, error: nil, stale: true))
+        s.plans?["claude"] = .init(source: "claude.com/pricing", fetched: dec5, error: nil, stale: true)
+        XCTAssertEqual(UsageReport.staleSince(s), dec5)
+    }
+
+    func testAnErrorWinsOverAStaleList() {
+        let s = withPlan("openai", .init(source: "openai.com", fetched: dec7, error: "HTTP 500", stale: true))
+        XCTAssertEqual(UsageReport.paidNote(s), "actually paid · plan prices unavailable")
+        XCTAssertFalse(UsageReport.subscriptionNotes(s).contains("Prices from"))
+    }
+
+    func testAStaleListNobodyUsesOrWithoutADateSaysNothing() {
+        let unused = withPlan("google", .init(source: "one.google.com", fetched: dec7, error: nil, stale: true))
+        let undated = withPlan("openai", .init(source: "openai.com", fetched: nil, error: nil, stale: true))
+        for s in [unused, undated] {
+            XCTAssertNil(UsageReport.staleSince(s))
+            XCTAssertEqual(UsageReport.paidNote(s), "actually paid · some plans unknown")
+            XCTAssertFalse(UsageReport.subscriptionNotes(s).contains("Prices from"))
+        }
+    }
+
+    func testAServerWithoutTheStaleFieldReadsAsFresh() {
+        let s = summary()
+        XCTAssertNil(s.plans?["openai"]?.stale)
+        XCTAssertNil(UsageReport.staleSince(s))
+    }
 }
