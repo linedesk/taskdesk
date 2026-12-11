@@ -5,6 +5,8 @@
 // copies the old one to the admin's). Which person's file getSettings() reads comes from the scope a request or a turn
 // runs in (asPerson); outside any person's scope it is the server's own settings.json. The name is the person's name
 // from people.json.
+import { sidebarOf } from '../web/sidesort.ts';
+import type { Sidebar } from '../web/api.ts';
 import { doneWindowOf, type DoneWindow } from '../web/issues.ts';
 import { featuresOf, type FeatureSettings } from '../web/features.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -88,20 +90,6 @@ export const languageOf = (v: unknown): Language => (v === 'de' ? 'de' : 'en');
 
 /** features: the side products the person turned on or off by hand (web/features.ts); a missing one is automatic.
  *  gitSeen: a task of the person ran in a git folder once, which turns Developer on by itself (`noteGitFolder`). */
-
-/** How the person's sidebar lists tasks (web/sidesort.ts): one list (default), by group (Personal and the companies),
- *  or by their own folders. `folders` are the folder names in order; `taskFolders` puts a task into one. Each person's own. */
-export type SidebarSort = 'list' | 'groups' | 'folders';
-export type Sidebar = { sort: SidebarSort; folders: string[]; taskFolders: Record<string, string> };
-export function sidebarOf(v: unknown): Sidebar {
-  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
-  const sort: SidebarSort = o.sort === 'groups' || o.sort === 'folders' ? o.sort : 'list';
-  const folders = [...new Set((Array.isArray(o.folders) ? o.folders : []).filter((f): f is string => typeof f === 'string').map((f) => f.trim().slice(0, 40)).filter(Boolean))].slice(0, 50);
-  const taskFolders: Record<string, string> = {};
-  const tf = o.taskFolders && typeof o.taskFolders === 'object' ? (o.taskFolders as Record<string, unknown>) : {};
-  for (const [id, f] of Object.entries(tf)) if (typeof f === 'string' && folders.includes(f) && /^[\w-]{1,64}$/.test(id)) taskFolders[id] = f;
-  return { sort, folders, taskFolders };
-}
 
 /** A model the person starred in the model picker (provider id + model id), in their order. */
 export type Favorite = { provider: string; model: string };

@@ -1,5 +1,6 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
+import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
@@ -29,7 +30,7 @@ import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksF
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
-import { botsShown, currentPerson, getSettings, noteGitFolder, userName } from '../settings.ts';
+import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, userName } from '../settings.ts';
 import { getPlace, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
@@ -740,6 +741,13 @@ export function register(router: Router) {
       // The list (tasklist.ts): slim, gzipped, with an ETag; `?archived=none` without the archive, which the apps
       // load in pages (below).
       if (method === 'GET') {
+        const projectId = url.searchParams.get('project');
+        if (projectId !== null) {
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Use project_chats for this chat’s project.' });
+          const sidebar = getSettings(ctx.person).sidebar;
+          if (!sidebar.projects.some((p) => p.id === projectId)) return json(res, 404, { error: 'This project no longer exists.' });
+          return jsonCached(req, res, projectChats(sidebar, projectId, ctx.person, listFor(ctx)).map(slimTask));
+        }
         // An agent's list depends on what it may read: built each time. A person's is the same for all their windows
         // until a task changes (store.ts tasksVersion).
         if (ctx.actor.kind === 'agent') return jsonCached(req, res, listOf(listFor(ctx), url).map(slimTask));
@@ -759,9 +767,16 @@ export function register(router: Router) {
           if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) ? fromTodo.from.cwd : AUTO_FOLDER;
         }
         const prompt = String(body.prompt ?? '').trim();
-        // cwd "auto": Taskdesk picks the folder after the task exists (it starts in the home folder until then).
-        const autoFolder = String(body.cwd ?? '').trim() === AUTO_FOLDER;
-        const cwd = autoFolder ? (me ? personHome(me) : os.homedir()) : expandHome(String(body.cwd ?? '').trim(), me ? personHome(me) : undefined);
+        const mayChooseProject = ctx.actor.kind !== 'agent' && !ctx.via && !body.incognito && !body.channel && !fromTodo;
+        const project = mayChooseProject && typeof body.projectId === 'string'
+          ? getSettings(ctx.person).sidebar.projects.find((p) => p.id === body.projectId)
+          : undefined;
+        if (mayChooseProject && body.projectId !== undefined && !project) return json(res, 400, { error: 'This project no longer exists.' });
+        // An explicit composer folder wins. A project folder replaces Automatic; otherwise Taskdesk picks as usual.
+        const requestedFolder = String(body.cwd ?? '').trim();
+        const folder = (!requestedFolder || requestedFolder === AUTO_FOLDER) && project?.cwd ? project.cwd : requestedFolder;
+        const autoFolder = folder === AUTO_FOLDER;
+        const cwd = autoFolder ? (me ? personHome(me) : os.homedir()) : expandHome(folder, me ? personHome(me) : undefined);
         // A voice message as the task (voice.ts): the task starts now, its text comes with the transcript.
         const voice = body.voice === undefined ? null : asText(voiceOf(body.voice, ctx.person), body.voiceText === true);
         if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
@@ -824,6 +839,16 @@ export function register(router: Router) {
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 60) : 'WhatsApp' } as const) : {};
         const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        if (project) {
+          const sidebar = getSettings(ctx.person).sidebar;
+          try {
+            saveSettings({ sidebar: { ...sidebar, taskProjects: { ...sidebar.taskProjects, [task.id]: project.id } } }, ctx.person);
+          } catch (e) {
+            deleteTask(task.id);
+            console.error('[projects] could not save chat membership:', e instanceof Error ? e.message : e);
+            return json(res, 500, { error: 'Could not save the chat in this project.' });
+          }
+        }
         // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
         if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
         if (fromTodo) {
