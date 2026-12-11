@@ -278,6 +278,8 @@ export const DE_PAGES: Record<string, string> = {
   'Stop picking': 'Auswahl beenden',
   'Stop using this account at': 'Dieses Konto nicht mehr nutzen ab',
   'Subscriptions': 'Abos',
+  'Limits': 'Limits',
+  'Claude has no daily limit: a 5-hour window that starts with your first message, and a weekly one. Until the time shown you can use all of it; then it starts again.': 'Claude hat kein Tageslimit, sondern ein 5-Stunden-Fenster, das mit deiner ersten Nachricht beginnt, und ein Wochenlimit. Bis zur angezeigten Uhrzeit kannst du alles verbrauchen, danach beginnt es von vorn.',
   'Sundays': 'Sonntags',
   'Switch': 'Schalter',
   'Task turns: your tasks\' own sessions. Workflow runs: scheduled runs. Orchestrator and router calls are recorded from 3 Dec on.': 'Aufgaben-Züge: die eigenen Sitzungen deiner Aufgaben. Workflow-Läufe: geplante Läufe. Orchestrator- und Router-Aufrufe werden ab 3. Dez. erfasst.',
@@ -512,4 +514,14 @@ export const DE_PAGES: Record<string, string> = {
   'System': 'System',
   "Loading and motion": "Laden und Bewegung",
   "Waiting is a shimmer, never a spinner: <Skeleton> and <SkeletonRows> while content loads, <Shimmer> for a line that waits, <Button busy> while a click is answered. Things come in with one short fade and rise.": "Warten ist ein Schimmer, nie ein Spinner: <Skeleton> und <SkeletonRows>, solange Inhalt lädt, <Shimmer> für eine Zeile, die wartet, <Button busy>, solange ein Klick beantwortet wird. Neues erscheint mit einem kurzen Einblenden und Anheben.",
+  // Dev servers (web/devservers.ts)
+  "Restart the preview's dev server": "Dev-Server der Vorschau neu starten",
+  "The server of .claude/launch.json the page in the preview belongs to": "Der Server aus .claude/launch.json, zu dem die Seite in der Vorschau gehört",
+  "The server did not start.": "Der Server ist nicht gestartet.",
+  "Restart server “{name}” · ⌥⇧R": "Server „{name}“ neu starten · ⌥⇧R",
+  "Restart server": "Server neu starten",
+  "Start server": "Server starten",
+  "Ask the agent to fix it": "Den Agenten bitten, es zu beheben",
+  "It is the dev server “{name}” of this task's .claude/launch.json. Taskdesk can start it for you.": "Es ist der Dev-Server „{name}“ aus der .claude/launch.json dieser Aufgabe. Taskdesk kann ihn für dich starten.",
+  "Preview: restart its dev server (.claude/launch.json)": "Vorschau: ihren Dev-Server neu starten (.claude/launch.json)",
 };

@@ -54,7 +54,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
-import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
@@ -110,7 +110,7 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
@@ -3418,6 +3418,16 @@ export function App() {
           showTodos();
         },
       })),
+      ...DONE_WINDOWS.map((w) => ({
+        id: `todos-done-${w.id}`,
+        label: tr("To-dos: show done ones: {name}", { name: tr(w.hint) }),
+        group: "Tasks",
+        // The person's own setting (`doneWindow`); the To-dos page reads it again when the service says it changed.
+        run: () => {
+          api.saveSettings({ doneWindow: w.id }).catch((e: Error) => flash(e.message));
+          showTodos();
+        },
+      })),
       {
         id: "inbox",
         label: tr("Inbox: mail and chats"),
@@ -3767,6 +3777,15 @@ export function App() {
         keys: "P",
         when: !!task && showPreview && (inElectron || !!(preview && isFilePreview(preview.url))),
         run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
+      },
+      {
+        id: "dev-restart",
+        label: tr("Restart the preview's dev server"),
+        group: "This task",
+        keys: "⌥⇧R",
+        hint: tr("The server of .claude/launch.json the page in the preview belongs to"),
+        when: !!task && showPreview && !task.incognito,
+        run: () => window.dispatchEvent(new Event(DEV_RESTART)),
       },
       {
         id: "terminal",

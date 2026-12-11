@@ -4,7 +4,7 @@
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
 import { createElement, useEffect, useRef, useState } from "react";
-import type { Link } from "./api.ts";
+import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -16,11 +16,16 @@ import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
 import { previewAddress, previewFailure, restartAsk } from "./previews.ts";
+import { devFixAsk, devServerFor, logTail, type DevServer } from "./devservers.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
 /** P, ⌘K "Pick an element in the preview": the shown preview starts or stops picking. */
 export const ELEMENT_PICK = "taskdesk:element-pick";
+/** ⌥⇧R, ⌘K "Restart the preview's dev server": the shown preview restarts the dev server its page belongs to. */
+export const DEV_RESTART = "taskdesk:dev-restart";
+/** The key of DEV_RESTART: ⌥⇧R (by key code: ⌥ changes the letter on a Mac). */
+export const isDevRestartKey = (e: { altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; code: string }) => e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyR";
 export type PickedDetail = { taskId: string; pick: Picked; file: File | null; note?: string };
 
 export const inElectron = navigator.userAgent.includes("Electron");
@@ -497,6 +502,63 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   };
   const goRef = useRef(go);
   goRef.current = go;
+
+  // The dev server this page belongs to (the task's .claude/launch.json, server/devservers.ts): Taskdesk starts and
+  // restarts it in one click. Looked up again when the page fails, so a launch.json written since counts.
+  const [dev, setDev] = useState<DevServer | null>(null);
+  const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
+  const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
+  useEffect(() => {
+    setDevErr(null);
+    if (framed || !shown || !taskId || !/^https?:\/\//.test(preview.url)) return setDev(null);
+    let gone = false;
+    api.devServers(taskId).then((l) => !gone && setDev(devServerFor(preview.url, l.servers)), () => !gone && setDev(null));
+    return () => {
+      gone = true;
+    };
+  }, [taskId, preview.url, framed, shown, failed !== ""]);
+  const runDev = async (kind: "start" | "restart") => {
+    if (!dev || devBusy) return;
+    setDevBusy(kind);
+    setDevErr(null);
+    try {
+      const r = kind === "start" ? await api.devServerStart(taskId, dev.name) : await api.devServerRestart(taskId, dev.name);
+      if (r.ok) {
+        setFailed("");
+        let moved = false;
+        if (r.url && r.url !== preview.url && PREVIEW_OK.test(r.url)) {
+          try {
+            moved = new URL(r.url).port !== new URL(preview.url).port;
+          } catch {
+            moved = false;
+          }
+        }
+        if (moved && r.url) void ref.current?.loadURL(r.url).catch(() => {});
+        else reload();
+      } else setDevErr({ error: r.error ?? tr("The server did not start."), log: logTail(r.log) });
+    } catch (e) {
+      setDevErr({ error: (e as Error).message, log: "" });
+    } finally {
+      setDevBusy("");
+    }
+  };
+  const runDevRef = useRef(runDev);
+  runDevRef.current = runDev;
+  useEffect(() => {
+    if (hidden || !dev) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || !isDevRestartKey(e)) return;
+      e.preventDefault();
+      void runDevRef.current("restart");
+    };
+    const onEv = () => void runDevRef.current("restart");
+    window.addEventListener("keydown", onKey);
+    window.addEventListener(DEV_RESTART, onEv);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(DEV_RESTART, onEv);
+    };
+  }, [hidden, dev]);
   // Full screen (the expand button, ⇧V): the pane covers the whole window; Esc or the button again ends it.
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -587,6 +649,16 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
             <I.pick />
           </IconButton>
         )}
+        {dev && (
+          <IconButton
+            disabled={!!devBusy}
+            onClick={() => void runDev("restart")}
+            tip={tr("Restart server “{name}” · ⌥⇧R", { name: dev.name })}
+            label={tr("Restart server")}
+          >
+            <I.server />
+          </IconButton>
+        )}
         <IconButton disabled={!ready} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
         </IconButton>
@@ -658,22 +730,49 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
             title={why === "stopped" ? tr("This page's server is not running") : why === "local" ? tr("This page on your computer does not answer") : tr("This page did not load")}
             actions={
               <>
-                <div className="preview-dead-row">
-                  <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
-                    {tr("Ask the agent to start it")}
-                  </Button>
-                  <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
-                    {tr("Try again")}
-                  </Button>
-                </div>
+                {dev && devErr && (
+                  <div className="preview-dead-fail" role="alert">
+                    <span>{devErr.error}</span>
+                    {devErr.log && <pre>{devErr.log}</pre>}
+                  </div>
+                )}
+                {dev ? (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.play />} busy={devBusy === "start"} disabled={devBusy === "restart"} onClick={() => void runDev("start")}>
+                      {devBusy ? tr("Starting…") : tr("Start server")}
+                    </Button>
+                    {devErr ? (
+                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: devFixAsk({ name: dev.name, url: preview.url, ...devErr }) } }))}>
+                        {tr("Ask the agent to fix it")}
+                      </Button>
+                    ) : (
+                      <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
+                        {tr("Try again")}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                      {tr("Ask the agent to start it")}
+                    </Button>
+                    <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
+                      {tr("Try again")}
+                    </Button>
+                  </div>
+                )}
                 <Button variant="ghost" size="sm" onClick={onClose}>
                   {tr("Close preview")}
                 </Button>
               </>
             }
           >
-            {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
-            {why === "local" && tr("Is its server still running?")}
+            {dev
+              ? tr("It is the dev server “{name}” of this task's .claude/launch.json. Taskdesk can start it for you.", { name: dev.name })
+              : <>
+                  {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+                  {why === "local" && tr("Is its server still running?")}
+                </>}
             {where && (
               <span className="preview-dead-addr" title={preview.url}>
                 <Dot tone="warn" size="sm" />

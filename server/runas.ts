@@ -27,7 +27,7 @@ import { agentEnvOk } from './loginmethods.ts';
 /** What runAs needs of a person (people.ts `Person` fits). */
 export type RunAsPerson = { linuxUser: string };
 /** `acp-<id>`: one mode per pinned ACP agent (acpagents.ts AGENTS); the wrapper starts its fixed root-owned file. */
-export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put' | `acp-${string}`;
+export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'dev' | 'kit' | 'git' | 'incognito' | 'incognito-put' | `acp-${string}`;
 /** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
 /** `relay`: mode claude under the relay (the session outlives the service; attach with attachCommand). */
 /** `tmp`: the task whose /tmp the unit gets (a key of tmpKeyForTask); default: the task of a task unit (tmpKeyOfUnit), null: a
@@ -43,7 +43,7 @@ const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
 const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
 const relayPath = () => process.env.TASKDESK_RUNAS_RELAY || '/usr/local/libexec/taskdesk-relay.mjs';
 
-const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put', ...WRAPPER_MODES]);
+const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'dev', 'kit', 'git', 'incognito', 'incognito-put', ...WRAPPER_MODES]);
 /** Modes that may run under the relay (the wrapper's --relay). */
 const RELAY_MODES = new Set<RunAsMode>(['claude', 'codex', 'agy']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -204,6 +204,32 @@ function wrapperCall(args: string[], what: string): Promise<void> {
       if (err) reject(new Error(`${what}: ${String(stderr).trim() || err.message}`));
       else resolve();
     });
+  });
+}
+
+/** The wrapper on this server runs dev servers (mode dev, `logs`; server/devservers.ts). */
+export function wrapperHasDev(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('valid_dev_unit');
+  } catch {
+    return false;
+  }
+}
+
+/** A dev server unit's output from the journal (wrapper `logs`); '' when it cannot be read. */
+export function devLogs(unit: string, lines = 200): Promise<string> {
+  if (!/^td-dev-[a-z0-9-]{1,53}$/.test(unit)) return Promise.reject(new Error(`devLogs: bad unit name ${unit}`));
+  const n = Math.max(1, Math.min(500, Math.trunc(lines) || 200));
+  return new Promise((resolve) => {
+    execFile(sudoPath(), ['-n', wrapperPath(), 'logs', unit, String(n)], { env: sudoEnv(), timeout: 15_000, maxBuffer: 4 << 20 }, (err, out) => resolve(err ? '' : String(out)));
+  });
+}
+
+/** Whether a unit runs (wrapper `status`). */
+export function unitActive(unit: string): Promise<boolean> {
+  if (!UNIT.test(unit)) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(sudoPath(), ['-n', wrapperPath(), 'status', unit], { env: sudoEnv(), timeout: 15_000 }, (err, out) => resolve(!err && String(out).trim() === 'active'));
   });
 }
 
