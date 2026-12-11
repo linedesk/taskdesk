@@ -4,7 +4,7 @@
 # The user taskdesk runs it through sudo (deploy/sudoers-taskdesk-as → /etc/sudoers.d/taskdesk-as, NOPASSWD, no
 # SETENV). scripts/add-person.sh adds people to /etc/taskdesk/people.allow (and people.sudo with --sudo).
 #
-#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--tmp KEY] [--account ID] -- <argv...>
+#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--tmp KEY] [--account ID] [--shared-from USER] -- <argv...>
 #   taskdesk-as attach <unit> <offset>
 #   taskdesk-as stop <unit> [--signal TERM|KILL]
 #   taskdesk-as status <unit>
@@ -256,7 +256,7 @@ case "$mode" in incognito|incognito-put) incognito=1 ;; esac
 
 valid_unit "$unit" || die "invalid unit: $unit"
 
-cwd=$home secrets=0 term=xterm-256color box= relay=0 tmpkey= account=''
+cwd=$home secrets=0 term=xterm-256color box= relay=0 tmpkey= account='' shared_from=''
 [ "$incognito" = 1 ] && cwd=/home/user
 envs=()
 seen_dashdash=0
@@ -301,6 +301,12 @@ while [ $# -gt 0 ]; do
       account=$2; shift 2
       case "$mode" in codex|agy|pty) ;; *) die "--account is for the modes codex, agy and pty" ;; esac
       [[ ${#account} -le 40 && $account =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid account: $account"
+      ;;
+    --shared-from)
+      [ $# -ge 2 ] || usage
+      shared_from=$2; shift 2
+      case "$mode" in codex|agy) ;; *) die "--shared-from is for the modes codex and agy" ;; esac
+      valid_person "$shared_from" && grep -qxF -- "$shared_from" "$ALLOW" || die "shared-from person not allowed: $shared_from"
       ;;
     --relay)
       shift
@@ -497,8 +503,30 @@ run+=("${envs[@]}")
 # Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a HOME of its own. No mount:
 # a mount target in the person's home could be swapped for a link between a check and systemd's mount, and systemd
 # makes a missing target as root, wherever the link points.
+# Shared sign-in from another allowed person (--shared-from): copy ONLY the provider's auth file into a private
+# folder of $person (written as $person via setpriv, never as root, so a symlink in $person's folder cannot target
+# root-owned files). The process still runs strictly as $person with $person's own home, git, ssh and workspace.
 agy_home=
-if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
+if [ -n "$shared_from" ] && [ "$mode" = agy ]; then
+  src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
+  IFS=: read -r _ _ src_uid _ _ src_home _ <<<"$src_pw"
+  [ "$src_uid" -ge 1000 ] && [ "$src_uid" -lt 60000 ] || die "refusing uid $src_uid for $shared_from"
+  src_base=$src_home
+  [ -n "$account" ] && src_base=$ACCOUNTS/$shared_from/$account
+  src_token=$src_base/.gemini/antigravity-cli/antigravity-oauth-token
+  [ ! -L "$src_base" ] && [ ! -L "$src_base/.gemini" ] && [ ! -L "$src_base/.gemini/antigravity-cli" ] \
+    && [ -f "$src_token" ] && [ ! -L "$src_token" ] && [ "$(stat -c %u -- "$src_token")" = "$src_uid" ] \
+    || die "shared Antigravity token missing or invalid for $shared_from"
+  install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
+  agy_home=$ACCOUNTS/$person/shared-${shared_from}${account:+-$account}
+  [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
+  [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
+  setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+    /bin/sh -c 'umask 077; mkdir -p -- "$1/.gemini/antigravity-cli" && cat > "$1/.gemini/antigravity-cli/antigravity-oauth-token.tmp" && mv -f -- "$1/.gemini/antigravity-cli/antigravity-oauth-token.tmp" "$1/.gemini/antigravity-cli/antigravity-oauth-token"' \
+    _ "$agy_home" <"$src_token"
+  [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
+  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home" -E "HOME=$agy_home")
+elif [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
   # Root-owned up to the account's home, so the person cannot swap it; root never writes inside it.
   install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
   agy_home=$ACCOUNTS/$person/$account
@@ -509,7 +537,21 @@ if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $accoun
   # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it).
   [ "$mode" = agy ] && run+=(-E "HOME=$agy_home")
 fi
-if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
+if [ -n "$shared_from" ] && [ "$mode" = codex ]; then
+  src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
+  IFS=: read -r _ _ src_uid _ _ src_home _ <<<"$src_pw"
+  [ "$src_uid" -ge 1000 ] && [ "$src_uid" -lt 60000 ] || die "refusing uid $src_uid for $shared_from"
+  src_dir=$src_home/.codex
+  [ -n "$account" ] && src_dir=$src_home/.codex-accounts/$account
+  src_auth=$src_dir/auth.json
+  [ ! -L "$src_dir" ] && [ -f "$src_auth" ] && [ ! -L "$src_auth" ] && [ "$(stat -c %u -- "$src_auth")" = "$src_uid" ] \
+    || die "shared Codex auth missing or invalid for $shared_from"
+  codex_shared_home=$home/.codex-accounts/shared-${shared_from}${account:+-$account}
+  setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+    /bin/sh -c 'umask 077; mkdir -p -- "$1" && cat > "$1/auth.json.tmp" && mv -f -- "$1/auth.json.tmp" "$1/auth.json"' \
+    _ "$codex_shared_home" <"$src_auth"
+  run+=(-E "CODEX_HOME=$codex_shared_home")
+elif [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
 fi
 

@@ -33,7 +33,7 @@ export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'in
 /** `tmp`: the task whose /tmp the unit gets (a key of tmpKeyForTask); default: the task of a task unit (tmpKeyOfUnit), null: a
  *  fresh private /tmp. `account`: another sign-in of the person for Codex or Antigravity (modes codex, agy, pty; the
  *  wrapper's --account). */
-export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string };
+export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string; sharedFrom?: string };
 /** An account id the wrapper takes (`--account`). */
 export const ACCOUNT_ID = /^(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*$/;
 /** The sudo process; `unit` is the systemd unit the command runs in (generated when opts.unit was not given). */
@@ -109,6 +109,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const tmp = boxed ? null : opts.tmp === undefined ? tmpKeyOfUnit(unit) : opts.tmp;
   if (tmp && !TMP_KEY.test(tmp)) throw new Error(`runAs: bad tmp key ${tmp}`);
   if (opts.account !== undefined && (!['codex', 'agy', 'pty'].includes(mode) || !ACCOUNT_ID.test(opts.account))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
+  if (opts.sharedFrom !== undefined && (!['codex', 'agy'].includes(mode) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
@@ -127,6 +128,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   if (opts.relay) args.push('--relay');
   if (tmp && wrapperHasTaskTmp()) args.push('--tmp', tmp);
   if (opts.account) args.push('--account', opts.account);
+  if (opts.sharedFrom) args.push('--shared-from', opts.sharedFrom);
   args.push('--', ...argv);
   return { file: sudoPath(), args, unit, stdinPrefix: lines.join('') };
 }
@@ -242,6 +244,15 @@ export function wrapperHasAccounts(file = wrapperPath()): boolean {
   }
 }
 
+/** The wrapper can copy a shared provider auth token into a member's own unit (`--shared-from`). */
+export function wrapperHasSharedFrom(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('--shared-from)');
+  } catch {
+    return false;
+  }
+}
+
 /** The wrapper and the relay on this server can keep sessions across a restart (an older wrapper has no --relay). */
 export function wrapperHasRelay(file = wrapperPath(), relay = relayPath()): boolean {
   try {
@@ -351,14 +362,14 @@ export function engineRelay(
   person: RunAsPerson,
   mode: 'codex' | 'agy',
   argv: string[],
-  opts: { cwd: string; unit: string; secrets?: Record<string, string>; account?: string; onStderr?: (d: string) => void; attach?: { from: number; replay?: string[] } },
+  opts: { cwd: string; unit: string; secrets?: Record<string, string>; account?: string; sharedFrom?: string; onStderr?: (d: string) => void; attach?: { from: number; replay?: string[] } },
 ): RelayChild {
   let proc: ChildProcess;
   if (opts.attach) {
     const cmd = attachCommand(opts.unit, opts.attach.from);
     proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
   } else {
-    const cmd = runAsCommand(person, mode, argv, { cwd: opts.cwd, secrets: opts.secrets, unit: opts.unit, relay: true, ...(opts.account ? { account: opts.account } : {}) });
+    const cmd = runAsCommand(person, mode, argv, { cwd: opts.cwd, secrets: opts.secrets, unit: opts.unit, relay: true, ...(opts.account ? { account: opts.account } : {}), ...(opts.sharedFrom ? { sharedFrom: opts.sharedFrom } : {}) });
     proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
     if (cmd.stdinPrefix) proc.stdin!.write(cmd.stdinPrefix);
   }

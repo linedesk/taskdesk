@@ -36,8 +36,8 @@ const signed = (app) => {
 // GitHub's API with the job's token (a shared runner's address hits the anonymous limit); downloads go without it.
 const token = process.env.GH_TOKEN;
 const fetchImpl = (url, opts = {}) => (token && String(url).startsWith('https://api.github.com/') ? fetch(url, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${token}` } }) : fetch(url, opts));
-const keeperFor = ({ apps, home, consent = async () => true, run, name = 'state' }) =>
-  cua.createKeeper({ platform: 'mac', appsDir: apps, home, stateFile: path.join(root, `${name}.json`), fetchImpl, consent, ...(run ? { run } : {}), log: (m) => console.log(`  cua: ${m}`) });
+const keeperFor = ({ apps, home, consent = async () => true, run, read, name = 'state' }) =>
+  cua.createKeeper({ platform: 'mac', appsDir: apps, home, stateFile: path.join(root, `${name}.json`), fetchImpl, consent, ...(run ? { run } : {}), ...(read ? { read } : {}), log: (m) => console.log(`  cua: ${m}`) });
 const mkdirs = (...p) => {
   const d = path.join(...p);
   fs.mkdirSync(d, { recursive: true });
