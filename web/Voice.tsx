@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button } from "./ui/parts.tsx";
+import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
@@ -135,17 +135,17 @@ export function VoiceMic({ voice }: { voice: Voice }) {
   const tr = useT();
   if (!voice.available || voice.recording) return null;
   return (
-    <button
-      type="button"
-      className="icon-btn sm voice-mic"
+    <IconButton
+      size="sm"
+      className="voice-mic"
       data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => void voice.start()}
-      data-tip={voice.error ?? tr("Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R")}
-      aria-label={tr("Record a voice message")}
+      tip={voice.error ?? tr("Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R")}
+      label={tr("Record a voice message")}
     >
       <I.mic />
-    </button>
+    </IconButton>
   );
 }
 
@@ -167,9 +167,9 @@ export function VoiceBar({ voice }: { voice: Voice }) {
   const s = Math.max(0, (now - voice.started) / 1000);
   return (
     <div className="voice-bar" role="status" aria-label={tr("Recording a voice message")}>
-      <button type="button" className="icon-btn sm voice-bin" onClick={voice.cancel} data-tip={tr("Delete the recording · esc")} aria-label={tr("Delete the recording")}>
+      <IconButton size="sm" className="voice-bin" onClick={voice.cancel} tip={tr("Delete the recording · esc")} label={tr("Delete the recording")}>
         <I.trash />
-      </button>
+      </IconButton>
       <span className="voice-dot" />
       <span className="voice-clock">{clock(s)}</span>
       <Bars levels={voice.levels} />
@@ -298,15 +298,14 @@ export function VoiceHead({ voice, onRetry, onCancel }: { voice: VoiceMeta; onRe
   return (
     <div className={`voice-head ${voice.state}`}>
       {canPlay ? (
-        <button
-          type="button"
+        <IconButton
+          size="sm"
           className={`voice-icon voice-play${player.on ? " on" : ""}`}
           onClick={player.toggle}
-          data-tip={player.on ? tr("Pause") : tr("Play the voice message")}
-          aria-label={player.on ? tr("Pause") : tr("Play the voice message")}
+          label={player.on ? tr("Pause") : tr("Play the voice message")}
         >
           {player.on ? <I.pause /> : <I.play />}
-        </button>
+        </IconButton>
       ) : (
         <span className="voice-icon">
           <I.mic />
