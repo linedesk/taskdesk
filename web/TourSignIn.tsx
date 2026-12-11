@@ -116,6 +116,13 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
     setSubmitted(true);
   };
 
+  const codeForm = (
+    <form className="tm-row" onSubmit={submit}>
+      <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+      <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
+    </form>
+  );
+
   return (
     <>
       {exit === 0 ? (
@@ -132,16 +139,13 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
             <CopySignInLink key={link.url} url={link.url} />
             {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
-          <p className="tm-note">{link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
-          {showPasteCode && (
+          <p className="tm-note">{provider === 'antigravity' && showPasteCode ? tr('Sign in with Google, then paste the code here.') : link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
+          {showPasteCode && (provider === 'antigravity' ? codeForm : (
             <details className="tm-alternatives">
               <summary>{tr('Use a sign-in code instead')}</summary>
-              <form className="tm-row" onSubmit={submit}>
-                <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
-                <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
-              </form>
+              {codeForm}
             </details>
-          )}
+          ))}
         </>
       ) : (
         <p className="tm-note" role="status">{tr('Getting your sign-in link…')}</p>

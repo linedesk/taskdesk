@@ -1,3 +1,4 @@
+import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
@@ -506,7 +507,9 @@ export function AccountSwitch({
       .catch((e) => setError((e as Error).message));
   };
 
+  const googleLogin = useAntigravitySignIn(load);
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
+    if (what === 'login' && p.kind === 'antigravity') return void googleLogin.start(p);
     if (what === 'key' && server && isMultiplayer()) {
       setKeyFor(p);
       setKeyValue('');
@@ -597,7 +600,7 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -631,6 +634,7 @@ export function AccountSwitch({
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
+  if (googleLogin.dialog) return googleLogin.dialog;
   if (adding)
     return (
       <ProviderWizard

@@ -1,5 +1,5 @@
 // Claude accounts, other providers and their models, the default for new tasks.
-import { isAdmin, personHome } from '../authz.ts';
+import { isAdmin, personHome, trackTerminal } from '../authz.ts';
 import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
 import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
@@ -169,6 +169,13 @@ export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, re
   }
 }
 
+/** Register the requester before returning the id so their terminal socket can attach. */
+export function openAccountTerminal(ctx: Ctx, options: Parameters<typeof openTerminal>[0]): string {
+  const id = openTerminal(options);
+  trackTerminal(id, ctx.person);
+  return id;
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -213,13 +220,13 @@ export function register(router: Router) {
     // app, into the person's ~/.local/bin, as scripts/install.sh tells; the desktop app's service has that on its PATH.
     if (parts[1] === 'accounts' && parts[2] === 'install-claude' && method === 'POST') {
       if (DEMO || isServer()) return json(res, 400, { error: 'Claude Code is installed on the server by its admin.' });
-      return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: CLAUDE_INSTALL }) });
+      return json(res, 200, { terminalId: openAccountTerminal(ctx, { cwd: os.homedir(), command: CLAUDE_INSTALL }) });
     }
     if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
       try {
-        return json(res, 200, { terminalId: openTerminal({
+        return json(res, 200, { terminalId: openAccountTerminal(ctx, {
           cwd: os.homedir(),
           command: accountLoginCommand(String(body.email ?? ''), body.method),
           onExit: (code) => { if (code === 0) invalidateClaudeLogin(); },
@@ -322,7 +329,7 @@ export function register(router: Router) {
       if (demoPending(p.id) && (parts[3] === 'login' || parts[3] === 'key')) {
         demoSignIn(p.id);
         if (parts[3] === 'key') return json(res, 200, await providerStatus(p, ctx.person));
-        return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: "echo 'Demo: signed in. Nothing was sent anywhere.'" }) });
+        return json(res, 200, { terminalId: openAccountTerminal(ctx, { cwd: os.homedir(), command: "echo 'Demo: signed in. Nothing was sent anywhere.'" }) });
       }
       const st = await providerStatus(p, ctx.person);
       try {
@@ -348,7 +355,7 @@ export function register(router: Router) {
             return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
           }
           if (typeof body.value === 'string') return json(res, 501, { error: 'On this server keys go into /etc/taskdesk/env.' });
-          return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: keyCommand(p.key) }) });
+          return json(res, 200, { terminalId: openAccountTerminal(ctx, { cwd: os.homedir(), command: keyCommand(p.key) }) });
         }
         if (parts[3] === 'login') {
           // `method`: one of the provider's loginMethods (the wizard's pick); without one, the first sign-in command.
@@ -363,7 +370,7 @@ export function register(router: Router) {
           const who = isMultiplayer() && ctx.person ? getPerson(ctx.person) : undefined;
           // Another Codex or Antigravity account (accountOf): the wrapper gives the terminal that account's folder.
           const account = who ? providerAccount(p) : undefined;
-          return json(res, 200, { terminalId: openTerminal({ cwd: who ? personHome(who) : os.homedir(), command, ...(account ? { account } : {}) }) });
+          return json(res, 200, { terminalId: openAccountTerminal(ctx, { cwd: who ? personHome(who) : os.homedir(), command, ...(account ? { account } : {}) }) });
         }
         if (parts[3] !== undefined) return json(res, 404, { error: 'Not found' });
         if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });

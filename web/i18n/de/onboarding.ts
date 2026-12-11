@@ -151,6 +151,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Finish signing in in your browser. Taskdesk checks the connection automatically.": "Schließ die Anmeldung in deinem Browser ab. Taskdesk prüft die Verbindung automatisch.",
   "Use a sign-in code instead": "Stattdessen einen Anmeldecode nutzen",
   "Authorization code": "Autorisierungscode",
+  "Sign in with Google, then paste the code here.": "Melde dich bei Google an und füge den Code hier ein.",
   "Code from the sign-in page": "Code von der Anmeldeseite",
   "Send again": "Erneut senden",
   "Confirm code": "Code bestätigen",
