@@ -248,7 +248,7 @@ struct MacPage: Decodable {
     var auto: MacAuto?
     /// A computer that asks to be paired (waits for the person's OK) or one the person refused.
     struct Asking: Decodable, Identifiable { var id: String; var name: String?; var hostName: String?; var platform: String?
-        var label: String { hostName ?? name ?? "A computer" } }
+        var label: String { hostName ?? name ?? tr("A computer") } }
     var pendingList: [Asking]?
     var refused: [Asking]?
 }

@@ -300,7 +300,7 @@ private fun fileResponse(api: Api?, address: String, headers: Map<String, String
                 val next = Previews.redirectPage(resp.header("Location").orEmpty(), address)
                 return@use if (next != null) page(200, "OK", next) else page(502, "redirect out of the preview", "")
             }
-            val type = resp.header("Content-Type") ?: "application/octet-stream"
+            val type = resp.header("Content-Type") ?: "application/octet-stream" // i18n-ignore: a MIME type
             val charset = Regex("charset=\"?([^;\"]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim()
             // OkHttp has already unpacked a compressed body; the length is what the WebView gets.
             val skip = setOf("content-encoding", "content-length", "transfer-encoding", "connection")
