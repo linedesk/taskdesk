@@ -75,7 +75,7 @@ PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 EOF
 chown -R root:wheel "$dst"; chmod -R go-w "$dst"
 chmod 755 "$r/job-guard.sh" "$r/job-done.sh"
-chown root:tdci "$r/.runner" "$r/.credentials" "$r/.credentials_rsaparams"
+chown root:staff "$r/.runner" "$r/.credentials" "$r/.credentials_rsaparams"
 chmod 640 "$r/.runner" "$r/.credentials" "$r/.credentials_rsaparams"
 mkdir -p "$r/_work" "$r/_diag"; chown -R tdci:staff "$r/_work" "$r/_diag"
 
