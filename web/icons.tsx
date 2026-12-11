@@ -264,6 +264,18 @@ export const I = {
       <path d="M4 11l8-7 8 7M6 9.5V20h4v-5h4v5h4V9.5" />
     </Svg>
   ),
+  // A page whose server stopped (the preview's empty state): a plug, struck through.
+  unplugged: () => (
+    <Svg>
+      <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5M3 3l18 18" />
+    </Svg>
+  ),
+  // Ask the agent to do it (the preview's empty state).
+  sparkle: () => (
+    <Svg size={14}>
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    </Svg>
+  ),
   reload: () => (
     <Svg size={15}>
       <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
