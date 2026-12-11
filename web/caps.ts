@@ -63,7 +63,8 @@ export type Feature =
   | 'awake' // ⇧W keep awake: the computer
   | 'mac' // ⇧D your computer: a server
   | 'private' // ⌥⌘P private sessions: the desktop app showing a server
-  | 'iphone' // ⇧I Connect phone: the phone listener (or the linked server)
+  | 'iphone' // Settings › Phone app: the phone listener (or the linked server)
+  | 'phone' // ⇧I Connect phone, the sidebar's Phone app · Connect: the Phone app page, or Add a phone on the Taskdesk network (#1372)
   | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
   | 'voice' // ⌃⌥R voice messages: transcription is set up
   | 'update' // ⇧U update now
@@ -83,6 +84,8 @@ export function has(f: Feature, c: Caps): boolean {
       return c.electron && c.server;
     case 'iphone':
       return c.mobile;
+    case 'phone':
+      return c.mobile || c.mesh === true;
     case 'browser':
       return c.server || c.serverLinked;
     case 'voice':
@@ -110,7 +113,7 @@ const HELP_KEYS: Record<string, Feature> = {
   '⇧D, A': 'mac',
   '⇧D, U': 'mac',
   '⌥⌘P': 'private',
-  '⇧I': 'iphone',
+  '⇧I': 'phone',
   '⇧B': 'browser',
   '⇧V': 'browser',
   '⌃⌥R': 'voice',

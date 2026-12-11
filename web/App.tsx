@@ -1976,6 +1976,16 @@ export function App() {
   // Places are a Developer thing (features.ts); off, tasks run where Taskdesk puts them.
   const placesShown = devOn && (amAdmin() || otherPlaces !== 0);
   const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() || srvUpdater };
+  // ⇧I, ⌘K and the sidebar's "Phone app · Connect": the Phone app page; on a server without it (only the Taskdesk
+  // network, no phone listener) Places › Taskdesk network with a phone's join code at once, which works there too (#1372).
+  const [phoneJoin, setPhoneJoin] = useState(false);
+  const connectPhone = useRef(() => {});
+  connectPhone.current = () => {
+    if (has("iphone", caps)) return setPairOpen(true);
+    if (!has("mesh", caps)) return;
+    setPhoneJoin(true);
+    setSettings("places");
+  };
   const [updateIn, setUpdateIn] = useState(UPDATE_IDLE_MS / 1000);
   // The desktop app downloaded its own new version in the background (Windows, the Mac app, the Linux AppImage): it is
   // applied when the app restarts. A quiet banner says so until the person restarts (⇧U) or closes it for this version
@@ -2523,7 +2533,7 @@ export function App() {
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
   const setupTaskOpen = !!task && !!setupList?.setupTask && task.id === setupList.setupTask;
-  const appRows = appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp);
+  const appRows = appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp, has("phone", caps));
   const setupShown = setupBoxShown({ open: showSetup(setupList) ? progress(setupList?.items ?? []).open : 0, apps: appRows.length, closed: appsClosed, onboardedAt, forced: setupForced });
   // The sidebar entry opens the setup session itself (its checklist is on the right there); without one (or archived)
   // it starts it again. ⇧S and ⌘K do the same.
@@ -4401,9 +4411,9 @@ export function App() {
         label: tr("Connect phone…"),
         group: "Taskdesk",
         keys: "⇧ I",
-        when: has("iphone", caps),
+        when: has("phone", caps),
         hint: undefined,
-        run: () => setPairOpen(true),
+        run: () => connectPhone.current(),
       },
       {
         id: "mesh",
@@ -4987,7 +4997,7 @@ export function App() {
       else if (sk === "M") act(() => setConnectors(true));
       else if (sk === "L" && mp) act(() => setLoginsOpen(true));
       else if (sk === "D" && server) act(() => setMacOpen(true));
-      else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
+      else if (sk === "I" && has("phone", caps)) act(() => connectPhone.current());
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
       else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
       else if (sk === "S") act(() => openSetupTask());
@@ -5601,7 +5611,7 @@ export function App() {
         return (
           <>
             {placesShown && <PlacesDialog onClose={closeSettings} onDone={flash} />}
-            {caps.mesh && <NetworkPage flash={flash} />}
+            {caps.mesh && <NetworkPage flash={flash} addPhone={phoneJoin} onAddPhone={() => setPhoneJoin(false)} />}
           </>
         );
       case "logins":
@@ -6408,7 +6418,7 @@ export function App() {
             head={!showSetup(setupList) ? null : setupList?.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList?.items ?? []).open })}
             onOpen={openSetupTask}
             rows={appRows}
-            onPair={() => setPairOpen(true)}
+            onPair={() => connectPhone.current()}
             onInstall={installMacApp}
             onClose={() => {
               setAppsClosed(true);

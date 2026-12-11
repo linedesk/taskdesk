@@ -28,3 +28,15 @@ test('a Mac linked to a server shows its Taskdesk Chrome', () => {
   assert.equal(has('browser', make({ serverLinked: true })), true);
   assert.equal(has('browser', make({ serverLinked: false })), false);
 });
+
+test('a server on the Taskdesk network only (no phone listener): ⇧I and Connect phone still add a phone (#1372)', () => {
+  const mesh = make({ server: true, ...serverCaps({ mobile: false, mesh: true }) });
+  assert.equal(has('iphone', mesh), false, 'no Settings › Phone app');
+  assert.equal(has('phone', mesh), true, 'Add a phone on the Taskdesk network');
+  assert.equal(helpRowShown('⇧I', mesh), true);
+  const listener = make({ server: true, ...serverCaps({ mobile: true, mesh: false }) });
+  assert.equal(has('phone', listener), true);
+  const neither = make({ server: true, ...serverCaps({ mobile: false, mesh: false }) });
+  assert.equal(has('phone', neither), false, 'no way to add a phone: not offered');
+  assert.equal(helpRowShown('⇧I', neither), false);
+});

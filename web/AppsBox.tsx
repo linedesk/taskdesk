@@ -12,13 +12,14 @@ import { Button, CloseX, Kbd } from "./ui.tsx";
 export type AppRow = 'desktop' | 'iphone';
 
 /** The apps still to show: not done and not unavailable here; the desktop app never inside the desktop app itself. */
-export function appsToShow(list: SetupChecklist | null, inDesktopApp: boolean): AppRow[] {
+/** `canPair`: a phone can connect here (caps.ts `phone`); without it the Phone app row is not offered (#1372). */
+export function appsToShow(list: SetupChecklist | null, inDesktopApp: boolean, canPair = true): AppRow[] {
   if (!list) return [];
   const open = (id: AppRow) => {
     const it = list.items.find((i) => i.id === id);
     return !!it && it.state !== 'done' && it.state !== 'na';
   };
-  return (['desktop', 'iphone'] as const).filter((id) => open(id) && !(id === 'desktop' && inDesktopApp));
+  return (['desktop', 'iphone'] as const).filter((id) => open(id) && !(id === 'desktop' && inDesktopApp) && !(id === 'iphone' && !canPair));
 }
 
 const LABEL = { desktop: 'Desktop app', iphone: 'Phone app' } as const;
