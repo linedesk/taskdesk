@@ -8,7 +8,7 @@ import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
-import { type Provider, type ProviderStatus, KINDS, addProvider, allModels, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
+import { type Provider, type ProviderStatus, KINDS, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
 import {
   reloginNow,
@@ -282,6 +282,7 @@ export function register(router: Router) {
       const admin = isAdmin(ctx);
       return json(res, 200, {
         entries: providerCatalog().map((e) => (admin ? e : { ...e, install: undefined })),
+        existing: catalogExisting(),
         admin,
         canEdit: editsProviders(ctx),
         server: isServer(),

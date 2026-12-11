@@ -5,7 +5,7 @@
 // provider's live status. Opened from Settings › Models (A), the model picker's + and ⌘K "Add a provider…".
 // Installing an agent is never done from here: an admin gets the exact pinned install command to run.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus } from './api.ts';
+import { api, logoKey, type CatalogEntry, type CatalogExisting, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
@@ -56,10 +56,11 @@ const fallback = (): ProviderCatalog => ({
   shared: false,
 });
 
-export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?: ProviderKind; onClose: () => void; onAdded?: (p: ProviderStatus) => void }) {
+export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { initialKind?: ProviderKind; existing?: ProviderStatus[]; onClose: () => void; onAdded?: (p: ProviderStatus) => void }) {
   const tr = useT();
   const [catalog, setCatalog] = useState<ProviderCatalog | null>(null);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [known, setKnown] = useState<CatalogExisting[]>(() => existing ?? []);
+  const [statuses, setStatuses] = useState<ProviderStatus[]>(() => existing ?? []);
   const [step, setStep] = useState<WizardStep>('provider');
   const [entry, setEntry] = useState<CatalogEntry | null>(null);
   const [query, setQuery] = useState('');
@@ -70,16 +71,26 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [prov, setProv] = useState<ProviderStatus | null>(null);
+  const [provId, setProvId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.providerCatalog().catch(fallback), api.providers().then((r) => r.providers).catch(() => [] as ProviderStatus[])]).then(([c, list]) => {
+    api.providerCatalog().catch(fallback).then((c) => {
       if (!live) return;
+      const list: CatalogExisting[] = c.existing ?? existing ?? [];
       setCatalog(c);
-      setProviders(list);
+      if (c.existing) setKnown(c.existing);
       const start = initialKind ? c.entries.find((e) => e.kind === initialKind) : undefined;
-      if (start) choose(start, list);
+      if (start) choose(start, list, existing ?? []);
+      // Older servers without `catalog.existing`: fill in existing providers in the background without blocking step 1.
+      if (!c.existing) {
+        api.providers().then((r) => {
+          if (!live) return;
+          setKnown(r.providers);
+          setStatuses(r.providers);
+        }).catch(() => {});
+      }
     });
     return () => {
       live = false;
@@ -90,17 +101,25 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   const shown = useMemo(() => (catalog ? visibleEntries(catalog.entries, { more, query }) : []), [catalog, more, query]);
   useEffect(() => setActive(0), [query, more]);
 
+  const handleProv = useCallback((p: ProviderStatus) => {
+    setProv(p);
+    setProvId(p.id);
+    setStatuses((l) => (l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? p : x)) : [...l, p]));
+  }, []);
+
   /** Picks an entry: one already added (one sign-in per person) goes straight to its sign-in. */
-  const choose = (e: CatalogEntry, list = providers) => {
+  const choose = (e: CatalogEntry, list = known, full = statuses) => {
     setEntry(e);
     setError(null);
     setValues(initialValues(e.kind));
     setName(suggestedName(e, list));
     const have = reuses(e, list) ? existingOf(e, list)[0] : null;
     if (have) {
-      setProv(have);
+      setProvId(have.id);
+      setProv(full.find((p) => p.id === have.id) ?? null);
       setStep('signin');
     } else {
+      setProvId(null);
       setProv(null);
       setStep(nextStep(e, 'provider') ?? 'signin');
     }
@@ -120,8 +139,10 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
     setError(null);
     try {
       const p = await api.addProvider(addBody(entry, name, values));
+      setProvId(p.id);
       setProv(p);
-      setProviders((l) => [...l, p]);
+      setKnown((l) => [...l, p]);
+      setStatuses((l) => [...l, p]);
       onAdded?.(p);
       void refreshModels();
       setStep('signin');
@@ -134,7 +155,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   const back = () => {
     if (step === 'provider' || !entry) return onClose();
     // Back from the sign-in of a provider that is added keeps it (it shows in Models; remove it there).
-    const prev = step === 'signin' && prov && reuses(entry, providers) ? 'provider' : prevStep(entry, step);
+    const prev = step === 'signin' && (prov || provId) && reuses(entry, known) ? 'provider' : prevStep(entry, step);
     setError(null);
     setStep(prev ?? 'provider');
   };
@@ -166,7 +187,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   });
 
   const steps = entry ? stepsOf(entry) : (['provider', 'identity', 'config', 'signin'] as WizardStep[]);
-  const added = (e: CatalogEntry) => reuses(e, providers);
+  const added = (e: CatalogEntry) => reuses(e, known);
   return (
     <Dialog onClose={onClose} className="acct-dialog wiz" aria-label={tr('Add a provider')}>
       <div className="wiz-head">
@@ -229,8 +250,8 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
             </label>
           </div>
           <p className="acct-note">
-            {entry.multi && existingOf(entry, providers).length
-              ? tr('You have {n} of these already; this one is added next to it.', { n: existingOf(entry, providers).length })
+            {entry.multi && existingOf(entry, known).length
+              ? tr('You have {n} of these already; this one is added next to it.', { n: existingOf(entry, known).length })
               : tr('The name shows in the model picker and on every task that runs on it.')}
           </p>
         </div>
@@ -262,7 +283,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           )}
         </div>
       ) : step === 'signin' && entry ? (
-        <SignInStep entry={entry} catalog={catalog} prov={prov} onProv={setProv} onBack={back} onClose={onClose} />
+        <SignInStep entry={entry} catalog={catalog} prov={prov} provId={provId} onProv={handleProv} onBack={back} onClose={onClose} />
       ) : null}
 
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -294,10 +315,10 @@ function EntryHead({ entry }: { entry: CatalogEntry }) {
 }
 
 /** The sign-in step: the provider's live status, its sign-in methods, the chosen one's form, "Open docs". */
-function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: CatalogEntry; catalog: ProviderCatalog; prov: ProviderStatus | null; onProv: (p: ProviderStatus) => void; onBack: () => void; onClose: () => void }) {
+function SignInStep({ entry, catalog, prov, provId, onProv, onBack, onClose }: { entry: CatalogEntry; catalog: ProviderCatalog; prov: ProviderStatus | null; provId: string | null; onProv: (p: ProviderStatus) => void; onBack: () => void; onClose: () => void }) {
   const tr = useT();
   const claude = entry.kind === 'claude';
-  const id = claude ? 'claude' : prov?.id;
+  const id = claude ? 'claude' : (prov?.id ?? provId ?? undefined);
   const [status, setStatus] = useState<ProviderStatus | null>(prov);
   const [method, setMethod] = useState<string | null>(null);
   const [term, setTerm] = useState<TermSpec | null>(null);

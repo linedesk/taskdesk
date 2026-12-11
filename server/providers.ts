@@ -1144,6 +1144,12 @@ function pinnedAgents(): Set<string> {
     return new Set();
   }
 }
+export type CatalogExisting = Pick<Provider, 'id' | 'kind' | 'name' | 'agent'>;
+
+/** Lightweight list of already-added providers for GET /api/providers/catalog (no CLI or network status probes). */
+export const catalogExisting = (providers: Provider[] = listProviders()): CatalogExisting[] =>
+  providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) }));
+
 /** Every kind and every known ACP agent, with what the wizard needs to offer it. Admin-only parts: `install`. */
 export function providerCatalog(): CatalogEntry[] {
   const server = isServer();

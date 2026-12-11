@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { catalogExisting, defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -149,4 +149,17 @@ test('keyHelperCommand: the key store each platform has, quoted for the shell Cl
   assert.equal(win, '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\Ann Lee\\.taskdesk\\app\\kit\\bin\\taskdesk" secret get OPENROUTER_API_KEY');
   assert.doesNotMatch(win, /'/);
   assert.throws(() => keyHelperCommand({ ...base, key: 'bad; rm -rf /', platform: 'linux', keychain: true, node: 'n', kit: 'k' }));
+});
+
+test('catalogExisting returns only lightweight provider summaries without endpoints or key names', () => {
+  const list: Provider[] = [
+    claude,
+    { id: 'gw', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://gw.example.com', key: 'CUSTOM_GW_KEY', models: ['m1'], loop: true },
+    { id: 'kiro', kind: 'acp', agent: 'kiro', name: 'Kiro', key: 'AGENT_KIRO_KEY', models: [''] },
+  ];
+  assert.deepEqual(catalogExisting(list), [
+    { id: 'claude', kind: 'claude', name: 'Claude' },
+    { id: 'gw', kind: 'anthropic', name: 'Gateway' },
+    { id: 'kiro', kind: 'acp', name: 'Kiro', agent: 'kiro' },
+  ]);
 });
