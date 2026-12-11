@@ -536,9 +536,9 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
         {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
         {tile(tr("Drafts ready"), `${ib.drafts}`, tr("{n} need you", { n: ib.needs }))}
         {tile(tr("Claude use · this week"), money(b.aiCost), tr("information only"))}
-        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label={tr("Inbox › Channels and style")} data-tip={tr("Inbox › Channels and style")}>
+        <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Inbox › Channels and style")} tip={tr("Inbox › Channels and style")}>
           <I.gear />
-        </button>
+        </IconButton>
       </div>
     );
   }
