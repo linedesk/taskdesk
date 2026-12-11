@@ -94,8 +94,7 @@
     "svg-inline": 2
   },
   "web/NewSession.tsx": {
-    "button-raw": 1,
-    "dialog-raw": 1
+    "button-raw": 1
   },
   "web/Onboarding.tsx": {
     "svg-inline": 1
@@ -107,8 +106,7 @@
     "button-raw": 1
   },
   "web/Places.tsx": {
-    "button-raw": 1,
-    "dialog-raw": 1
+    "button-raw": 1
   },
   "web/ProviderCard.tsx": {
     "button-raw": 1
@@ -205,7 +203,7 @@
     "font-size-raw": 23,
     "radius-raw": 125,
     "selector-dup": 10,
-    "styles-rule": 2592,
-    "z-index-raw": 30
+    "styles-rule": 2591,
+    "z-index-raw": 29
   }
 }

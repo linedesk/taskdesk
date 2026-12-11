@@ -57,7 +57,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
   return (
     <div
       className="pick right place-pick"
-      role="dialog"
+      role="group"
       aria-label={tr("Where the agent runs")}
       tabIndex={-1}
       ref={ref}

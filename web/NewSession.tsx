@@ -92,7 +92,7 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
 
   let lastSection = '';
   return (
-    <div className="pick" role="dialog" aria-label={tr('Choose a folder')}>
+    <div className="pick">
       <Input
         bare
         autoFocus

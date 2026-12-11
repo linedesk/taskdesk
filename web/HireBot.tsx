@@ -368,13 +368,12 @@ function WhereRow({ det, setDet, picker, setPicker, companies, units, area }: { 
   const pill = (w: Where, label: string, value: string | undefined, shown: string, key: string) =>
     w === "cwd" ? (
       <span className="hire-where-slot">
-        {pillBtn(w, label, value, shown, key, { onClick: () => setPicker(picker === w ? null : w), "aria-haspopup": "listbox", "aria-expanded": picker === w })}
-        {picker === "cwd" && (
-          <>
-            <div className="pick-scrim" onClick={() => setPicker(null)} />
+        <Popover open={picker === "cwd"} onOpenChange={(o) => setPicker(o ? "cwd" : null)}>
+          <PopoverTrigger asChild>{pillBtn(w, label, value, shown, key)}</PopoverTrigger>
+          <PopoverContent className="pick-pop" aria-label={tr("Choose a folder")} onOpenAutoFocus={(e) => e.preventDefault()}>
             <FolderPicker folders={folders} current={det.cwd ?? AUTO_FOLDER} onClose={() => setPicker(null)} onPick={(p) => put({ cwd: p === AUTO_FOLDER ? undefined : p })} />
-          </>
-        )}
+          </PopoverContent>
+        </Popover>
       </span>
     ) : (
       // Company and team: a popover with a search field and the list (Radix: Esc, a click outside, focus back).
