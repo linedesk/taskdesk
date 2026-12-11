@@ -6,6 +6,7 @@ import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
 import { useEffect, useId, useRef, useState } from "react";
 import { Badge, Button, Chip, IconButton, Kbd } from "./ui.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -331,9 +332,9 @@ function CardFields({ fields, can, onSend }: { fields: NonNullable<AskEv["fields
           <label className={`card-field${f.kind ? ` ${f.kind}` : ""}`} key={f.label + i} htmlFor={id}>
             <span className="card-field-label">{f.label}</span>
             {f.kind === "long" ? (
-              <textarea id={id} rows={3} value={values[i]} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} onKeyDown={(e) => keys(e, true)} disabled={!can} />
+              <Textarea id={id} rows={3} value={values[i]} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} onKeyDown={(e) => keys(e, true)} disabled={!can} />
             ) : (
-              <input
+              <Input
                 id={id}
                 value={values[i]}
                 placeholder={f.placeholder}
@@ -348,9 +349,9 @@ function CardFields({ fields, can, onSend }: { fields: NonNullable<AskEv["fields
         );
       })}
       <div className="card-fields-foot">
-        <button type="submit" className="btn sm primary" disabled={!ready || !can}>
-          {tr("Send")} <kbd>{fields.length === 1 && fields[0].kind !== "long" ? "↵" : "⌘↵"}</kbd>
-        </button>
+        <Button type="submit" variant="primary" size="sm" disabled={!ready || !can} kbd={fields.length === 1 && fields[0].kind !== "long" ? "↵" : "⌘↵"}>
+          {tr("Send")}
+        </Button>
       </div>
     </form>
   );

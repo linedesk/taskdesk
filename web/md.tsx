@@ -109,7 +109,7 @@ function toCopyLine(el: Element) {
 }
 
 const OPEN_SVG =
-  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16L16 8M9.5 8H16v6.5"/></svg>';
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16L16 8M9.5 8H16v6.5"/></svg>'; // design-lint: allow plain HTML string for markdown link row
 
 /** Card parts (cardparts.ts): a paragraph or list item that is only one link becomes a link row with Open. The row is
  *  the link itself, so the app's own link handling (server browser or this device, the preview) applies. */
