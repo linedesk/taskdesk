@@ -34,6 +34,7 @@ import { approvalGone, clock, openApproval, useMinuteTick } from "./approval.ts"
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
+import { extraLinks, fieldsReply } from "./cardparts.ts";
 import { canDo, onlyText, type OwnerAction } from "./team.ts";
 import { remindAtOf } from "./when.ts";
 import { useT, useTN, whenAt } from "./i18n.ts";
@@ -126,7 +127,7 @@ function useDockKey(on: boolean, f: (n: number) => void) {
 function CardText({ text, className }: { text: string; className?: string }) {
   return (
     <div className={`dock-text${className ? ` ${className}` : ""}`}>
-      <Md text={text} />
+      <Md text={text} card />
     </div>
   );
 }
@@ -179,7 +180,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         </div>
       )}
       <div className="dock-body">
-        {!paged && <Md text={ask.question} className="dock-q" />}
+        {!paged && <Md text={ask.question} className="dock-q" card />}
         {ask.context && <CardText text={ask.context} className="dock-ctx" />}
         {ask.commands.length > 0 && (
           <div className="dock-cmds">
@@ -267,6 +268,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         )}
         <MediaList paths={mediaOf(ask)} />
         <ArtifactCards items={artifactsIn(ask.links, ask.question, ask.context)} />
+        {!!ask.fields?.length && <CardFields key={ask.id} fields={ask.fields} can onSend={(reply) => p.onAnswer(reply, ask.id)} />}
         {paged && <DockPages ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(reply, ask.id)} />}
         {!paged && opts.length > 0 && (
           <div className="dock-opts">
@@ -295,14 +297,62 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
           </div>
         )}
         {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
-        <LinkChips links={ask.links} />
-        {text && (
+        <LinkChips links={extraLinks(ask.links, ask.question, ask.context)} />
+        {text && !ask.fields?.length && (
           <Button variant="ghost" size="sm" className="dock-write" onClick={p.onWrite}>
             <Kbd>↵</Kbd> {tr("Write your answer")}
           </Button>
         )}
       </div>
     </div>
+  );
+}
+
+/** A card's small form (ask_user `fields`): one field per value only the person has, one Send (⌘↵, or ↵ in a one-line
+ *  field) for all. The message says "label: value" per line (cardparts.ts `fieldsReply`). */
+function CardFields({ fields, can, onSend }: { fields: NonNullable<AskEv["fields"]>; can: boolean; onSend: (reply: string) => void }) {
+  const tr = useT();
+  const [values, setValues] = useState(() => fields.map((f) => f.value ?? ""));
+  const ready = values.some((v) => v.trim());
+  const send = () => ready && can && onSend(fieldsReply(fields, values));
+  const keys = (e: React.KeyboardEvent, long: boolean) => {
+    e.stopPropagation();
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (!long && !e.shiftKey))) {
+      e.preventDefault();
+      send();
+    }
+  };
+  return (
+    <form className="card-fields" onSubmit={(e) => (e.preventDefault(), send())}>
+      {fields.map((f, i) => {
+        const set = (v: string) => setValues((all) => all.map((x, k) => (k === i ? v : x)));
+        const id = `card-field-${i}`;
+        return (
+          <label className={`card-field${f.kind ? ` ${f.kind}` : ""}`} key={f.label + i} htmlFor={id}>
+            <span className="card-field-label">{f.label}</span>
+            {f.kind === "long" ? (
+              <textarea id={id} rows={3} value={values[i]} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} onKeyDown={(e) => keys(e, true)} disabled={!can} />
+            ) : (
+              <input
+                id={id}
+                value={values[i]}
+                placeholder={f.placeholder}
+                onChange={(e) => set(e.target.value)}
+                onKeyDown={(e) => keys(e, false)}
+                disabled={!can}
+                autoFocus={i === 0}
+                {...(f.kind === "code" ? { inputMode: "text" as const, autoComplete: "one-time-code", spellCheck: false, autoCapitalize: "off" } : { autoComplete: "off" })}
+              />
+            )}
+          </label>
+        );
+      })}
+      <div className="card-fields-foot">
+        <button type="submit" className="btn sm primary" disabled={!ready || !can}>
+          {tr("Send")} <kbd>{fields.length === 1 && fields[0].kind !== "long" ? "↵" : "⌘↵"}</kbd>
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -422,7 +472,7 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
   return (
     <div className="ask-pages">
       <div className="ask-page-head">
-        <Md text={page.question} className="dock-q" />
+        <Md text={page.question} className="dock-q" card />
         <span className="ask-page-nav">
           <IconButton size="sm" disabled={at === 0} onClick={() => go(-1)} label={tr("Previous question")}>
             <I.back />
@@ -490,7 +540,7 @@ function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
         <I.close />
       </IconButton>
       {ask.context && <Md text={ask.context} className="offer-recap" />}
-      <Md text={ask.question} className="offer-q" />
+      <Md text={ask.question} className="offer-q" card />
       <div className="offer-btns">
         <Button variant="primary" onClick={() => send(yes)} tip={yes.description} kbd="⌘↵">
           {yes.label}
@@ -750,7 +800,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             const chips = s.main === "remind" ? s.remind.slice(1) : s.remind;
             return chips.length > 0 && <RemindChips task={task} items={chips.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />;
           })()}
-          <LinkChips links={done.links} />
+          <LinkChips links={extraLinks(done.links, done.summary)} />
         </div>
       </div>
     </div>

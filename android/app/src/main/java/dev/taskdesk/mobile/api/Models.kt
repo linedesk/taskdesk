@@ -121,6 +121,8 @@ data class TaskItem(
     val reportId: String? get() = (report as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
 }
 @Serializable data class InputField(val placeholder: String? = null)
+/** One box of a card's form (`fields` of ask_user): kind "long" is several lines, "code" a one-time code. */
+@Serializable data class CardFieldItem(val label: String, val placeholder: String? = null, val value: String? = null, val kind: String? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null, /** why it failed; "Cancelled" after Cancel (server voice.ts) */ val error: String? = null)
 
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
@@ -141,6 +143,7 @@ data class ChatEvent(
     val deciding: Boolean? = null,
     val multi: Boolean? = null,
     val input: InputField? = null,
+    val fields: List<CardFieldItem>? = null,
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
     val browser: String? = null,

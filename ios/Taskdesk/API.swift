@@ -284,6 +284,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var options: [Option]?
     var links: [LinkItem]?
     var commands: [CommandItem]?
+    /// A small form in the card (ask_user `fields`): values only the person has.
+    var fields: [CardFieldItem]?
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
     var browser: String?
     /// A passkey OK on a page of another site (ask_user `approval`, server/approval.ts): opens in a Safari sheet.
@@ -1259,4 +1261,12 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
+}
+
+/// One field of a card's form (ask_user `fields`; kind "long" several lines, "code" a code from a device).
+struct CardFieldItem: Codable, Hashable {
+    var label: String
+    var placeholder: String?
+    var value: String?
+    var kind: String?
 }

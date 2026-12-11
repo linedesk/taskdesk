@@ -56,6 +56,8 @@ class CardActions(
     val openUrl: (String) -> Unit,
     /** The server browser's live view, on the card's sign-in page (null: what is open). */
     val openBrowser: (String?) -> Unit = {},
+    /** The card's form sent: its text as the answer to the card. */
+    val answer: (ChatEvent, String) -> Unit = { _, _ -> },
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
@@ -81,7 +83,7 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, co
     val p = LocalPalette.current
     Column(
         modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp))
-            .border(if (strong) 1.dp else 0.5.dp, if (strong) p.ink.copy(alpha = 0.35f) else p.line, RoundedCornerShape(12.dp)).padding(14.dp),
+            .border(0.5.dp, p.line, RoundedCornerShape(12.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
@@ -100,31 +102,44 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     val opts = card.options.orEmpty()
     RaisedCard(if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true) {
-        Markdown(card.question.orEmpty())
-        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true) }
-        if (Cards.wantsText(card)) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
-        val choices = opts.filter { !it.isRemind }
-        val markFirst = card.approval == null && choices.size > 1 && choices.none { RECOMMEND.containsMatchIn(it.label + (it.description ?: "")) }
-        opts.forEachIndexed { i, o ->
-            if (o.isRemind) return@forEachIndexed
-            val on = i in ticked
-            val (label, rec) = recommended(o.label)
-            val tag = rec || (markFirst && o === choices.first())
-            Row(
-                Modifier.fillMaxWidth().border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
-                    .clickable { if (multi) ticked = if (on) ticked - i else (ticked + i).sorted() else a.pick(card, listOf(i)) }
-                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (multi) Checkbox(checked = on, onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() })
-                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(label, fontWeight = FontWeight.Medium, color = p.ink, modifier = Modifier.weight(1f, fill = false))
-                        if (tag) RecommendedTag()
+        Markdown(card.question.orEmpty(), card = true)
+        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { text -> a.answer(card, text) } }
+        if (Cards.wantsText(card) && card.fields.isNullOrEmpty()) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+        val choices = opts.mapIndexedNotNull { i, o -> if (o.isRemind) null else i to o }
+        val markFirst = card.approval == null && choices.size > 1 && choices.none { RECOMMEND.containsMatchIn(it.second.label + (it.second.description ?: "")) }
+        if (choices.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
+                choices.forEachIndexed { idx, (i, o) ->
+                    val on = i in ticked
+                    val (label, rec) = recommended(o.label)
+                    val first = idx == 0 && card.approval == null
+                    val tag = rec || (markFirst && idx == 0)
+                    if (idx > 0 && !(idx == 1 && card.approval == null)) {
+                        Box(Modifier.fillMaxWidth().padding(0.dp).background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
                     }
-                    o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (first) p.ink else if (on) p.bubble else p.surface)
+                            .clickable { if (multi) ticked = if (on) ticked - i else (ticked + i).sorted() else a.pick(card, listOf(i)) }
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (multi) Checkbox(
+                            checked = on,
+                            onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() },
+                            colors = if (first) androidx.compose.material3.CheckboxDefaults.colors(checkedColor = p.onInk, uncheckedColor = p.onInk.copy(alpha = 0.72f), checkmarkColor = p.ink) else androidx.compose.material3.CheckboxDefaults.colors(),
+                        )
+                        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(label, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink, modifier = Modifier.weight(1f, fill = false))
+                                if (tag) RecommendedTag(onDark = first)
+                            }
+                            o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
+                        }
+                        if (!proposal) IconButton(onClick = { a.explain(card.id, i) }) { Icon(Glyphs.Help, tr("Explain"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+                    }
                 }
-                if (!proposal) IconButton(onClick = { a.explain(card.id, i) }) { Icon(Glyphs.Help, tr("Explain"), tint = p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
             }
         }
         if (multi && ticked.isNotEmpty()) Button(onClick = { a.pick(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size)) }
@@ -163,7 +178,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Links(card: ChatEvent, a: CardActions) {
-    val links = card.links.orEmpty()
+    val links = dev.taskdesk.mobile.CardParts.extraLinks(card.links.orEmpty(), { it.url }, card.question, card.context, card.summary)
     if (links.isEmpty()) return
     val ctx = androidx.compose.ui.platform.LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -192,7 +207,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
     val s = Cards.doneSteps(steps)
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     RaisedCard(tr("Done"), strong = true) {
-        Markdown(card.summary.orEmpty())
+        Markdown(card.summary.orEmpty(), card = true)
         Links(card, a)
         if (!card.todos.isNullOrEmpty()) Section(tr("Your to-dos"))
         card.todos.orEmpty().forEachIndexed { i, t ->
@@ -202,24 +217,39 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
             }
         }
         if (s.primary != null) Section(tr("Next steps"))
-        listOfNotNull(s.primary).plus(s.more).forEach { i ->
-            val st = steps[i]
-            val on = i in ticked
-            Row(
-                Modifier.fillMaxWidth().border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
-                    .clickable { ticked = if (on) ticked - i else (ticked + i).sorted() }.padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(checked = on, onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() })
-                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(recommended(st.label).first, fontWeight = FontWeight.Medium, color = p.ink, modifier = Modifier.weight(1f, fill = false))
-                        if (i == s.primary && steps.size > 1) RecommendedTag()
+        val ordered = listOfNotNull(s.primary).plus(s.more)
+        if (ordered.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
+                ordered.forEachIndexed { idx, i ->
+                    val st = steps[i]
+                    val on = i in ticked
+                    val first = i == s.primary
+                    if (idx > 0 && !(idx == 1 && ordered.first() == s.primary)) {
+                        Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
                     }
-                    st.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-                    if (st.kind == "new") Text(tr("New task"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (first) p.ink else if (on) p.bubble else p.surface)
+                            .clickable { ticked = if (on) ticked - i else (ticked + i).sorted() }
+                            .padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = on,
+                            onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() },
+                            colors = if (first) androidx.compose.material3.CheckboxDefaults.colors(checkedColor = p.onInk, uncheckedColor = p.onInk.copy(alpha = 0.72f), checkmarkColor = p.ink) else androidx.compose.material3.CheckboxDefaults.colors(),
+                        )
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(recommended(st.label).first, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink, modifier = Modifier.weight(1f, fill = false))
+                                if (first && steps.size > 1) RecommendedTag(onDark = true)
+                            }
+                            st.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
+                            if (st.kind == "new") Text(tr("New task"), style = MaterialTheme.typography.labelSmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
+                        }
+                        IconButton(onClick = { a.explain(card.id, i) }) { Icon(Glyphs.Help, tr("Explain"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+                    }
                 }
-                IconButton(onClick = { a.explain(card.id, i) }) { Icon(Glyphs.Help, tr("Explain"), tint = p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
             }
         }
         // With only reminders the first one is the main button, before Archive (an archived task gets no reminder;
@@ -302,8 +332,34 @@ internal fun recommended(label: String): Pair<String, Boolean> {
 
 /** The small "Recommended" tag of the web's dock (dock-rec). */
 @Composable
-private fun RecommendedTag() {
+private fun RecommendedTag(onDark: Boolean = false) {
     val p = LocalPalette.current
-    Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted,
-        modifier = Modifier.background(p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+    Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = if (onDark) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
+}
+
+/** A card's form (`fields`): one box per value only the person has, Send answers the card with "label: value" lines. */
+@Composable
+private fun CardForm(cardId: String, fields: List<dev.taskdesk.mobile.api.CardFieldItem>, send: (String) -> Unit) {
+    val p = LocalPalette.current
+    var values by rememberSaveable(cardId) { mutableStateOf(fields.map { it.value.orEmpty() }) }
+    val ready = values.any { it.isNotBlank() }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        fields.forEachIndexed { i, f ->
+            androidx.compose.material3.OutlinedTextField(
+                value = values.getOrElse(i) { "" },
+                onValueChange = { v -> values = values.toMutableList().also { it[i] = v } },
+                label = { Text(f.label) },
+                placeholder = f.placeholder?.let { { Text(it, color = p.inkFaint) } },
+                singleLine = f.kind != "long",
+                minLines = if (f.kind == "long") 3 else 1,
+                textStyle = if (f.kind == "code") MaterialTheme.typography.bodyLarge.copy(fontFamily = GeistMono) else MaterialTheme.typography.bodyLarge,
+                keyboardOptions = if (f.kind == "code") androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii, autoCorrectEnabled = false) else androidx.compose.foundation.text.KeyboardOptions.Default,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Button(enabled = ready, onClick = { send(dev.taskdesk.mobile.CardParts.fieldsReply(fields.map { it.label }, values)) }) { Text(tr("Send")) }
+        }
+    }
 }

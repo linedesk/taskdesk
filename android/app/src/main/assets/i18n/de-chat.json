@@ -166,5 +166,9 @@
   "New in the preview": "Neu in der Vorschau",
   "Open preview": "Vorschau öffnen",
   "This file is on the server; ask the agent to open it in the preview.": "Diese Datei liegt auf dem Server. Bitte den Agenten, sie in der Vorschau zu öffnen.",
-  "Preview": "Vorschau"
+  "Preview": "Vorschau",
+  "Warning": "Warnung",
+  "Caution": "Vorsicht",
+  "Important": "Wichtig",
+  "Tip": "Tipp"
 }

@@ -52,10 +52,8 @@ struct DockOption: View {
                     .font(.caption.weight(.medium)).opacity(0.75).fixedSize()
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 12).padding(.vertical, 10)
             .foregroundStyle(primary ? Palette.onInk : Palette.ink)
-            .background(primary ? Palette.ink : Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(primary ? .clear : Palette.line, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -110,6 +108,8 @@ struct DockAskCard: View {
     var remindOption: ((Int) -> Void)? = nil
     /// Runs a command of the card (`card-command`); returns what happened, or throws.
     var run: ((Int) async throws -> String)? = nil
+    /// Sends the card's form (ask_user `fields`) as one answer.
+    var answer: ((String) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
     @State private var ran: [Int: String] = [:]
 
@@ -123,40 +123,50 @@ struct DockAskCard: View {
             Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             if let c = event.context, !c.isEmpty {
-                Markdown(text: c).font(.subheadline).foregroundStyle(Palette.inkMuted)
+                Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
+            if let fields = event.fields, !fields.isEmpty, let answer { CardForm(fields: fields, send: answer) }
             MediaList(paths: event.mediaPaths)
             if let page = event.browser, !page.isEmpty { LiveBrowserButton(url: page) }
             if let a = event.approval { ApprovalButton(approval: a, open: event.answered != true && event.closed == nil) }
             if !options.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(options) { item in
-                        let i = item.id
-                        let o = item.value
-                        // An approval card's button is its main action; "Approved" is only the fallback.
-                        let first = i == options.first?.id && event.approval == nil
-                        let recommended = first && !o.label.localizedCaseInsensitiveContains("recommend")
-                        HStack(spacing: 6) {
-                            DockOption(label: o.label, description: o.description, primary: first, tag: recommended ? tr("Recommended") : nil,
-                                       note: note && !multi) {
-                                if multi { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } else { pick(i) }
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(options.enumerated()), id: \.element.id) { idx, item in
+                            let i = item.id
+                            let o = item.value
+                            // An approval card's button is its main action; "Approved" is only the fallback.
+                            let first = i == options.first?.id && event.approval == nil
+                            let recommended = first && !o.label.localizedCaseInsensitiveContains("recommend")
+                            if idx > 0 {
+                                let prevFirst = idx == 1 && event.approval == nil
+                                Rectangle().fill(prevFirst ? Color.clear : Palette.line).frame(height: 0.5)
                             }
-                            .contextMenu {
-                                if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } }
-                            }
-                            if multi {
-                                Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
-                                    Image(systemName: picked.contains(i) ? "checkmark.square.fill" : "square")
-                                        .font(.system(size: 22))
-                                        .foregroundStyle(picked.contains(i) ? Palette.ink : Palette.inkFaint)
-                                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            HStack(spacing: 4) {
+                                DockOption(label: o.label, description: o.description, primary: first, tag: recommended ? tr("Recommended") : nil,
+                                           note: note && !multi) {
+                                    if multi { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } else { pick(i) }
                                 }
-                                .buttonStyle(PressStyle())
-                                .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
+                                .contextMenu {
+                                    if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } }
+                                }
+                                if multi {
+                                    Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
+                                        Image(systemName: picked.contains(i) ? "checkmark.square.fill" : "square")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(first ? Palette.onInk : (picked.contains(i) ? Palette.ink : Palette.inkFaint))
+                                            .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(PressStyle())
+                                    .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
+                                }
+                                if let explain { ExplainButton(onDark: first) { explain(i) } }
                             }
-                            if let explain { ExplainButton { explain(i) } }
+                            .background(first ? Palette.ink : (picked.contains(i) ? Palette.surfaceHover : Color.clear))
                         }
                     }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
                     if multi && !picked.isEmpty {
                         Button {
                             let p = picked
@@ -179,7 +189,7 @@ struct DockAskCard: View {
                     ForEach(Array(cmds.enumerated()), id: \.offset) { i, c in commandRow(i, c) }
                 }
             }
-            LinkChips(links: event.plainLinks)
+            LinkChips(links: CardParts.extraLinks(event.plainLinks, in: [event.question, event.context]))
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()
@@ -244,7 +254,7 @@ struct DockDoneCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardHead(icon: "checkmark", title: tr("Done"), strong: false)
-            Markdown(text: event.summary ?? "").font(.callout).foregroundStyle(Palette.ink)
+            Markdown(text: event.summary ?? "", card: true).font(.callout).foregroundStyle(Palette.ink)
             MediaList(paths: event.mediaPaths)
             if !todos.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -268,27 +278,36 @@ struct DockDoneCard: View {
             // The next steps as one list, the first (recommended) one dark; several can be ticked and sent together.
             if !steps.isEmpty {
                 Text(tr("Next steps")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(steps) { item in
-                        let i = item.id
-                        let s = item.value
-                        HStack(spacing: 6) {
-                            DockOption(label: s.label, description: s.description, primary: i == steps.first?.id,
-                                       tag: s.kind == "new" ? tr("New task") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
-                                .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } } }
-                            if steps.count > 1 {
-                                Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
-                                    Image(systemName: picked.contains(i) ? "checkmark.square.fill" : "square")
-                                        .font(.system(size: 22))
-                                        .foregroundStyle(picked.contains(i) ? Palette.ink : Palette.inkFaint)
-                                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                                }
-                                .buttonStyle(PressStyle())
-                                .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(steps.enumerated()), id: \.element.id) { idx, item in
+                            let i = item.id
+                            let s = item.value
+                            let first = i == steps.first?.id
+                            if idx > 0 {
+                                Rectangle().fill(idx == 1 ? Color.clear : Palette.line).frame(height: 0.5)
                             }
-                            if let explain { ExplainButton { explain(i) } }
+                            HStack(spacing: 4) {
+                                DockOption(label: s.label, description: s.description, primary: first,
+                                           tag: s.kind == "new" ? tr("New task") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
+                                    .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } } }
+                                if steps.count > 1 {
+                                    Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
+                                        Image(systemName: picked.contains(i) ? "checkmark.square.fill" : "square")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(first ? Palette.onInk : (picked.contains(i) ? Palette.ink : Palette.inkFaint))
+                                            .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(PressStyle())
+                                    .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
+                                }
+                                if let explain { ExplainButton(onDark: first) { explain(i) } }
+                            }
+                            .background(first ? Palette.ink : (picked.contains(i) ? Palette.surfaceHover : Color.clear))
                         }
                     }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
                     if !picked.isEmpty {
                         Button {
                             let p = picked
@@ -335,7 +354,7 @@ struct DockDoneCard: View {
                 }
             }
             BellChips(items: remindMain ? Array(reminds.dropFirst()) : reminds, tap: remind)
-            LinkChips(links: event.plainLinks)
+            LinkChips(links: CardParts.extraLinks(event.plainLinks, in: [event.summary]))
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()
@@ -673,12 +692,13 @@ struct DockLine: View {
 
 /// The "?" next to an option or a next step: the agent explains it before the person decides (also on long-press).
 struct ExplainButton: View {
+    var onDark = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: "questionmark").font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.inkFaint)
-                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                .foregroundStyle(onDark ? Palette.onInk.opacity(0.75) : Palette.inkFaint)
+                .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(tr("Explain this"))
@@ -703,5 +723,55 @@ enum CardFold {
     static func folded(card: String, sent: Int, fold: String?, opened: (id: String, n: Int)?) -> Bool {
         if let o = opened, o.id == card, o.n == sent, fold != card { return false }
         return sent > 0 || fold == card
+    }
+}
+
+/// A card's small form (ask_user `fields`): one field per value, one Send for all. The message says "label: value"
+/// per line (CardParts.fieldsReply), like the web's CardFields.
+struct CardForm: View {
+    let fields: [CardFieldItem]
+    let send: (String) -> Void
+    @State private var values: [String] = []
+    @FocusState private var focus: Int?
+
+    private var ready: Bool { values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(fields.enumerated()), id: \.offset) { i, f in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(f.label).font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
+                    let binding = Binding(get: { i < values.count ? values[i] : "" }, set: { v in if i < values.count { values[i] = v } })
+                    Group {
+                        if f.kind == "long" {
+                            TextField(f.placeholder ?? "", text: binding, axis: .vertical).lineLimit(3...6)
+                        } else if f.kind == "code" {
+                            TextField(f.placeholder ?? "", text: binding)
+                                .font(.title3.monospaced()).textContentType(.oneTimeCode)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        } else {
+                            TextField(f.placeholder ?? "", text: binding).autocorrectionDisabled()
+                        }
+                    }
+                    .focused($focus, equals: i)
+                    .padding(.horizontal, 11).padding(.vertical, 9)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focus == i ? Palette.inkFaint : Palette.line, lineWidth: focus == i ? 1 : 0.5))
+                }
+            }
+            HStack {
+                Spacer()
+                Button { send(CardParts.fieldsReply(fields.map(\.label), values)) } label: {
+                    Label(tr("Send"), systemImage: "paperplane.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .background(ready ? Palette.ink : Palette.surfaceStrong, in: Capsule())
+                        .foregroundStyle(ready ? Palette.onInk : Palette.inkFaint)
+                }
+                .buttonStyle(PressStyle())
+                .disabled(!ready)
+            }
+        }
+        .onAppear { if values.count != fields.count { values = fields.map { $0.value ?? "" } } }
     }
 }

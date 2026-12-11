@@ -908,7 +908,8 @@ struct TaskDetailView: View {
                         pick: { i in pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
                         explain: { i in explain(a.id, i) },
                         remindOption: own ? { i in remindFrom(["askId": a.id, "option": i], at: a.options?[safe: i]?.at) } : nil,
-                        run: { i in try await runCommand(a, i) })
+                        run: { i in try await runCommand(a, i) },
+                        answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } })
                 .id(a.id)
         } else if let p = dockProposal {
             SuggestBar(event: p) { i in pickProposal(p, i) }

@@ -744,6 +744,12 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (leave && openTask.value == id) open(null)
     }
 
+    /** A card's form sent: its text as the answer to that card. */
+    fun answer(card: ChatEvent, text: String) {
+        val id = openTask.value ?: return
+        viewModelScope.launch { if (call { it.reply(id, text, askId = card.id) }) decided(id, tr("Sent")) }
+    }
+
     /** One option (or several of a `multi` card): their replies as one answer to the card. */
     fun pick(card: ChatEvent, indices: List<Int>) {
         val id = openTask.value ?: return
