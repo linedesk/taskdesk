@@ -71,7 +71,7 @@ export function Sharing({ a, onSaved, onError, onChange, saveGrant }: { a: Pick<
       <div className="team-sharing-row">
         <span className="muted">{tr("Owner")}</span>
         {['company', ...people.map((p) => p.id)].map((o) => (
-          <Chip on={a.owner === o} key={o} onClick={() => a.owner !== o && save({ owner: o })}>
+          <Chip on={a.owner === o} key={o} onClick={() => a.owner !== o && save(o === 'company' && !a.sharedWith.length ? { owner: o, sharedWith: ['*'] } : { owner: o })}>
             <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
           </Chip>
         ))}
