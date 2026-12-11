@@ -1120,11 +1120,6 @@ div.out-row { cursor: default; }
 .team-owner .link-btn { font-size: var(--fs-xs); text-decoration: underline; text-decoration-color: var(--line-soft); text-underline-offset: 3px; }
 .team-acct .acct-bars { grid-column: 2; }
 .team-acct .acct-problem { grid-column: 2; font-size: var(--fs-xs); }
-.team-sharing { grid-column: 2; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-hover); }
-.team-sharing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-xs); }
-.team-sharing-row > .muted { width: 76px; }
-.team-sharing .chip-btn { gap: 6px; padding-left: 4px; color: var(--ink-muted); }
-.team-sharing .chip-btn:disabled { cursor: default; }
 .team-add { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
 .team-add-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); font-weight: 600; }
 .team-steps { display: inline-flex; gap: 4px; }

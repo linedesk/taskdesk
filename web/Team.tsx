@@ -56,39 +56,73 @@ export const typing = () => isTyping();
 // --- Claude accounts ------------------------------------------------------------------------------------------------
 
 type SharingChange = { owner?: string; sharedWith?: string[] };
-export function Sharing({ a, onSaved, onError, onChange, saveGrant }: { a: Pick<TeamAccount, 'id' | 'owner' | 'sharedWith'>; onSaved: () => void; onError: (m: string) => void; onChange: (change: SharingChange) => void; saveGrant?: (change: SharingChange) => Promise<unknown> }) {
+export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: { a: Pick<TeamAccount, 'id' | 'owner' | 'sharedWith'>; onSaved: () => void; onError: (m: string) => void; onChange: (change: SharingChange) => void; saveGrant?: (change: SharingChange) => Promise<unknown>; onClose?: () => void }) {
   const tr = useT();
   const people = getMe().people ?? [];
   const everyone = a.sharedWith.includes('*');
+  const others = people.filter((p) => p.id !== a.owner);
+  const named = others.filter((p) => a.sharedWith.includes(p.id));
+  const none = !everyone && named.length === 0;
   // Instant: the chips change at once (onChange); a failure reloads the real state and shows the error.
   const save = (change: { owner?: string; sharedWith?: string[] }) => {
     onChange(change);
     (saveGrant ? saveGrant(change) : api.accountSharing(a.id, change)).then(onSaved, (e) => (onError((e as Error).message), onSaved()));
   };
-  const toggle = (id: string) => save({ sharedWith: a.sharedWith.includes(id) ? a.sharedWith.filter((x) => x !== id) : [...a.sharedWith.filter((x) => x !== '*'), id] });
+  const toggle = (id: string) => {
+    // Clicking a person while "Everyone" is active switches straight to sharing with just that person.
+    if (everyone) return save({ sharedWith: [id] });
+    save({ sharedWith: a.sharedWith.includes(id) ? a.sharedWith.filter((x) => x !== id) : [...a.sharedWith, id] });
+  };
+  const pickOwner = (o: string) => {
+    if (a.owner === o) return;
+    if (o === 'company' && !a.sharedWith.length) return save({ owner: o, sharedWith: ['*'] });
+    const nextShared = a.sharedWith.filter((id) => id !== o);
+    save(nextShared.length !== a.sharedWith.length ? { owner: o, sharedWith: nextShared } : { owner: o });
+  };
+  const summary = everyone
+    ? tr('Everyone')
+    : a.owner === 'company'
+      ? (named.length ? named.map((p) => personName(p.id)).join(', ') : tr('Private'))
+      : (named.length ? [personName(a.owner), ...named.map((p) => personName(p.id))].join(', ') : personName(a.owner));
   return (
     <div className="team-sharing" onClick={(e) => e.stopPropagation()}>
+      <div className="team-sharing-head">
+        <span className="team-sharing-title">
+          {tr('Sharing')} <span className="muted">· {summary}</span>
+        </span>
+        {onClose && (
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            {tr('Done')}
+          </Button>
+        )}
+      </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Owner")}</span>
-        {['company', ...people.map((p) => p.id)].map((o) => (
-          <Chip on={a.owner === o} key={o} onClick={() => a.owner !== o && save(o === 'company' && !a.sharedWith.length ? { owner: o, sharedWith: ['*'] } : { owner: o })}>
-            <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
-          </Chip>
-        ))}
+        <div className="team-sharing-chips">
+          {['company', ...people.map((p) => p.id)].map((o) => (
+            <Chip on={a.owner === o} key={o} onClick={() => pickOwner(o)}>
+              <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
+            </Chip>
+          ))}
+        </div>
       </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Shared with")}</span>
-        <Chip on={everyone} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
-          {tr('Everyone')}
-        </Chip>
-        {people
-          .filter((p) => p.id !== a.owner)
-          .map((p) => (
-            <Chip on={!everyone && a.sharedWith.includes(p.id)} key={p.id} disabled={everyone}
-              data-tip={everyone ? tr('Everyone may use it already') : undefined} onClick={() => toggle(p.id)}>
+        <div className="team-sharing-chips">
+          <Chip on={everyone} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
+            {tr('Everyone')}
+          </Chip>
+          {a.owner !== 'company' && (
+            <Chip on={none} onClick={() => !none && save({ sharedWith: [] })}>
+              {tr('Private')}
+            </Chip>
+          )}
+          {others.map((p) => (
+            <Chip on={!everyone && a.sharedWith.includes(p.id)} key={p.id} onClick={() => toggle(p.id)}>
               <Avatar person={p.id} size={14} /> {personName(p.id)}
             </Chip>
           ))}
+        </div>
       </div>
     </div>
   );

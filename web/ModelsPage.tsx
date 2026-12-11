@@ -364,7 +364,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         items={items}
       >
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
-        {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
+        {admin && sharing === a.id && <Sharing a={a} onClose={() => setSharing(null)} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </ProviderCard>
     );
   };
@@ -416,20 +416,29 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
-        {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => (
-          <div className="mrow-form" key={g.id}>
-            <span>{g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}</span>
-            {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
-            {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
-              <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
-                {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
-              </Button>}
-            {admin && sharing === p.id && <Sharing a={{ ...g, id: p.id }} onSaved={loadProviders} onError={setError}
-              onChange={(change) => setProviders((list) => list.map((item) => item.id === p.id
-                ? { ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) } : item))}
-              saveGrant={(change) => api.providerAccountSharing(p.id, g.id, change)} />}
-          </div>
-        ))}
+        {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => {
+          const showMeta = g.source !== me || (p.accountGrants?.length ?? 0) > 1;
+          return (
+            <div className="team-grant" key={g.id}>
+              {showMeta && (
+                <div className="team-grant-head">
+                  <span className="team-grant-label">
+                    {g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}
+                    {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
+                  </span>
+                  {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
+                    <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
+                      {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
+                    </Button>}
+                </div>
+              )}
+              {admin && sharing === p.id && <Sharing a={{ ...g, id: p.id }} onClose={() => setSharing(null)} onSaved={loadProviders} onError={setError}
+                onChange={(change) => setProviders((list) => list.map((item) => item.id === p.id
+                  ? { ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) } : item))}
+                saveGrant={(change) => api.providerAccountSharing(p.id, g.id, change)} />}
+            </div>
+          );
+        })}
         {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
