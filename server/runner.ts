@@ -769,6 +769,8 @@ type Run = {
   relay?: RelayChild;
   /** A Codex or Antigravity turn under the relay: what a detach keeps of it (null: not at a point it can let go). */
   engine?: { snap: () => EngineSnap | null };
+  /** The engine this running turn started on: switching the task's provider mid-turn does not change how this turn runs. */
+  engineKind?: Engine;
   /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
   detaching?: boolean;
   /** The turn's own message for the agent (with the messages no session read before it), without the cards still
@@ -1210,9 +1212,10 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       // Engines without live messages (Codex, Antigravity, ACP agents) close the inbox when their turn starts: there a
       // closed inbox is a working turn, and the message waits in it for the next turn (`late`). A second turn next to
       // it would find its unit busy and stop that turn's process mid-step (a killed agy session then fails with 404).
-      const betweenTurns = !can(engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
+        // Check the running turn's own engine (not the task's next provider, which may already have been switched).
+        const betweenTurns = !can(now?.engineKind ?? engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
         if (now && !now.parked && (!now.inbox.closed || betweenTurns)) return void now.inbox.push(full, ids);
         return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, ids));
@@ -1328,12 +1331,14 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // or wait for room. Never a turn in the middle of work (the orchestrator's, a restart's, a scheduled run's).
   // The state from before the message: a question the agent answers puts the task back there (stateBefore).
   const before = { status: task0.status, pending: task0.pending };
-  if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
-    if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
-    // A message that comes while the placement is being decided (no session yet, so `deliver` sends it here again)
-    // goes along with this turn instead of starting a second one.
+  // A message (also a system one like a phone approval) that comes while a turn's placement is being decided goes along
+  // with that turn instead of starting a second concurrent turn before `running.set`.
+  if (!explain) {
     const along = placing.get(task0.id);
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
+  }
+  if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
+    if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
     placing.set(task0.id, []);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
@@ -1351,6 +1356,14 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task0 = getTask(task0.id) ?? task0;
     if (d?.where === 'wait') return holdStart(task0, { text, mode, by, askId, who, evIds }, d.reason);
     if (d?.where === 'mac') task0 = moveToMac(task0.id, d.reason) ?? task0;
+  }
+  // Another turn may have started while we awaited `untilRewound` or `placeDecision`: hand the message to it instead
+  // of overwriting `running` and running two turns side by side.
+  const active = running.get(task0.id);
+  if (active && !active.parked) {
+    active.inbox.push(text, evIds);
+    for (const p of after) active.inbox.push(p.text, p.evIds);
+    return;
   }
   let task = task0;
   const run: Run = {
@@ -1531,6 +1544,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 /** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
  *  second half of a turn a restart interrupted (reattach). */
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
+  run.engineKind = engineOf(provider);
   try {
     await go();
   } catch (err) {
@@ -1756,7 +1770,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
       if (mcp.servers) delete mcp.servers[name];
     }
   }
-  updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: mcp.servers ? Object.keys(mcp.servers).map((name) => ({ name, status: 'pending' })) : [] } });
+  if (running.get(task.id) === run) updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: mcp.servers ? Object.keys(mcp.servers).map((name) => ({ name, status: 'pending' })) : [] } });
   return { servers, mcp, personMcp, only, priv };
 }
 
@@ -2001,12 +2015,14 @@ function personHeaders(owner: Person, name: string): Promise<Record<string, stri
  * Returns their names. Incognito tasks get none.
  */
 async function engineServers(task: Task, run: Run): Promise<string[]> {
+  if (running.get(task.id) !== run || run.abort.signal.aborted) return [];
   if (task.incognito) {
-    dropEngineServers(task.id);
+    dropEngineServers(task.id, run);
     return [];
   }
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const { servers, personMcp, only } = await taskServers(task, run, owner, false, false);
+  if (running.get(task.id) !== run || run.abort.signal.aborted) return [];
   const raw: Record<string, unknown> = { ...servers };
   // Without a folder rule Claude Code reads the person's connectors from their ~/.claude.json; these engines get the
   // same list from the person's kit.
@@ -2031,6 +2047,9 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
     }
   }
+  // A newer turn may have started (or this one was stopped) while we awaited taskServers / personAllServers / personHeaders:
+  // never overwrite the newer turn's connectors (which this turn's finally would then drop).
+  if (running.get(task.id) !== run || run.abort.signal.aborted) return [];
   const names = registerEngineServers(task.id, out, run);
   // The caller for every tool of these connectors (enginemcp.ts), for engines that show only part of a server's tools.
   // First in the list: agy shows tools in a budget and a server late in the list may get none.
@@ -2259,7 +2278,7 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
       }
     }
   } finally {
-    endEngineTurn(task, run);
+    if (!run.parked) endEngineTurn(task, run);
   }
 }
 
@@ -2321,7 +2340,7 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
   try {
     await agyTurn(task, run, provider, message);
   } finally {
-    endEngineTurn(task, run);
+    if (!run.parked) endEngineTurn(task, run);
   }
 }
 
@@ -2875,7 +2894,7 @@ async function runAcp(task: Task, run: Run, provider: Provider, message: string)
     }
     await acpTurn(task, run, provider, message, acpFlavor(spec));
   } finally {
-    endEngineTurn(task, run);
+    if (!run.parked) endEngineTurn(task, run);
   }
 }
 
@@ -2886,23 +2905,23 @@ async function runAcp(task: Task, run: Run, provider: Provider, message: string)
 async function agyReattach(task: Task, run: Run, provider: Provider, snap: RelaySnap) {
   const eng = snap.engine as Extract<EngineSnap, { kind: 'antigravity' }>;
   run.inbox.close();
-  // The connectors at /mcp/<task>/<name> again: agy's bridges still call them.
-  const names = await engineServers(task, run);
-  run.unit = snap.unit;
-  const child = engineRelay(taskOwner(task), 'agy', [], { cwd: task.cwd, unit: snap.unit, attach: { from: snap.offset, replay: snap.pending } });
-  run.relay = child;
-  child.stdout.on('data', () => (run.lastMsgAt = Date.now()));
-  const toolEvents = run.toolEvents ?? new Map<string, string>();
-  run.toolEvents = toolEvents;
-  const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents);
-  updates.restore(eng.text);
-  const acp = acpClient(child, updates, AGY.name);
-  const prompt = acp.adopt<{ stopReason?: string }>(eng.promptId, eng.nextId);
-  run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
   try {
+    // The connectors at /mcp/<task>/<name> again: agy's bridges still call them.
+    const names = await engineServers(task, run);
+    run.unit = snap.unit;
+    const child = engineRelay(taskOwner(task), 'agy', [], { cwd: task.cwd, unit: snap.unit, attach: { from: snap.offset, replay: snap.pending } });
+    run.relay = child;
+    child.stdout.on('data', () => (run.lastMsgAt = Date.now()));
+    const toolEvents = run.toolEvents ?? new Map<string, string>();
+    run.toolEvents = toolEvents;
+    const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents);
+    updates.restore(eng.text);
+    const acp = acpClient(child, updates, AGY.name);
+    const prompt = acp.adopt<{ stopReason?: string }>(eng.promptId, eng.nextId);
+    run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
     await acpTurnEnd(task, run, provider, AGY, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
-    endEngineTurn(task, run);
+    if (!run.parked) endEngineTurn(task, run);
   }
 }
 
