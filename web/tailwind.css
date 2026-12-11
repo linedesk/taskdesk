@@ -106,8 +106,9 @@
   button { font: inherit; color: inherit; cursor: pointer; }
   /* The focus ring of every element; a part draws its own instead (outline-none + focus-visible:focus-ring). */
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-  /* shadcn parts draw their borders in the border token unless they say otherwise. */
-  [data-slot], [data-slot] * { border-color: var(--color-border); }
+  /* shadcn parts assume Tailwind Preflight resets on their own elements (no browser default button padding/border/margin). */
+  [data-slot] { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid var(--color-border); }
+  [data-slot] * { border-color: var(--color-border); }
   /* Fields take the page's font (browsers give <textarea> a monospace one); the parts' text-* utilities set the size. */
   [data-slot=input], [data-slot=textarea] { font: inherit; }
   /* A closed Collapsible stays in the page with `hidden`; a page's own `display` must not show it. */

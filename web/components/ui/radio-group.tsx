@@ -9,7 +9,7 @@ export function RadioGroup({ className, ...props }: ComponentProps<typeof RadioP
 
 export function RadioGroupItem({ className, ...props }: ComponentProps<typeof RadioPrimitive.Item>) {
   return (
-    <RadioPrimitive.Item data-slot="radio-group-item" className={cn("peer grid size-4 shrink-0 place-items-center rounded-full border border-line-soft bg-surface shadow-xs outline-none focus-visible:focus-ring disabled:cursor-default disabled:opacity-50 data-[state=checked]:border-primary", className)} {...props}>
+    <RadioPrimitive.Item data-slot="radio-group-item" className={cn("peer grid size-4 shrink-0 place-items-center rounded-full border border-line-soft bg-surface p-0 shadow-xs outline-none focus-visible:focus-ring disabled:cursor-default disabled:opacity-50 data-[state=checked]:border-primary", className)} {...props}>
       <RadioPrimitive.Indicator data-slot="radio-group-indicator" className="size-2 rounded-full bg-primary" />
     </RadioPrimitive.Item>
   );
