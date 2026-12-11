@@ -20,6 +20,8 @@
 //   token-unknown   var(--name) of a custom property no file defines (a typo or a token that never existed)
 //   select-in-label a <Select> inside a <label>: a click anywhere on the label's row would open it (a label forwards
 //                   clicks to its control); put the text next to it and name it with ariaLabel
+//   control-raw     a native <input> (text-like), <textarea>, <select>, <details> or a hand-made scrim outside the
+//                   shared parts: use Input, Textarea, Select, Collapsible, Dialog (web/ui.tsx, web/components/ui/)
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -46,6 +48,7 @@ export const EXEMPT = {
   'menu-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'btn-class': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
+  'control-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/, /^web\/components\/ui\//],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
 }
 
@@ -150,6 +153,8 @@ export function lintText(file, text, defined = null) {
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
+      // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
+      if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {

@@ -142,3 +142,18 @@ test('token-unknown skips the variables Radix and Tailwind set at run time', () 
   assert.deepEqual(rules('web/x.tsx', '<div className="text-(--nope)" />', defined), ['token-unknown'])
   assert.deepEqual(rules('web/x.tsx', 'if (--count <= 0) stop()', defined), [])
 })
+
+test('control-raw: native fields, dropdowns, details and hand-made scrims outside the parts', () => {
+  const tsx = [
+    '<input value={v} onChange={set} />',
+    '<input type="file" onChange={pick} />',
+    '<input type="range" min={0} max={9} />',
+    '<textarea value={v} />',
+    '<select value={v}>',
+    '<details open>',
+    '<div className="scrim" onMouseDown={close}>',
+    '<Input value={v} onChange={set} />',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.tsx', tsx), ['control-raw', 'control-raw', 'control-raw', 'control-raw', 'control-raw'])
+  assert.deepEqual(rules('web/components/ui/input.tsx', '<input data-slot="input" />'), [])
+})

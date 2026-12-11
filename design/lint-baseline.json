@@ -32,6 +32,7 @@
   },
   "web/App.tsx": {
     "button-raw": 22,
+    "control-raw": 1,
     "part-class": 1,
     "svg-inline": 1
   },
@@ -54,39 +55,50 @@
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 9
+    "button-raw": 9,
+    "control-raw": 5
   },
   "web/Browser.tsx": {
     "button-raw": 4,
     "color-raw": 1,
+    "control-raw": 6,
     "svg-inline": 2
   },
   "web/BugReport.tsx": {
     "btn-class": 3,
+    "control-raw": 6,
     "dialog-raw": 1
   },
   "web/Chat.tsx": {
     "btn-class": 14,
     "button-raw": 44,
+    "control-raw": 2,
     "dialog-raw": 1,
     "menu-raw": 3,
     "part-class": 1,
     "svg-inline": 1
   },
   "web/ChatFind.tsx": {
-    "btn-class": 3
+    "btn-class": 3,
+    "control-raw": 1
   },
   "web/ConnectorCatalog.tsx": {
-    "btn-class": 5
+    "btn-class": 5,
+    "control-raw": 2
   },
   "web/Connectors.tsx": {
-    "btn-class": 6
+    "btn-class": 6,
+    "control-raw": 3
   },
   "web/CopySignInLink.tsx": {
-    "btn-class": 1
+    "btn-class": 1,
+    "control-raw": 1
   },
   "web/DatePick.tsx": {
     "dialog-raw": 1
+  },
+  "web/DesignGallery.tsx": {
+    "control-raw": 6
   },
   "web/Dock.tsx": {
     "btn-class": 16,
@@ -96,23 +108,31 @@
   },
   "web/FolderRef.tsx": {
     "button-raw": 1,
+    "control-raw": 1,
     "dialog-raw": 1
+  },
+  "web/GithubSettings.tsx": {
+    "control-raw": 2
   },
   "web/HireBot.tsx": {
     "button-raw": 5,
+    "control-raw": 2,
     "dialog-raw": 1
   },
   "web/ImportComputer.tsx": {
+    "control-raw": 3,
     "part-class": 1
   },
   "web/InboxPage.tsx": {
     "btn-class": 3,
-    "button-raw": 3
+    "button-raw": 3,
+    "control-raw": 13
   },
   "web/Issues.tsx": {
     "btn-class": 1,
     "button-raw": 6,
     "color-raw": 2,
+    "control-raw": 10,
     "svg-inline": 4
   },
   "web/Lightbox.tsx": {
@@ -125,32 +145,44 @@
   },
   "web/LinkPicker.tsx": {
     "btn-class": 1,
-    "button-raw": 1
+    "button-raw": 1,
+    "control-raw": 1
   },
   "web/Logins.tsx": {
     "btn-class": 11,
-    "button-raw": 1
+    "button-raw": 1,
+    "control-raw": 3
   },
   "web/Mac.tsx": {
     "button-raw": 3
   },
+  "web/MailCompose.tsx": {
+    "control-raw": 3
+  },
+  "web/MailLabels.tsx": {
+    "control-raw": 1
+  },
   "web/Memory.tsx": {
     "btn-class": 8,
     "button-raw": 1,
+    "control-raw": 3,
     "part-class": 1
   },
   "web/Messenger.tsx": {
     "btn-class": 5,
+    "control-raw": 2,
     "part-class": 2
   },
   "web/ModelPicker.tsx": {
+    "control-raw": 1,
     "svg-inline": 2
   },
   "web/Models.tsx": {
     "button-raw": 1
   },
   "web/ModelsPage.tsx": {
-    "button-raw": 1
+    "button-raw": 1,
+    "control-raw": 8
   },
   "web/Network.tsx": {
     "btn-class": 4
@@ -158,10 +190,12 @@
   "web/NewSession.tsx": {
     "btn-class": 1,
     "button-raw": 5,
+    "control-raw": 2,
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
     "button-raw": 1,
+    "control-raw": 1,
     "svg-inline": 1
   },
   "web/Page.tsx": {
@@ -177,25 +211,33 @@
   "web/PasswordVaults.tsx": {
     "btn-class": 23,
     "button-raw": 3,
+    "control-raw": 7,
     "part-class": 1
   },
   "web/Passwords.tsx": {
-    "btn-class": 2
+    "btn-class": 2,
+    "control-raw": 1
   },
   "web/Peek.tsx": {
-    "btn-class": 2
+    "btn-class": 2,
+    "control-raw": 1
   },
   "web/Places.tsx": {
     "btn-class": 4,
     "button-raw": 1,
+    "control-raw": 2,
     "dialog-raw": 1
   },
   "web/ProviderCard.tsx": {
     "button-raw": 1
   },
+  "web/ProviderWizard.tsx": {
+    "control-raw": 4
+  },
   "web/Repeat.tsx": {
     "btn-class": 1,
     "button-raw": 1,
+    "control-raw": 1,
     "dialog-raw": 1
   },
   "web/RowMenu.tsx": {
@@ -203,10 +245,12 @@
     "button-raw": 2
   },
   "web/SessionMenu.tsx": {
-    "button-raw": 2
+    "button-raw": 2,
+    "control-raw": 1
   },
   "web/Settings.tsx": {
-    "button-raw": 5
+    "button-raw": 5,
+    "control-raw": 2
   },
   "web/SetupChecklist.tsx": {
     "btn-class": 4,
@@ -216,25 +260,32 @@
     "btn-class": 2
   },
   "web/SidePane.tsx": {
-    "button-raw": 3
+    "button-raw": 3,
+    "control-raw": 1
   },
   "web/SideSort.tsx": {
     "btn-class": 1,
-    "button-raw": 4
+    "button-raw": 4,
+    "control-raw": 1
   },
   "web/SideTabs.tsx": {
     "button-raw": 2
+  },
+  "web/SlackReact.tsx": {
+    "control-raw": 1
   },
   "web/SlashMenu.tsx": {
     "button-raw": 1,
     "part-class": 1
   },
   "web/SoundPick.tsx": {
-    "button-raw": 2
+    "button-raw": 2,
+    "control-raw": 1
   },
   "web/StarPrompt.tsx": {
     "button-raw": 3,
     "color-raw": 1,
+    "control-raw": 1,
     "dialog-raw": 1
   },
   "web/Steps.tsx": {
@@ -244,7 +295,8 @@
     "button-raw": 2
   },
   "web/Team.tsx": {
-    "btn-class": 5
+    "btn-class": 5,
+    "control-raw": 2
   },
   "web/Terminal.tsx": {
     "btn-class": 2,
@@ -255,7 +307,23 @@
     "button-raw": 3
   },
   "web/Todos.tsx": {
-    "button-raw": 6
+    "button-raw": 6,
+    "control-raw": 5
+  },
+  "web/TourGithub.tsx": {
+    "control-raw": 1
+  },
+  "web/TourInstall.tsx": {
+    "control-raw": 1
+  },
+  "web/TourModel.tsx": {
+    "control-raw": 4
+  },
+  "web/TourSignIn.tsx": {
+    "control-raw": 2
+  },
+  "web/TourWhere.tsx": {
+    "control-raw": 1
   },
   "web/UpdateProgress.tsx": {
     "btn-class": 1
@@ -268,19 +336,25 @@
     "btn-class": 2,
     "button-raw": 1
   },
+  "web/VoiceSettings.tsx": {
+    "control-raw": 4
+  },
   "web/WhatsApp.tsx": {
     "btn-class": 2,
+    "control-raw": 3,
     "part-class": 2
   },
   "web/Widget.tsx": {
     "btn-class": 1,
     "button-raw": 1,
     "color-raw": 8,
+    "control-raw": 1,
     "dialog-raw": 1
   },
   "web/WorkList.tsx": {
     "btn-class": 4,
-    "button-raw": 3
+    "button-raw": 3,
+    "control-raw": 1
   },
   "web/css/agent-cites.css": {
     "radius-raw": 1
@@ -341,7 +415,8 @@
     "selector-dup": 6
   },
   "web/dialogs.tsx": {
-    "button-raw": 2
+    "button-raw": 2,
+    "control-raw": 10
   },
   "web/jobs.tsx": {
     "button-raw": 2
