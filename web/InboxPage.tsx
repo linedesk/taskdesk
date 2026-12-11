@@ -292,7 +292,6 @@ function SplitTabs(p: {
           <I.pencil />
         </IconButton>
       </span>
-
     </div>
   );
 }
