@@ -339,10 +339,9 @@ class Api(private val pairing: Pairing) {
     }
 
     /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
-     *  unarchive, remind, unremind, stop, resume, rename, priority, card-command. */
-    suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()) {
+     *  unarchive, remind, unremind, stop, resume, rename, priority, card-command, bot, take-bot. The answer's JSON text. */
+    suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()): String =
         send("/api/tasks/$id/$name", "POST", body)
-    }
 
     /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
      *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).

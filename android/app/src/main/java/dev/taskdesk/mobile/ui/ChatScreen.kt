@@ -197,13 +197,14 @@ fun ChatScreen(
     val archived = task?.status == "archived"
     val loadState = dev.taskdesk.mobile.ChatLoad.state(chatLoaded, events.isNotEmpty(), loadError)
     // The open card (web/dock.ts): drawn whole as the last thing in the chat, right above the reply box.
-    val dock = Cards.dockOf(events, task != null && !archived)
+    val dock = Cards.dockOf(events, task != null && !archived, me)
     val answers = Cards.cardAnswers(events)
     val doneAnswers = Cards.doneAnswers(events)
     // A message that only picked an option or a step is not shown again as a bubble: its card shows the pick.
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
     var cancelled by remember(task?.id) { mutableStateOf(emptySet<String>()) }
-    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled }
+    // A Bot takeover card is only for the person it is offered to (Cards.proposalShown); for everyone else it is not shown.
+    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status)
     val steps = remember(events) { PlanRules.ofChat(events) }
     val list = rememberLazyListState()
