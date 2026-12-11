@@ -1,6 +1,9 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.UsageSummary
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -21,10 +24,24 @@ object UsageRules {
         return if (h < 1) tr("less than an hour ago") else if (h < 48) tr("{h} h ago", "h" to h.roundToInt()) else tr("{n} days ago", "n" to (h / 24).roundToInt())
     }
 
-    fun paidNote(s: UsageSummary): String = when {
-        s.fees.any { s.plans[it.vendor ?: "claude"]?.error != null } -> tr("actually paid · plan prices unavailable")
-        s.fees.any { it.plan == null } -> tr("actually paid · some plans unknown")
-        else -> tr("actually paid")
+    /** A day as the web writes it (toLocaleDateString): 12/7/2026, in German 7.12.2026. */
+    fun day(t: Double, lang: Lang = I18n.lang, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(t.toLong()).atZone(zone).format(DateTimeFormatter.ofPattern(if (lang == Lang.DE) "d.M.yyyy" else "M/d/yyyy"))
+
+    /** A price list older than 3 days (every refresh failed): its last prices still count, with their date. */
+    private fun UsageSummary.PlanList.staleAt(): Double? = if (stale && error == null) fetched else null
+
+    /** The oldest stale price list the subscriptions use (web `staleDate`), or null. */
+    fun staleSince(s: UsageSummary): Double? = s.fees.mapNotNull { s.plans[it.vendor ?: "claude"]?.staleAt() }.minOrNull()
+
+    fun paidNote(s: UsageSummary): String {
+        val since = staleSince(s)
+        return when {
+            s.fees.any { s.plans[it.vendor ?: "claude"]?.error != null } -> tr("actually paid · plan prices unavailable")
+            since != null -> tr("actually paid · plan prices from {date}", "date" to day(since))
+            s.fees.any { it.plan == null } -> tr("actually paid · some plans unknown")
+            else -> tr("actually paid")
+        }
     }
 
     /** The Subscriptions group's note: price sources that can't be read, Claude plans nobody knows, else the total. */
@@ -35,6 +52,10 @@ object UsageRules {
         val notes = broken.map { v ->
             tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", "source" to (s.plans[v]?.source ?: v), "error" to s.plans[v]?.error, "vendor" to (VENDOR_NAME[v] ?: v))
         }.toMutableList()
+        for (v in used) {
+            val at = s.plans[v]?.staleAt() ?: continue
+            notes += tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", "date" to day(at), "source" to (s.plans[v]?.source ?: v), "vendor" to (VENDOR_NAME[v] ?: v))
+        }
         if (unknown) notes += if (s.feesEditable) tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web.")
         else tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web.")
         if (broken.isEmpty() && !unknown) notes += tr("{amount} a month in total.", "amount" to money(s.fees.sumOf { it.monthly ?: 0.0 }))

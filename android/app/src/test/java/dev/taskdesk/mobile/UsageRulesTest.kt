@@ -57,6 +57,56 @@ class UsageRulesTest {
         assertFalse(notes.contains("a month in total"))
     }
 
+    /** 2026-12-07 12:00 UTC, the day a price list was last read. */
+    private val dec7 = 1_796_644_800_000.0
+    private fun withPlan(vendor: String, plan: UsageSummary.PlanList) = s.copy(plans = s.plans + (vendor to plan))
+
+    @Test fun aDayAsTheWebWritesIt() {
+        val utc = java.time.ZoneId.of("UTC")
+        assertEquals("12/7/2026", UsageRules.day(dec7, Lang.EN, utc))
+        assertEquals("7.12.2026", UsageRules.day(dec7, Lang.DE, utc))
+    }
+
+    @Test fun aStaleListStillCountsAndSaysItsDate() {
+        val st = withPlan("openai", UsageSummary.PlanList("openai.com", dec7, null, stale = true))
+        val date = UsageRules.day(dec7)
+        assertEquals(dec7, UsageRules.staleSince(st)!!, 0.0)
+        assertEquals("actually paid · plan prices from $date", UsageRules.paidNote(st))
+        val notes = UsageRules.subscriptionNotes(st)
+        assertTrue(notes.contains("Prices from $date, the pricing page could not be read (openai.com). OpenAI subscriptions count at the last known prices."))
+        assertFalse("its prices still count, it is not broken", notes.contains("don't count"))
+        val onlyBob = st.copy(fees = st.fees.filter { it.vendor == "openai" })
+        assertTrue("the total still shows", UsageRules.subscriptionNotes(onlyBob).contains("$20 a month in total."))
+    }
+
+    @Test fun theOldestStaleListGivesTheCardItsDate() {
+        val dec5 = 1_796_472_000_000.0
+        val st = withPlan("openai", UsageSummary.PlanList("openai.com", dec7, null, stale = true))
+            .let { it.copy(plans = it.plans + ("claude" to UsageSummary.PlanList("claude.com/pricing", dec5, null, stale = true))) }
+        assertEquals(dec5, UsageRules.staleSince(st)!!, 0.0)
+    }
+
+    @Test fun anErrorWinsOverAStaleList() {
+        val st = withPlan("openai", UsageSummary.PlanList("openai.com", dec7, "HTTP 500", stale = true))
+        assertEquals("actually paid · plan prices unavailable", UsageRules.paidNote(st))
+        assertFalse(UsageRules.subscriptionNotes(st).contains("Prices from"))
+    }
+
+    @Test fun aStaleListNobodyUsesOrWithoutADateSaysNothing() {
+        val unused = withPlan("google", UsageSummary.PlanList("one.google.com", dec7, null, stale = true))
+        val undated = withPlan("openai", UsageSummary.PlanList("openai.com", null, null, stale = true))
+        for (st in listOf(unused, undated)) {
+            assertEquals(null, UsageRules.staleSince(st))
+            assertEquals("actually paid · some plans unknown", UsageRules.paidNote(st))
+            assertFalse(UsageRules.subscriptionNotes(st).contains("Prices from"))
+        }
+    }
+
+    @Test fun aServerWithoutTheStaleFieldReadsAsFresh() {
+        assertFalse(s.plans.getValue("openai").stale)
+        assertEquals(null, UsageRules.staleSince(s))
+    }
+
     @Test fun theDemoHasAUsagePage() {
         Demo.reset()
         val d = json.decodeFromString(UsageSummary.serializer(), Demo.handle("/api/usage?days=7", "GET", null))
