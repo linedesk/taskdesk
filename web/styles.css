@@ -486,7 +486,9 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 /* Row actions on hover at the row's right: Archive, Remind, ⋯ (the row menu, with Pin). */
 .srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; }
 .srow:hover .srow-acts { display: inline-flex; }
-.srow:hover .srow-tm, .srow:hover .srow-bt { visibility: hidden; }
+.srow:hover .srow-tm, .srow:hover .srow-bt, .srow:hover .srow-own { visibility: hidden; }
+.srow-own { width: 22px; margin-left: 4px; }
+.srow-own .avatar { vertical-align: 0; }
 .srow-pin { position: static; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-muted); background: var(--surface); }
 .srow-pin:hover { color: var(--ink); background: var(--surface-hover); }
 .srow-pin.on { color: var(--action); }
@@ -1059,6 +1061,10 @@ div.out-row { cursor: default; }
 
 /* Multiplayer: people, owners, the team's connectors and accounts (web/team.ts, web/Team.tsx). */
 .avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: #fff; font-weight: 600; line-height: 1; letter-spacing: 0; vertical-align: -3px; box-shadow: 0 0 0 1.5px var(--surface); }
+.pp-now { display: inline-flex; margin-right: 4px; }
+.pp-now .avatar { vertical-align: 0; box-shadow: none; }
+.avatar.pic { overflow: hidden; }
+.avatar.pic img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
 .avatar.company { background: var(--surface-strong); color: var(--ink-muted); }
 .avatar.company svg { width: 60%; height: 60%; }
 .srow-time { font-size: var(--fs-2xs); color: var(--ink-faint); align-self: flex-start; margin-top: 2px; display: inline-flex; align-items: center; gap: 6px; }
