@@ -5557,6 +5557,7 @@ export function App() {
       case "usage":
         return (
           <UsagePage
+            onAccounts={() => setAccounts(true)}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
@@ -6442,7 +6443,7 @@ export function App() {
             lang={lang}
             onLanguage={changeLanguage}
             onSettings={() => setSettings("general")}
-            onUsage={() => setAccounts(true)}
+            onUsage={() => setSettings("usage")}
             onShortcuts={() => setHelp(true)}
             onTour={() => setTour(true)}
             onReport={() => void openReport({ task: task?.id ?? null })}

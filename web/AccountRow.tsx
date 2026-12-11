@@ -1,5 +1,5 @@
 // The sidebar's bottom row, like Claude Code's desktop app: the person's avatar, name and role in one line, a
-// chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧A), Shortcuts (?), Language (English /
+// chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧Y), Shortcuts (?), Language (English /
 // Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
 import { useState, type ReactNode } from 'react';
 import { Kbd } from './ui.tsx';
@@ -64,7 +64,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="acct-menu" aria-label={t('Account menu')}>
           {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
-          {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
+          {item(<I.gauge />, t('Usage'), onUsage, '⇧Y')}
           <DropdownMenuItem onSelect={onShortcuts} data-hint="help">
             <span className="acct-menu-icon">
               <I.keyboard />

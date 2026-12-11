@@ -1,4 +1,4 @@
-// Settings › Usage (⇧U): where the Claude capacity went, from the service's usage ledger (GET /api/usage).
+// Settings › Usage (⇧Y): first the Claude accounts' limits, then where the Claude capacity went, from the service's usage ledger (GET /api/usage).
 // Shares per person (admins only), per kind (task turns, workflow runs, subagents, orchestrator, …), per category
 // (coding, ops, …: a small model on OpenRouter sorts each task) and per model, the reasons the limits fill fast, and
 // the tasks that cost most. Cost is the list price of the tokens (a price list the service fetches every 12 hours,
@@ -107,13 +107,14 @@ function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSumm
 const VENDOR_NAME: Record<UsageVendor, string> = { claude: "Anthropic", openai: "OpenAI", google: "Google" };
 
 /** When each Claude account's limits reset, always, not only at the limit. Claude has no daily limit: a 5-hour window
- *  (starts with the first message) and a weekly one. A window nobody started has no reset time yet. */
-function Limits() {
+ *  (starts with the first message) and a weekly one. A window nobody started has no reset time yet. With no account to
+ *  show, a line says why and leads to AI models, where accounts are connected and signed in again. */
+function Limits({ onAccounts }: { onAccounts: () => void }) {
   const tr = useT();
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [all, setAll] = useState<Account[] | null>(null);
   useEffect(() => {
     let live = true;
-    const load = () => api.accounts().then((a) => live && setAccounts(a.filter((x) => x.usage && !x.expired))).catch(() => {});
+    const load = () => api.accounts().then((a) => live && setAll(a)).catch(() => {});
     void load();
     const timer = setInterval(load, 60_000);
     return () => {
@@ -121,7 +122,8 @@ function Limits() {
       clearInterval(timer);
     };
   }, []);
-  if (!accounts.length) return null;
+  if (!all) return null;
+  const accounts = all.filter((x) => x.usage && !x.expired);
   return (
     <SetGroup
       title={tr("Limits")}
@@ -133,6 +135,15 @@ function Limits() {
           {a.usage && <UsageBars usage={a.usage} />}
         </div>
       ))}
+      {!accounts.length && (
+        <div className="mrow ubar-row">
+          <span className="muted">{all.some((x) => x.expired) ? tr("The Claude login expired. Sign in again to see the limits.") : tr("No Claude account is connected yet.")}</span>
+          <span className="mrow-fill" />
+          <Button variant="ghost" size="sm" onClick={onAccounts} data-tip={tr("AI models · ⇧A")}>
+            {tr("AI models")}
+          </Button>
+        </div>
+      )}
     </SetGroup>
   );
 }
@@ -215,7 +226,7 @@ function PlanPick({ id, plan, plans, onSaved }: { id: string; plan: string | nul
 
 const DAYS = [7, 14, 30];
 
-export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void }) {
+export function UsagePage({ onOpenTask, onAccounts }: { onOpenTask?: (id: string) => void; onAccounts: () => void }) {
   const tr = useT();
   const [days, setDays] = useState(7);
   // A calendar month (YYYY-MM) instead of the last N days; null = the last N days.
@@ -282,6 +293,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
           options={[...DAYS.map((d) => ({ value: String(d), label: tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) })), { value: "month", label: tr("Month"), tip: tr("One calendar month · M") }]}
         />
       </SetTitle>
+      <Limits onAccounts={onAccounts} />
       {month && (
         <div className="umonth">
           <IconButton label={tr("Previous month")} tip={tr("Previous month · ←")} onClick={() => setMonth(shiftMonth(month, -1))}>
@@ -336,7 +348,6 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               </Card>
             )}
           </div>
-          <Limits />
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
             {month ? <Daily s={s} rows={fillMonth(s, month)} dense /> : <Daily s={s} />}
           </SetGroup>
