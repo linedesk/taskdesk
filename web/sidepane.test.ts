@@ -63,3 +63,11 @@ test('statusWord', () => {
   assert.equal(statusWord('M'), 'Changed');
   assert.equal(statusWord('D'), 'Deleted');
 });
+
+test('unmerged paths show Conflict, including both-added and both-deleted paths', () => {
+  for (const status of ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']) {
+    assert.equal(statusWord(status), 'Conflict', status);
+  }
+  assert.equal(statusWord('AM'), 'Added');
+  assert.equal(statusWord('MD'), 'Deleted');
+});

@@ -79,10 +79,10 @@ export function splitDiff(diff: string): FileDiff[] {
 /** The word for a git status code. */
 export function statusWord(s: string): string {
   if (s === '??') return 'New';
+  if (s.includes('U') || s === 'AA' || s === 'DD') return 'Conflict';
   if (s.includes('A')) return 'Added';
   if (s.includes('D')) return 'Deleted';
   if (s.includes('R')) return 'Renamed';
-  if (s.includes('U')) return 'Conflict';
   return 'Changed';
 }
 
