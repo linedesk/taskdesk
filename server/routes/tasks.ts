@@ -49,7 +49,7 @@ import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron } from '../addjob.ts';
 import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
-import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
+import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
@@ -510,6 +510,8 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boole
 
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
+  // A Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
+  if (p.kind === 'takeover') return answerTakeover(ctx, task, card.id, choice);
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
   if (p.kind === 'bug') {
@@ -1330,6 +1332,7 @@ export function register(router: Router) {
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
             updateTask(task.id, { bot: null, ownerOffer: null });
+            syncOfferCard(task.id);
             dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
           }
@@ -1375,7 +1378,10 @@ export function register(router: Router) {
           if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
-          if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
+          if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) {
+            updateTask(task.id, { ownerOffer: null });
+            syncOfferCard(task.id);
+          }
           if (wantOwner) {
             const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
             if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });

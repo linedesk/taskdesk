@@ -1497,6 +1497,8 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-suggest-k { font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-faint); }
 .dock-suggest-q { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .dock-suggest-why { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* A Bot takeover says in full what taking it over means (no clamp). */
+.dock-suggest-why.full { display: block; -webkit-line-clamp: unset; }
 .dock-suggest-cmd code { display: block; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dock-suggest-btns { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .dock-suggest-end { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
