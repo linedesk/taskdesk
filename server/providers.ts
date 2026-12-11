@@ -974,9 +974,10 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   const optionsOf = (id: string): OptionDescriptor[] | undefined => {
     if (p.kind === 'claude') return claudeOptions(id);
     if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(person), p.agent ?? '', id);
-    const listed = codexListed.find((m) => m.id === id);
+    const listed = codexListed.find((m) => id ? m.id === id : m.isDefault);
     return listed ? codexOptions(listed) : undefined;
   };
+  if (p.kind === 'codex' && codexListed.some(m => m.isDefault)) ids.unshift('');
   const models = [...new Set(ids)].map((id): Model => {
     const listed = codexListed.find((m) => m.id === id);
     const options = optionsOf(id);
