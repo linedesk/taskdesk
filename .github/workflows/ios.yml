@@ -112,7 +112,7 @@ jobs:
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           # The build above already built the tests (build-for-testing): no second build of the app here.
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskTests -quiet
+            -only-testing:TaskdeskTests -testLanguage en -testRegion US -quiet
       - name: Screenshots
         # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
         env:
