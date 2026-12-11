@@ -1,24 +1,28 @@
 # UI rules (web, desktop app, phone apps)
 
-Taskdesk uses one look everywhere: the shadcn style, built in our own CSS (`web/styles.css`, no Tailwind, no component
-library), with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
+Taskdesk uses one look everywhere: shadcn's components (Radix + Tailwind v4, in `web/components/ui/`) on our own
+tokens, with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
 React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Taskdesk/Theme.swift`) and
 Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Where things are and how to build new UI:
 [design-system.md](design-system.md).
 
 ## Rules
 
-1. **Buttons.** One primary (dark) button per area. Row actions are outline buttons (`.btn`), minor ones ghost
-   (`.btn.ghost`), destructive ones red (`.btn.danger`). No action is plain text. Heights: 36 px (`.btn`) or 32 px
-   (`.btn.sm`); icon buttons 32 px.
-2. **Form controls are ours.** Never the browser's own select arrow, checkbox, radio, file button or disclosure
-   triangle: the shared CSS draws every `<select>`, checkbox, radio, `input[type=file]` and `<summary>`. Switches are
-   `input.switch` (primary color when on).
+1. **Buttons.** `<Button>` / `<IconButton>` (web/ui.tsx), never a raw `<button>` with its own look. One primary
+   (dark) button per area. Row actions are outline buttons, minor ones ghost, destructive ones `danger`. No action is
+   plain text. Heights: 36 px (default) or 32 px (`sm`); icon buttons 30 px.
+2. **Every control is a shadcn part.** Fields `Input`/`Textarea`, dropdowns `Select`, checkboxes `Checkbox`, one pick
+   of a list `RadioGroup` or `Segmented`, on/off `Switch`, toggles `Chip`, action menus `DropdownMenu`, right-click
+   menus `ContextMenu`, small floating panels `Popover`, modals `Dialog`, folding parts `Collapsible`. Radix gives
+   them the keys (arrows, typeahead, Enter, Esc), focus handling and ARIA. Only file pickers, sliders and colour wells
+   stay native. A label names its control with `htmlFor`; never put a `Select` or a button inside a `<label>` (a
+   click anywhere on its row would open it).
+2a. **Keys.** An open Radix overlay (dropdown, menu, popover) owns its keys: window key handlers return early on
+   `inOverlay(e)` (web/typing.ts). A dialog keeps the app's Esc order (App.tsx): Radix does not close it by itself.
 3. **Short text.** A group shows its title and at most one short line. Longer help goes behind an ⓘ (`InfoTip` in
    `web/ui.tsx`); `SetGroup`'s `note` does this by itself when the note is longer than one line.
    The iPhone app does not use an ⓘ: its settings keep the full footer text (iOS convention).
-4. **Rows.** The name first, its meta under it; a state is a badge (`.badge`, `.badge.outline`, `.badge.ok`,
-   `.badge.bad`), not a long "a · b · c" text on the right. The row's main action is an outline button; the rest goes
+4. **Rows.** The name first, its meta under it; a state is a `<Badge>` (tones neutral, outline, ok, bad, warn), not a long "a · b · c" text on the right. The row's main action is an outline button; the rest goes
    into its ⋯ menu.
 5. **Colors.** Only the tokens of `design/tokens.json` (generated into `web/tokens.css`, `node scripts/tokens.mjs`). Green means live or connected, red means failed or
    destructive; nothing else is colored.
@@ -33,7 +37,9 @@ go into its PR.
 `pnpm design:check` (CI, job "Typecheck, test, build") reads web, iOS and Android and fails on new raw colors,
 font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `web/icons.tsx`, own dialogs,
 `var(--…)` names that no file defines, and one-off parts: a `<button>` with a class of its own (`button-raw`), a
-hand-written class of a part that has a component (`part-class`, `badge` → `<Badge>`, `notice` and `field-error` → `<Notice>`, `dot` → `<Dot>`, `progress` → `<Progress>`, `empty` → `<Empty>`, `seg` → `<Segmented>`, `chip-btn` → `<Chip>`, `menu` → `<Menu>`), a hand-made `role="menu"` popover (`menu-raw`), `all: unset`
+hand-written class of a part that has a component (`part-class`, `badge` → `<Badge>`, `notice` and `field-error` → `<Notice>`, `dot` → `<Dot>`, `progress` → `<Progress>`, `empty` → `<Empty>`, `seg` → `<Segmented>`, `chip-btn` → `<Chip>`, `menu` → `<Menu>`), a hand-made `role="menu"` popover (`menu-raw`), a native field, dropdown, `<details>` or hand-made scrim outside the
+parts (`control-raw`), a `Select` inside a `<label>` (`select-in-label`), a toggle hover that makes an off toggle look
+on (`toggle-hover`), `all: unset`
 (`css-unset`), a selector given a rule a second time outside `@media` (`selector-dup`; `.a, .b { … }` lists are fine),
 and every rule in `web/styles.css` (`styles-rule`: that file only shrinks, new CSS goes into `web/css/`). Today's findings are in `design/lint-baseline.json`; the counts may only go
 down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must
