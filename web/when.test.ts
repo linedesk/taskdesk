@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseWhen, suggestWhen } from './when.ts';
+import { parseWhen, remindAtOf, suggestWhen } from './when.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -109,6 +109,30 @@ test('times and dates', () => {
   assert.equal(parseWhen('31.2.', NOW), null);
   assert.equal(parseWhen('banana', NOW), null);
   assert.equal(parseWhen('', NOW), null);
+});
+
+test('the time before the day reads the same as after it', () => {
+  assert.equal(parseWhen('3pm tomorrow', NOW), d(2026, 11, 21, 15));
+  assert.equal(parseWhen('3 pm tomorrow', NOW), d(2026, 11, 21, 15));
+  assert.equal(parseWhen('noon tomorrow', NOW), d(2026, 11, 21, 12));
+  assert.equal(parseWhen('9am fri', NOW), d(2026, 11, 27, 9));
+  assert.equal(parseWhen('9:30 on monday', NOW), d(2026, 11, 23, 9, 30));
+  assert.equal(parseWhen('at 3pm on friday', NOW), d(2026, 11, 27, 15));
+  assert.equal(parseWhen('8pm tonight', NOW), d(2026, 11, 20, 20));
+  assert.equal(parseWhen('15:00 next tuesday', NOW), parseWhen('next tuesday 15:00', NOW));
+  assert.equal(parseWhen('15 uhr am freitag', NOW), d(2026, 11, 27, 15));
+  assert.equal(parseWhen('3pm dec 24', NOW), d(2026, 12, 24, 15));
+  assert.equal(parseWhen('10:00 24.12.', NOW), d(2026, 12, 24, 10));
+  // Already past: 9:00 today is gone, so a time before "today" stays null like "today 9am".
+  assert.equal(parseWhen('9am today', NOW), null);
+  assert.equal(parseWhen('9am today', NOW), parseWhen('today 9am', NOW));
+  // Not a time and a day: still nothing.
+  assert.equal(parseWhen('3pm banana', NOW), null);
+  assert.equal(parseWhen('9 9', NOW), null);
+  // A bare hour first stays unread: "3 tom" could be 3 AM or 3 PM.
+  assert.equal(parseWhen('3 tom', NOW), null);
+  // An agent's remind step in this order is accepted, not refused.
+  assert.equal(remindAtOf('3pm tomorrow', NOW), d(2026, 11, 21, 15));
 });
 
 test('autocomplete: short forms complete, unclear input lists every reading', () => {

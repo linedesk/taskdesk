@@ -147,17 +147,7 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
   }
 
   const day = parseDay(s, now);
-  if (day) {
-    const t = day.rest ? parseTime(day.rest) : (day.time ?? [9, 0]);
-    if (!t) return null;
-    let d = at(day.day, ...t);
-    // A date without a year that has passed means next year ("24.12." in January is fine either way).
-    if (d.getTime() <= nowMs && day.calendar && !day.year) {
-      d = new Date(d);
-      d.setFullYear(d.getFullYear() + 1);
-    }
-    return d.getTime() > nowMs ? d.getTime() : null;
-  }
+  if (day) return onDay(day, day.rest ? parseTime(day.rest) : (day.time ?? [9, 0]), nowMs);
 
   // Only a time: today, or tomorrow when it has passed ("14:00", "3pm", "morning").
   const t = parseTime(s);
@@ -165,7 +155,30 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
     const d = at(now, ...t).getTime();
     return d > nowMs ? d : tomorrowAt(now, ...t).getTime();
   }
+
+  // The time before the day: "3pm tomorrow", "9:30 on fri", "noon dec 24", "8pm tonight" (agents write it this way too).
+  // A bare hour does not count ("3 tom" could be 3 AM or 3 PM; "tom 3" offers both).
+  const words = s.split(' ');
+  for (let i = 1; i < Math.min(words.length, 4); i++) {
+    const first = words.slice(0, i).join(' ');
+    const time = /^\d{1,2}$/.test(first) ? null : parseTime(first);
+    if (!time) continue;
+    const later = parseDay(words.slice(words[i] === 'on' || words[i] === 'am' ? i + 1 : i).join(' '), now);
+    if (later && !later.rest) return onDay(later, time, nowMs);
+  }
   return null;
+}
+
+/** That day at time `t`, as ms; null when there is no time or it lies in the past. */
+function onDay(day: { day: Date; calendar?: boolean; year?: boolean }, t: [number, number] | null, nowMs: number): number | null {
+  if (!t) return null;
+  let d = at(day.day, ...t);
+  // A date without a year that has passed means next year ("24.12." in January is fine either way).
+  if (d.getTime() <= nowMs && day.calendar && !day.year) {
+    d = new Date(d);
+    d.setFullYear(d.getFullYear() + 1);
+  }
+  return d.getTime() > nowMs ? d.getTime() : null;
 }
 
 /** Translates a text for the web (web/i18n.ts useT); the default gives the English text, as the server needs it. */
