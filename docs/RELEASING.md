@@ -164,18 +164,18 @@ gh workflow run promote.yml -f to=stable -f commit=<sha>   # the beta on that co
 
 Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Taskdesk Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
 
-1. the app's token, when the repository variable `RELEASE_APP_ID` is set (and the token could be made);
+1. the app's token, when the repository variable `RELEASE_APP_CLIENT_ID` is set. When it is set but no token could be made (a wrong ID or key, the app not installed), the tag still goes on with the next one below, and the step "Release app token failed" turns the run red, so a broken setup never goes on quietly with the fallback;
 2. the secret `RELEASE_TOKEN` (a maintainer's personal token with Contents and Workflows write; the old way, kept as the fallback until the app works);
 3. `GITHUB_TOKEN` (the step then fails on such a commit and prints the command to tag by hand; Android makes no second try with it).
 
 Set it up (a repository admin, once):
 
 1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Taskdesk Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
-2. On its page: note the App ID, generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
+2. On its page: note the Client ID (`Iv23…`, not the numeric App ID; `actions/create-github-app-token` takes the Client ID), generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
 3. In a checkout of this repository:
 
 ```bash
-gh variable set RELEASE_APP_ID --body <the App ID>
+gh variable set RELEASE_APP_CLIENT_ID --body <the Client ID>
 gh secret set RELEASE_APP_KEY < key.pem   # from the file, never pasted into a command line
 rm key.pem                                # the key lives only in the secret; never in the repository, a log or a chat
 ```
@@ -183,7 +183,7 @@ rm key.pem                                # the key lives only in the secret; ne
 4. Check it: the next tag-making run (or `gh workflow run promote.yml -f to=beta -f dry_run=true` for the plan) shows the step "Release app token" green, and the next release or build tag names the app as its author.
 5. Once the app has made a tag, delete the secret `RELEASE_TOKEN` (`gh secret delete RELEASE_TOKEN`) and revoke that personal token in its owner's GitHub settings.
 
-A new private key: generate one on the app's page, `gh secret set RELEASE_APP_KEY < key.pem`, then delete the old key there. Unset `RELEASE_APP_ID` (`gh variable delete RELEASE_APP_ID`) and the workflows go back to `RELEASE_TOKEN`, then `GITHUB_TOKEN`.
+A new private key: generate one on the app's page, `gh secret set RELEASE_APP_KEY < key.pem`, then delete the old key there. Unset `RELEASE_APP_CLIENT_ID` (`gh variable delete RELEASE_APP_CLIENT_ID`) and the workflows go back to `RELEASE_TOKEN`, then `GITHUB_TOKEN`.
 
 ## A release
 

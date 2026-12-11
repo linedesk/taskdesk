@@ -183,15 +183,15 @@ jobs:
           releaseName: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
       - name: Release app token
-        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable RELEASE_APP_ID is set:
-        # a token for this repository only, valid for an hour. If it fails, the step below falls back to RELEASE_TOKEN (the
-        # failure stays as a warning on the run).
+        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable
+        # RELEASE_APP_CLIENT_ID is set: a token for this repository only, valid for an hour. If it fails, the step
+        # below still tags with RELEASE_TOKEN, and "Release app token failed" turns the run red.
         id: app-token
-        if: vars.RELEASE_APP_ID != '' && steps.play.outputs.upload == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
+        if: vars.RELEASE_APP_CLIENT_ID != '' && steps.play.outputs.upload == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -219,7 +219,7 @@ jobs:
           cat "$RUNNER_TEMP/push.err"
           hand="git tag -a $TAG -m \"$TAG_MARK (run $GITHUB_RUN_ID)\" $GITHUB_SHA && git push origin $TAG"
           if [ -z "$RELEASE_TOKEN" ]; then
-            echo "::error::Could not tag $TAG, and neither the release app (variable RELEASE_APP_ID) nor RELEASE_TOKEN is set. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
+            echo "::error::Could not tag $TAG, and neither the release app (variable RELEASE_APP_CLIENT_ID) nor RELEASE_TOKEN is set. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
             exit 1
           fi
           if obj="$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$REPO/git/tags" -f tag="$TAG" -f message="$TAG_MARK (run $GITHUB_RUN_ID)" \
@@ -229,3 +229,12 @@ jobs:
             exit 1
           fi
           echo "Tagged $TAG ($VERSION_NAME) on ${GITHUB_SHA:0:8} with the release token (master's workflows changed during the build; edge: Play internal testing)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Release app token failed
+        # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
+        # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible
+        # instead of quietly using RELEASE_TOKEN or GITHUB_TOKEN for good.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'failure' }}
+        working-directory: .
+        run: |
+          echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
+          exit 1
