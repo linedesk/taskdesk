@@ -8,7 +8,8 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, Switch, type SelectOption } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
@@ -445,7 +446,7 @@ function Microphones() {
 
 /** A switch on the right of a row with a description (SetSwitch has no description line). */
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
-  return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} onChange={(e) => onChange(e.target.checked)} />;
+  return <Switch aria-label={label} checked={on} onCheckedChange={onChange} />;
 }
 
 function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: SpeechPrefs; cloud: SpeechStatus["cloud"][number]; save: (patch: Partial<SpeechPrefs>) => Promise<void>; reload: () => Promise<unknown>; flash: (t: string) => void }) {
@@ -457,7 +458,7 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
     <>
       {cloud.id === "custom" && (
         <SetRow label={tr("Address")} sub={tr("An OpenAI-compatible speech-to-text server, e.g. http://localhost:8000/v1")}>
-          <input className="set-input" value={url} placeholder="http://localhost:8000/v1" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (p.cloud?.url ?? "") && void save({ cloud: { provider: cloud.id, url } })} aria-label={tr("Address")} />
+          <Input className="set-input" value={url} placeholder="http://localhost:8000/v1" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (p.cloud?.url ?? "") && void save({ cloud: { provider: cloud.id, url } })} aria-label={tr("Address")} />
         </SetRow>
       )}
       {s.keysHere ? (
@@ -529,7 +530,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
       >
         <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
         <p className="dialog-lede">{picking ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
-        <input
+        <Input
           className="set-input speech-key-input"
           type="password"
           autoComplete="off"
@@ -735,7 +736,7 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
           add();
         }}
       >
-        <input className="set-input" value={term} placeholder={tr("Add a word or name")} aria-label={tr("Add a word or name")} onChange={(e) => setTerm(e.target.value)} />
+        <Input className="set-input" value={term} placeholder={tr("Add a word or name")} aria-label={tr("Add a word or name")} onChange={(e) => setTerm(e.target.value)} />
         <Button type="submit" size="sm" disabled={!term.trim()}>
           {tr("Add")}
         </Button>
