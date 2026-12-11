@@ -5791,13 +5791,15 @@ export function App() {
         return p ? { id: p.id, title: p.title } : undefined;
       })()}
       onOpenTask={(id) => {
-        const p = tasks.find((x) => x.id === id);
+        // Grouped side chats are absent from the sidebar list, but activity links still target their own IDs.
+        const p = tasks.find((x) => x.id === id) ?? tasksAll.find((x) => x.id === id && x.sideOf);
         if (!p) return false;
+        const row = tasks.find((x) => x.id === p.sideOf) ?? p;
         if (!filterTasks([p], who).length) {
           if (onlyMine) return false;
           setWho("all");
         }
-        setTab(viewOf(p, Date.now()));
+        setTab(viewOf(row, Date.now()));
         setSelected(id);
         setPhoneChat(true);
         return true;
