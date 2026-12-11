@@ -60,10 +60,13 @@ export function has(cmd) {
   return tryRun('/bin/sh', ['-c', 'command -v "$1"', 'sh', cmd]).ok
 }
 
+/** Lowercase letters, digits and dashes. Accents are dropped ("Déjà Vu" → "deja-vu") and ß becomes ss, as in the server's slug (server/folderpick.ts). */
 export const slug = s =>
   s
     .toLowerCase()
     .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
