@@ -2,7 +2,7 @@
 // the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanWho, lanesFor, myOpenCount, nextWho, quickAddHow, shownFor, WHO } from './issues.ts';
+import { cleanWho, lanesFor, myOpenCount, nextWho, quickAddHow, shownFor, WHO, sorter } from './issues.ts';
 
 const items = [
   { status: 'todo', assignee: 'me' },
@@ -127,4 +127,28 @@ test('done ones go last in a group, last done first', async () => {
     { n: 'z', status: 'canceled', doneAt: 9, priority: 1, at: 1, updatedAt: 1, text: 'z' },
   ];
   assert.equal([...xs].sort(doneLast(os('priority'))).map((x) => x.n).join(''), 'yzx');
+});
+
+test('Ordering: date-only to-dos use the default due time', () => {
+  const base = { priority: 2, at: 0, updatedAt: 0 };
+  const items = [
+    { ...base, text: 'A', due: '2027-03-14' },
+    { ...base, text: 'B', due: '2027-03-14T06:00' },
+    { ...base, text: 'C', due: '2027-03-14T12:00' },
+    { ...base, text: 'D', due: '2027-03-14T09:00', priority: 1 },
+    { ...base, text: 'E' },
+  ];
+
+  assert.deepEqual(
+    [...items].sort(orderSorter('due')).map((i) => i.text),
+    ['B', 'D', 'A', 'C', 'E'],
+  );
+  assert.deepEqual(
+    [...items].sort(orderSorter('due', 'desc')).map((i) => i.text),
+    ['C', 'D', 'A', 'B', 'E'],
+  );
+  assert.deepEqual(
+    [...items].sort(sorter('due')).map((i) => i.text),
+    ['B', 'D', 'A', 'C', 'E'],
+  );
 });

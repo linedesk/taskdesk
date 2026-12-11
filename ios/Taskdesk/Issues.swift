@@ -72,7 +72,7 @@ enum IssueRules {
         case .manual: return manual
         case .due:
             return { a, b in
-                switch (a.due, b.due) {
+                switch (a.due.flatMap(TodoRules.date), b.due.flatMap(TodoRules.date)) {
                 case let (x?, y?) where x != y: return x < y
                 case (.some, nil): return true
                 case (nil, .some): return false

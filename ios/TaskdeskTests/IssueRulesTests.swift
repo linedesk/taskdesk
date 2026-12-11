@@ -40,6 +40,20 @@ final class IssueRulesTests: XCTestCase {
         XCTAssertEqual(by(.title), "bac")
     }
 
+    func testDateOnlyDueOrdering() {
+        let items = [
+            issue("a", "todo", "me", due: "2027-03-14", priority: 2),
+            issue("b", "todo", "me", due: "2027-03-14T06:00", priority: 2),
+            issue("c", "todo", "me", due: "2027-03-14T12:00", priority: 2),
+            issue("d", "todo", "me", due: "2027-03-14T09:00", priority: 1),
+            issue("e", "todo", "me", priority: 2)
+        ]
+        XCTAssertEqual(
+            items.sorted(by: IssueRules.sorter(.due)).map(\.id),
+            ["b", "d", "a", "c", "e"]
+        )
+    }
+
     func testRecentDone() {
         let now = 100 * 86_400_000.0
         XCTAssertTrue(IssueRules.recentDone(issue("a", "done", nil, doneAt: now - 13 * 86_400_000), now: now))

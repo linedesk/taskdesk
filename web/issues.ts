@@ -2,6 +2,7 @@
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
 import type { Issue, IssueFields } from './api.ts';
+import { dueAt } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
@@ -148,7 +149,7 @@ const manualOrder = (a: Sortable, b: Sortable) => (a.order ?? 0) - (b.order ?? 0
 /** The compare function of an ordering; ties go by priority, then the manual order. */
 export function sorter<T extends Sortable>(o: OrderBy): (a: T, b: T) => number {
   if (o === 'manual') return manualOrder;
-  if (o === 'due') return (a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
+  if (o === 'due') return (a, b) => (a.due && b.due ? dueAt(a.due) - dueAt(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
   if (o === 'created') return (a, b) => b.at - a.at || manualOrder(a, b);
   if (o === 'updated') return (a, b) => b.updatedAt - a.updatedAt || manualOrder(a, b);
   if (o === 'title') return (a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true }) || byPriority(a, b);
@@ -190,7 +191,7 @@ type Ranked = Sortable & { status?: string };
 /** One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order); 0 on a tie. */
 function fieldCompare(f: OrderField, a: Ranked, b: Ranked): number {
   if (f === 'priority') return a.priority - b.priority;
-  if (f === 'due') return (a.due ?? '').localeCompare(b.due ?? '');
+  if (f === 'due') return dueAt(a.due!) - dueAt(b.due!);
   if (f === 'updated') return b.updatedAt - a.updatedAt;
   if (f === 'created') return b.at - a.at;
   if (f === 'title') return a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true });
