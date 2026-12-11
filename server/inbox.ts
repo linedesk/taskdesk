@@ -19,6 +19,7 @@ import { DATA_DIR, broadcast } from './store.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
+import { cleanSplits, type InboxSplit } from '../web/inboxsplits.ts';
 
 const fileOf = (person: string | null) => (person ? path.join(DATA_DIR, 'people', person, 'inbox.json') : path.join(DATA_DIR, 'inbox.json'));
 const cache = new Map<string, InboxData>();
@@ -33,10 +34,10 @@ export function readInbox(person: string | null): InboxData {
   const k = key(person);
   const hit = cache.get(k);
   if (hit) return hit;
-  let data: InboxData = { sources: [], threads: [] };
+  let data: InboxData = { sources: [], threads: [], auto: { ...AUTO_DEFAULT } };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
+    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], auto: raw.auto && typeof raw.auto === 'object' ? raw.auto : { on: true }, ...(Array.isArray(raw.splits) && raw.splits.length ? { splits: raw.splits } : {}) };
   } catch (e) {
     // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
@@ -82,7 +83,7 @@ export function retireAgent(person: string | null): string | null {
 
 // ---- Drafts ----
 
-/** Drafts on their own (on by default) and the model they run on. */
+/** Drafts on their own (opt-in for new inboxes) and the model they run on. */
 export function autoOf(person: string | null): AutoDraft {
   return { ...AUTO_DEFAULT, ...(readInbox(person).auto ?? {}) };
 }
@@ -120,6 +121,18 @@ export function setRules(person: string | null, text: unknown): string {
   data.rules = v || undefined;
   save(person, data);
   return v;
+}
+
+// ---- Split inbox ----
+
+/** The person's own split tabs (web/inboxsplits.ts): checked by `cleanSplits`; null or [] goes back to the defaults. */
+export function setSplits(person: string | null, v: unknown): InboxSplit[] | null {
+  const data = readInbox(person);
+  const next = v === null || (Array.isArray(v) && !v.length) ? null : cleanSplits(v);
+  if (next) data.splits = next;
+  else delete data.splits;
+  save(person, data);
+  return next;
 }
 
 // ---- One session per conversation ----
@@ -480,10 +493,12 @@ export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean 
 export const MIRROR_QUIET = 3 * 60_000;
 /** Answered: a conversation whose newest message is the person's own leaves the Inbox (Done; archived in Gmail by the
  *  caller), like Superhuman; a new message from someone else brings it back. Returns the threads it closed. */
-export function answeredToDone(person: string | null, now = Date.now()): InboxThread[] {
+export function answeredToDone(person: string | null, now = Date.now(), keep: (t: InboxThread) => boolean = () => false): InboxThread[] {
   const data = readInbox(person);
   const out: InboxThread[] = [];
   for (const t of data.threads) {
+    // `keep`: a conversation marked "No reply yet" (server/inboxsend.ts) stays, though the newest message is the person's.
+    if (keep(t)) continue;
     if (t.state === 'done' || (t.snoozeUntil && t.snoozeUntil > now) || t.draft?.state === 'sending') continue;
     if (!isAnswered(t)) continue;
     t.state = 'done';

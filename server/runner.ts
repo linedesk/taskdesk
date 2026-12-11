@@ -3,7 +3,7 @@ import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, 
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
-import { isRetroJob, retroKit } from './retro.ts';
+import { isRetroJob, nightSignals, nightWork, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
 import { activity, type By as ActBy } from './activity.ts';
 import os from 'node:os';
@@ -47,7 +47,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
-import { claudeRun } from '../web/modeloptions.ts';
+import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
@@ -75,11 +75,11 @@ import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsT
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
-import { agentSpec, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
+import { agentSpec, antigravityModel, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, agentKeyEnv, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
-import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -99,7 +99,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
@@ -193,6 +193,8 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     const order = byRoom(subs.map((p) => p.id), (id) => rooms.get(id) ?? null);
     subs = order.map((id) => subs.find((p) => p.id === id)!);
   }
+  // Another account of the same agent first (Codex, Antigravity), as Claude moves to its next account.
+  if (except) subs = sameKindFirst(subs, getProvider(except).kind);
   for (const p of subs) {
     if (p.kind === 'claude') return p;
     const st = await statusOf(p);
@@ -1054,7 +1056,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: { id: string; seconds: number }; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1078,7 +1080,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
       const r = await gate.result;
       text = joinVoice(typed, r.text);
       patchEvent(taskId, ev.id, { text, voice: voiceMeta(opts.voice, r) });
-      forAgent = voiceForAgent(typed, r, opts.voice.id);
+      forAgent = voiceForAgent(typed, r, opts.voice.id, !!opts.voice.asText);
     }
     task = getTask(taskId);
     if (!task) return;
@@ -1114,7 +1116,7 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   const r = await gate.result!;
   const text = joinVoice(ev.text, r.text);
   patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
-  const forAgent = voiceForAgent(ev.text, r, v.id);
+  const forAgent = voiceForAgent(ev.text, r, v.id, !!v.asText);
   const task = getTask(taskId);
   if (!task || !forAgent.trim()) return;
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
@@ -2052,6 +2054,10 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     // Under the relay: the turn outlives a restart of the service (detach, codexReattach).
     if (relay) env.TASKDESK_CODEX_RELAY = '1';
   }
+  // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
+  const account = accountOf(p);
+  if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
+  else Object.assign(env, codexAccountEnv(account));
   return new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
     ...(key ? { apiKey: key } : {}),
@@ -2094,7 +2100,12 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
   // Plain words only: the SDK puts the level into a `--config` argument as it is.
   const pick = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) ? v : undefined);
-  const reasoningEffort = pick(task.traits?.reasoningEffort);
+  let reasoningEffort = pick(task.traits?.reasoningEffort);
+  if (!reasoningEffort) {
+    const models = await providerModels(provider, task.owner);
+    const reasoning = reasoningOf(models.find(m => m.id === (task.model || ''))?.options ?? []);
+    if (reasoning?.type === 'select') reasoningEffort = pick(reasoning.options.find(o => o.isDefault)?.id);
+  }
   const serviceTier = pick(task.traits?.serviceTier);
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
@@ -2596,13 +2607,17 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     if (run) run.unit = unit;
     // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
     const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
+    // Another Antigravity account (accountOf): the wrapper runs agy with the account's own HOME.
+    const account = accountOf(getProvider(task.provider));
+    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}) };
     if (run && engineRelayOn()) {
-      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
+      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
       return rc;
     }
-    return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
+    return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
   }
+  if (accountOf(getProvider(task.provider))) throw new Error('Another Antigravity account works on a shared Taskdesk server only: Antigravity keeps its sign-in in ~/.gemini alone.');
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
@@ -2797,17 +2812,31 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     };
     // Full access: Taskdesk never asks the person mid-turn (permission requests are allowed too, allowPermission).
     if (spec) for (const c of fullAccessCalls(sess, sid, spec)) await call(c).catch((e) => console.error(`${spec.id} full access ${task.id}: ${(e as Error).message}`));
+    const migrated = !spec && task.model ? antigravityModel(sess, task.model) : null;
+    const traits = migrated ? { thought_level: migrated.effort, ...task.traits } : task.traits;
     if (task.model) {
-      const c = modelCall(sess, sid, task.model);
+      let c = modelCall(sess, sid, migrated?.model ?? task.model);
+      let replacement: string | undefined;
+      if (!spec && c && 'error' in c) {
+        const { models, current } = sessionModels(sess);
+        const available = googleModels(models);
+        replacement = available.find((m) => m.id === current)?.id ?? available[0]?.id;
+        if (replacement) c = modelCall(sess, sid, replacement);
+      }
       try {
         if (c && 'error' in c) throw new Error(c.error);
         if (c) await call(c);
+        if (migrated && !replacement) updateTask(task.id, { model: migrated.model, traits });
+        if (replacement) {
+          updateTask(task.id, { model: replacement });
+          addEvent(task.id, { kind: 'status', text: `${provider.name} offered no ${task.model} for this account. Using ${replacement}.` });
+        }
       } catch (e) {
         throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
       }
     }
     // The person's picks of the model's options: only values this live session lists.
-    for (const c of traitCalls(sess, sid, task.traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
+    for (const c of traitCalls(sess, sid, traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
     // What this session offers for its model: the picker shows it next time (acpprobe.ts).
     if (spec) remember(spec, sess, task.model ?? '', task.owner);
     if (run.abort.signal.aborted) throw new Error('stopped');
@@ -2877,7 +2906,8 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
     // Read only: a read-only mode when the session has one, and every permission request is rejected (above).
     if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);
     if (task.model) {
-      const c = modelCall(s, s.sessionId, task.model);
+      const migrated = flavor === AGY ? antigravityModel(s, task.model) : null;
+      const c = modelCall(s, s.sessionId, migrated?.model ?? task.model);
       if (c && !('error' in c)) await acp.request(c.method, c.params).catch(() => null);
     }
     await acp.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: prompt }] });
@@ -5033,12 +5063,15 @@ export function tick() {
     // One run at a time: the first due job runs now. Other jobs due at the same time wait for the next free tick
     // (up to 2 h) while this task's own scheduled run is going; busy for another reason, they are skipped.
     const job = due[0];
+    const lastRun = job.lastRunAt ?? undefined;
     const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
     const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (!job.gate) {
       bumpTally(t.id, job.id, 'checks');
+      // Nightly care on a quiet night (nothing new, no open failure, the update fine): no model call (retro.ts).
+      if (quietNight(t, job, lastRun, now)) continue;
       startRun(t.id, job, '');
       continue;
     }
@@ -5061,6 +5094,21 @@ export function runJobNow(taskId: string, jobId: string): string | null {
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: Date.now() } : j)) } });
   startRun(t.id, job, `\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
   return null;
+}
+
+/** A nightly care job with nothing to do tonight: counted as a skip, like a gate that said no. */
+function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now: number): boolean {
+  if (!isRetroJob(job.prompt) || !careForJob(job.prompt, t.owner ?? null) || process.env.TASKDESK_NIGHTLY_ALWAYS === '1') return false;
+  try {
+    if (nightWork(nightSignals(t.owner ?? null, lastRun, now), now)) return false;
+  } catch (e) {
+    console.error(`nightly: ${t.id}:`, (e as Error).message);
+    return false;
+  }
+  const cur = getTask(t.id)?.workflow;
+  // lastRunAt stays the last real run: the next night looks back to it, so nothing in between is missed.
+  if (cur) updateTask(t.id, { workflow: { jobs: cur.jobs.map((j) => (j.id === job.id ? { ...j, lastRunAt: lastRun, lastCheckAt: now, skips: (j.skips ?? 0) + 1 } : j)) } });
+  return true;
 }
 
 /** Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): no run now. A question

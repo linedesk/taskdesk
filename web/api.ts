@@ -227,7 +227,7 @@ export type Account = {
 /** Private window: a Claude account of the Taskdesk server its sessions use first (server/accounts.ts MacAccountView). */
 export type ServerAccount = { id: string; name: string; plan: string; usage: Account['usage']; state: 'ok' | 'limited' | 'problem'; until: number | null; problem: string | null };
 /** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
-export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
+export type Model = { provider: string; id: string; label: string; isDefault?: boolean; options?: OptionDescriptor[] };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
 export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
 export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
@@ -238,7 +238,13 @@ export type InboxSearchResult = { q: string; local: string[]; remote: InboxRemot
 /** Drafts on their own (server/routes/inbox.ts) and the model they really run on. */
 export type InboxAuto = AutoDraft & { resolved?: { provider: string; model: string } | null };
 
+export type ProviderAccountGrant = { id: string; source: string; owner: string; sharedWith: string[]; email?: string };
+
 export type ProviderStatus = {
+  accountGrants?: ProviderAccountGrant[];
+  accountOrder?: string[];
+  email?: string;
+  emailReported?: boolean;
   id: string;
   kind: ProviderKind;
   name: string;
@@ -275,7 +281,7 @@ export type ProviderStatus = {
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
-export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean };
+export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
 export type ProviderCatalog = { entries: CatalogEntry[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). Older servers: by kind. */
 export const signsIn = (p: Pick<ProviderStatus, 'kind' | 'signIn'>) => !!p.signIn || p.kind === 'codex' || p.kind === 'antigravity' || p.kind === 'acp';
@@ -373,12 +379,27 @@ export type PlaceStatus = { ok: boolean; error?: string; claude?: string; accoun
 export type Place = { id: string; name: string; ssh?: string; home?: string; /** the person's own Mac, through Taskdesk there */ mac?: boolean; default: boolean; tasks: number; status: PlaceStatus };
 
 export type Upload = { path: string; name: string; size: number };
-export type VoiceMeta = { id: string; seconds: number; state: 'pending' | 'done' | 'empty' | 'failed'; text?: string; error?: string };
+export type VoiceMeta = { id: string; seconds: number; state: 'pending' | 'done' | 'empty' | 'failed'; text?: string; error?: string; /** dictated text sent before it was ready: a plain message, no audio */ asText?: boolean };
 
 /** A voice message's recording: saved and transcribed by the service in the background (server/voice.ts). */
-async function voice(wav: Blob): Promise<{ id: string; seconds: number }> {
+/** The box's text for the URL, at most about 4 KB encoded per side (a request line over Node's 16 KB header limit fails;
+ *  1500 Cyrillic or CJK characters encode to about 9 KB). `end` keeps the end (the text right before the cursor). */
+export function fitQuery(text: string, keep: 'start' | 'end', max = 4000): string {
+  let t = text;
+  while (t && encodeURIComponent(t).length > max) {
+    const n = Math.floor(t.length * 0.8);
+    t = keep === 'end' ? t.slice(t.length - n) : t.slice(0, n);
+  }
+  return t;
+}
+
+async function voice(wav: Blob, draft?: { before: string; after: string }): Promise<{ id: string; seconds: number }> {
   if (viewOnly) throw new Error(VIEW_ONLY);
-  const res = await fetch('/api/voice?lang=auto', { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'audio/wav' }, body: wav });
+  // Dictation into a box: the box's text around the cursor goes along for the clean-up.
+  const q = new URLSearchParams({ lang: 'auto' });
+  if (draft?.before.trim()) q.set('before', fitQuery(draft.before, 'end'));
+  if (draft?.after.trim()) q.set('after', fitQuery(draft.after, 'start'));
+  const res = await fetch(`/api/voice?${q}`, { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'audio/wav' }, body: wav });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
   return data as { id: string; seconds: number };
@@ -398,7 +419,7 @@ export type SpeechPrefs = {
   words: SpeechWord[];
   cleanup: { on: boolean; model: { provider: string; model: string } | null; prompt: string };
 };
-export type SpeechCloudId = 'openai' | 'openrouter' | 'xai' | 'elevenlabs' | 'custom';
+export type SpeechCloudId = 'openai' | 'openrouter' | 'gemini' | 'xai' | 'elevenlabs' | 'custom';
 export type SpeechModelRow = {
   id: string; name: string; description: string; size: number; license: string; languages: string[];
   benchmark?: { accuracy: Record<string, { grade: string; errorPercent: number }>; secondsPer30s: { cpu?: number | null; accelerated: number | null } };
@@ -501,13 +522,15 @@ export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[
 const rawApi = {
   upload,
   voice,
+  /** Dictated text made on this computer (Apple Speech) cleaned up with the box's text around the cursor. */
+  cleanupDictated: async (text: string, draft: { before: string; after: string }) => (await call<{ text: string }>('POST', '/api/dictate/cleanup', { text, finish: true, ...draft })).text || text,
   /** Shared sounds for "Sound when a task needs you": list, add, the audio, remove. */
   sounds: () => call<SharedSound[]>('GET', '/api/sounds'),
   addSound,
   soundBytes,
   removeSound: (id: string) => call('DELETE', `/api/sounds/${encodeURIComponent(id)}`),
   /** Whether this Taskdesk has speech to text (voice messages need it). */
-  speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
+  speech: () => call<{ installed: boolean; off?: boolean }>('GET', '/api/dictate'),
   speechStatus: () => call<SpeechStatus>('GET', '/api/speech'),
   speechPrefs: (patch: Partial<SpeechPrefs>) => call<{ prefs: SpeechPrefs }>('POST', '/api/speech/prefs', patch),
   speechMachine: (patch: { acceleration?: 'auto' | 'cpu' | 'gpu'; unload?: number }) => call('POST', '/api/speech/machine', patch),
@@ -515,7 +538,9 @@ const rawApi = {
   speechKey: (provider: SpeechCloudId, value: string, url?: string) => call<{ hasKey: boolean }>('POST', '/api/speech/key', { provider, value, ...(url ? { url } : {}) }),
   speechOpenRouterModels: () => call<{ models: { id: string; name: string }[] }>('GET', '/api/speech/openrouter-models'),
   speechTest,
-  replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }, SEND_TIMEOUT_MS),
+  replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string, asText = false) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice, ...(asText ? { voiceText: true } : {}) }, SEND_TIMEOUT_MS),
+  /** A recording's text for the reply box (dictation, web/voicetext.ts): waits up to 50 s on the service. */
+  voiceText: (rec: string) => call<{ state: VoiceMeta['state']; text: string; error?: string }>('GET', `/api/voice/${encodeURIComponent(rec)}/text`, undefined, 70_000),
   /** "Transcribe again" on a voice message whose transcription failed (`event`: its chat row). */
   retryVoice: (id: string, event: string) => call<{ ok: true }>('POST', `/api/tasks/${id}/voice-retry`, { event }),
   /** Cancel on a voice message still transcribing: it stops, counts as failed (the agent gets the audio) and the task goes on. */
@@ -592,6 +617,10 @@ const rawApi = {
   addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
   updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
   removeProvider: (id: string) => call('POST', `/api/providers/${id}/delete`, {}),
+  providerAccountOrder: (id: string, order: string[]) => call<{ ok: boolean }>('POST', `/api/providers/${encodeURIComponent(id)}/account-order`, { order }),
+  providerAccountSharing: (provider: string, accountId: string, change: { owner?: string; sharedWith?: string[] }) =>
+    call<{ ok: boolean }>('POST', `/api/providers/${encodeURIComponent(provider)}/sharing`, { accountId, ...change }),
+  providerEmail: (id: string, email: string) => call('POST', `/api/providers/${id}/email`, { email }),
   providerKey: (id: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/key`, {}),
   /** Shared server: my own key for this provider (kept in the token store, never sent back). */
   setProviderKey: (id: string, value: string) => call<ProviderStatus>('POST', `/api/providers/${id}/key`, { value }),
@@ -618,7 +647,7 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
@@ -687,8 +716,9 @@ const rawApi = {
   editCardTodo: (id: string, index: number, fields: Omit<TodoFields, 'notes' | 'taskId' | 'done'>) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, ...fields }),
   /** The to-do list: own to-dos (with due date, reminders, group) and the groups. */
   // The Inbox (server/inbox.ts, docs/inbox.md): the person's page and the conversations' sessions use the same calls.
-  inbox: () => call<{ sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto; rules?: string }>('GET', '/api/inbox'),
+  inbox: () => call<{ sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto; rules?: string; splits?: import('./inboxsplits.ts').InboxSplit[] | null }>('GET', '/api/inbox'),
   inboxSetRules: (rules: string) => call<{ rules: string }>('POST', '/api/inbox/rules', { rules }),
+  inboxSetSplits: (splits: import('./inboxsplits.ts').InboxSplit[] | null) => call<{ splits: import('./inboxsplits.ts').InboxSplit[] | null }>('POST', '/api/inbox/splits', { splits }),
   inboxSetAuto: (fields: { on?: boolean; provider?: string; model?: string }) => call<InboxAuto>('POST', '/api/inbox/auto', fields),
   inboxResearch: (threadId: string) => call<{ task: string | null }>('POST', `/api/inbox/threads/${threadId}/research`),
   inboxSession: (threadId: string) => call<{ task: string }>('POST', `/api/inbox/threads/${threadId}/session`),
@@ -715,8 +745,19 @@ const rawApi = {
   inboxSearch: (q: string) => call<InboxSearchResult>('GET', `/api/inbox/search?q=${encodeURIComponent(q)}`),
   inboxOpen: (source: string, ext: string) => call<InboxThread>('POST', '/api/inbox/open', { source, ext }),
   // New mail (C, MailCompose.tsx): the people of the synced mail, and the person's own Send of a new Gmail thread.
+  // Send timing (server/inboxsend.ts, docs/inbox.md "Send timing"): Undo send, Send later, "Remind me if no reply".
+  inboxOutbox: () => call<{ undoSeconds: import('./sendlater.ts').UndoSeconds; items: import('./sendlater.ts').OutItem[]; followups: import('./sendlater.ts').FollowUp[] }>('GET', '/api/inbox/outbox'),
+  inboxOutSend: (send: { key: string; kind: 'reply' | 'compose'; thread?: string; source?: string; body: import('./sendlater.ts').OutBody; sendAt?: number; tz?: string; remind?: import('./sendlater.ts').Remind }) => call<{ item: import('./sendlater.ts').OutItem; thread?: InboxThread }>('POST', '/api/inbox/outbox', send),
+  inboxOutCancel: (id: string) => call<{ item: import('./sendlater.ts').OutItem; thread?: InboxThread }>('POST', `/api/inbox/outbox/${encodeURIComponent(id)}/cancel`),
+  inboxOutRestore: (id: string) => call<{ item: import('./sendlater.ts').OutItem; thread?: InboxThread }>('POST', `/api/inbox/outbox/${encodeURIComponent(id)}/restore`),
+  inboxFollowUpCancel: (id: string) => call<{ followup: import('./sendlater.ts').FollowUp }>('POST', `/api/inbox/outbox/followups/${encodeURIComponent(id)}/cancel`),
+  inboxUndoWindow: (undoSeconds: number) => call<{ undoSeconds: import('./sendlater.ts').UndoSeconds }>('POST', '/api/inbox/outbox/settings', { undoSeconds }),
   inboxContacts: () => call<{ contacts: import('./mailcompose.ts').Contact[] }>('GET', '/api/inbox/contacts'),
   inboxCompose: (mail: { key?: string; source: string; to: string; cc?: string; bcc?: string; subject?: string; text: string }) => call<{ ok: boolean; messageId?: string; url?: string; to?: string[]; thread?: InboxThread }>('POST', '/api/inbox/compose', mail),
+  // Snippets (docs/inbox.md "Snippets", web/Snippets.tsx): the person's saved texts, inserted in any compose with ⌘; or ";name".
+  snippets: () => call<{ snippets: import('./snippets.ts').Snippet[]; myName: string }>('GET', '/api/snippets'),
+  saveSnippet: (s: Partial<import('./snippets.ts').Snippet> & { name: string; body: string }) => call<{ snippet: import('./snippets.ts').Snippet; before: import('./snippets.ts').Snippet | null }>('POST', '/api/snippets', s),
+  deleteSnippet: (snippetId: string) => call<{ snippet: import('./snippets.ts').Snippet }>('DELETE', `/api/snippets/${encodeURIComponent(snippetId)}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
   todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),

@@ -661,9 +661,12 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   const picks = usePicks(true, (idx) => p.onNextMany(idx.map((k) => s.keys[k]).filter((i) => i !== undefined), note));
   const explained = useExplained((i: number) => p.onExplain(done.id, i));
   useExplainKey(true, (k) => k < s.keys.length && explained.explain(s.keys[k]));
+  // With only reminders, 1 sets the first one (the card's main button).
+  const firstRemind = s.main === "remind" ? remindAtOf(steps[s.remind[0]].at ?? "") : null;
   useDockKey(true, (n) => {
     const i = s.keys[n - 1];
     if (i !== undefined) p.onNext(i, note);
+    else if (n === 1 && firstRemind !== null && canDo(task, "remind")) p.onRemind(firstRemind, { step: s.remind[0] });
   });
   const kindTag = (kind: string) =>
     kind === "new" ? (
@@ -713,12 +716,27 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             {s.keys.length > 1 && <PicksBar count={picks.picked.length} keys onSend={picks.send} onClear={picks.clear} what="next steps" />}
           </div>
         )}
-        {/* One foot row: Archive, the agent's reminders and the links. No divider, no hint line (the to-dos note is in the tip). */}
+        {/* One foot row: Archive, the agent's reminders and the links. No divider, no hint line (the to-dos note is in the tip).
+            With only reminders, the first one is the main button before Archive: an archived task gets no reminder. */}
         <div className="dock-foot">
+          {s.main === "remind" && (
+            <Button
+              variant="primary"
+              size="sm"
+              className="dock-archive primary"
+              disabled={firstRemind === null || !canDo(task, "remind")}
+              onClick={() => firstRemind !== null && p.onRemind(firstRemind, { step: s.remind[0] })}
+              tip={tipFor(task, "remind", `${remindTip(steps[s.remind[0]].at ?? "", steps[s.remind[0]].reply)} · 1`)}
+              icon={<I.bell />}
+              kbd="1"
+            >
+              {firstRemind === null ? tr("Passed") : tr("Remind me {when}", { when: whenAt(firstRemind) })}
+            </Button>
+          )}
           <Button
-            variant={s.keys.length === 0 ? "primary" : "outline"}
+            variant={s.main === "archive" ? "primary" : "outline"}
             size="sm"
-            className={`dock-archive${s.keys.length === 0 ? " primary" : ""}`}
+            className={`dock-archive${s.main === "archive" ? " primary" : ""}`}
             disabled={!canArchive}
             onClick={p.onArchive}
             data-hint="archive"
@@ -728,7 +746,10 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
           >
             {tr(archiveKey(task))}
           </Button>
-          {s.remind.length > 0 && <RemindChips task={task} items={s.remind.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />}
+          {(() => {
+            const chips = s.main === "remind" ? s.remind.slice(1) : s.remind;
+            return chips.length > 0 && <RemindChips task={task} items={chips.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />;
+          })()}
           <LinkChips links={done.links} />
         </div>
       </div>

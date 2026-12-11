@@ -92,7 +92,7 @@ export const resolveSelfPath = (apiPath: string, taskId: string) =>
 export { isOneDateCron } from './addjob.ts';
 
 /** How an agent writes the time of a "remind" step or option (remindAtOf in web/when.ts). */
-const AT_HELP = `Relative to the click ("+2h", "+30m", "+3d", "+1w"), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words such as "tomorrow 9:00", "mon 9am", "fri 14:00", which mean that wall-clock time where the person is (their app's time zone; the server's, ${Intl.DateTimeFormat().resolvedOptions().timeZone}, only when the app sends none).`;
+const AT_HELP = `Relative to the click ("+2h", "+30m"; whole days and weeks, "+3d", "+1w", land at 9:00 that day), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words such as "tomorrow 9:00", "mon 9am", "fri 14:00", which mean that wall-clock time where the person is (their app's time zone; the server's, ${Intl.DateTimeFormat().resolvedOptions().timeZone}, only when the app sends none).`;
 const mediaSchema = z
   .array(z.string())
   .optional()
@@ -151,7 +151,9 @@ async function api(): Promise<Router> {
     import('./routes/passwords.ts'),
     import('./routes/todos.ts'),
     import('./routes/sounds.ts'),
+    import('./routes/inboxsend.ts'), // before inbox.ts, which answers every other /api/inbox/… path
     import('./routes/inbox.ts'),
+    import('./routes/snippets.ts'),
     import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
     import('./routes/channels.ts'),
@@ -594,10 +596,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         return text('Workflow stopped. No more scheduled runs.');
       },
     ),
-    def('run_input', `In a fresh scheduled run: this run's input (the gate's output, cards still open for ${n}). Call it first in every scheduled run.`, {}, async () => {
+    def('run_input', `In a fresh scheduled run: this run's input (the gate's output, cards still open for ${n}). Call it exactly once, as the first tool call of the run; never again in that run.`, {}, async () => {
       const t = getTask(taskId);
       const fr = t?.freshRun;
       if (!fr) return text('No scheduled run in progress.');
+      if (fr.inputRead) {
+        return text(
+          '`run_input` was already read for this scheduled run. It is only the first step, never the next action or a completion report. Continue with the tool for the actual task: `api` for a Taskdesk API call, `report_done` with a summary when finished, or `ask_user` when the person must decide. Do not call `run_input` again in this run.',
+          true,
+        );
+      }
+      updateTask(taskId, { freshRun: { ...fr, inputRead: true } });
       const input = fr.input?.trim() || 'Nothing: no gate output and no open cards for this run.';
       // A Bot starts each wake-up from its work list (worklist.ts), read live.
       return text(t?.bot ? `${input}\n\n${workText(t.work)}` : input);

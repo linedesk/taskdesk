@@ -19,4 +19,5 @@ export const DE_SLACK: Record<string, string> = {
   "Loading people…": "Personen werden geladen…",
   "How it looks in Slack": "So sieht es in Slack aus",
   "Emoji": "Emoji",
+  "Loading the conversation from Slack…": "Die Unterhaltung wird aus Slack geladen…",
 };

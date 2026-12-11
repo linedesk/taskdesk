@@ -208,7 +208,7 @@ export function ModelPicker({
             <span className="mp-rail-sep" />
             {shownProviders.map((p) => (
               <Btn key={p.id} className={`mp-rail-btn${tab === p.id && !q ? ' sel' : ''}${p.ready === false ? ' off' : ''}`} aria-pressed={tab === p.id}
-                data-tip={p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name}
+                data-tip={[p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name, p.email].filter(Boolean).join(' · ')}
                 onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
                 <Logo kind={logoKey(p)} size={18} />
                 {tags.get(p.id) && <span className="mp-rail-tag">{tags.get(p.id)}</span>}
@@ -221,6 +221,7 @@ export function ModelPicker({
           </Btn>
         </div>
       )}
+      {tabProvider?.email && <div className="acct-sub">{tabProvider.email}</div>}
       <div className="mp-main">
         <div className="mp-listcol">
           <div className="mp-search">
@@ -267,13 +268,14 @@ export function ModelPicker({
                   </Btn>
                 );
               const num = ++n;
-              const sel = r.provider === current.provider && r.id === current.model;
+              const sel = r.provider === current.provider && (r.id === current.model || (!current.model && r.isDefault));
               const fav = favs.some((f) => f.provider === r.provider && f.model === r.id);
               return (
                 <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(r)}>
                   <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
                   <span className="mp-row-name" title={r.label}>{r.provider === 'auto' ? tr(r.label) : r.label}</span>
+                  {r.isDefault && <span className="mp-row-sub">{tr('Default')}</span>}
                   {sel && <span className="mp-row-check"><I.check /></span>}
                   {(q || tab === FAV) && r.provider !== 'auto' && !r.typed && <span className="mp-row-sub">{name(r.provider)}</span>}
                   <span className="mp-row-end">

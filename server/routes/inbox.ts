@@ -12,6 +12,7 @@
 //                                              thread in code (403 for agents) → { thread?, messageId, url }
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
+//   POST   /api/inbox/splits                   { splits } the person's split inbox tabs (web/inboxsplits.ts; null: the defaults; person only)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -37,10 +38,11 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { threadOfTask, addSource, autoOf, rulesOf, setRules, setSplits, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
+import { isAutoAddress } from '../../kit/lib/inboxsync.mjs';
 import { send, stop } from '../runner.ts';
 import { imageLinks, imagePath } from '../mailimg.ts';
 import { slackForView } from '../slackview.ts';
@@ -54,6 +56,7 @@ import { getProvider, listProviders, providerModels } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
 import { personHome } from '../authz.ts';
+import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
@@ -114,7 +117,7 @@ const triageText = (t: InboxThread, s: InboxSource | undefined) =>
   `[Taskdesk Inbox: new automatic message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Sort it by the sorting rules in your instructions: usually FYI or done (archived). Research or draft only when it really needs an answer. End with one line why.`;
 
 /** What the person (or an agent) did in the Inbox, done in the real mailbox too (inboxsync.ts mirrorActions). */
-async function mirror(person: string | null, before: MirrorState | undefined, t: InboxThread) {
+export async function mirror(person: string | null, before: MirrorState | undefined, t: InboxThread) {
   const s = readInbox(person).sources.find((x) => x.id === t.source);
   if (s) await mirrorInCode(person, t, s, mirrorActions(before, t, s.channel));
 }
@@ -256,6 +259,77 @@ async function composeOnce(person: string | null, body: Record<string, unknown>)
   return { status: 200, body: { ok: true, messageId: r.messageId, url: r.url, to: r.to, ...(thread ? { thread: brief(thread) } : {}) } };
 }
 
+/** One Send of the person in a conversation, now: Reply, Reply all, Forward (mail), a thread reply (Slack), or handed
+ *  to the conversation's agent (other channels). The route's Send and a send that waited (server/inboxsend.ts: the
+ *  undo window, Send later) both go through here. Never an agent's (the callers check). */
+export async function sendNow(person: string | null, id: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const was = stateOf(findThread(person, id));
+  // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
+  const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files, broadcast: body.broadcast };
+  if (how.mode === 'forward') {
+    const cur = findThread(person, id);
+    const src = cur && readInbox(person).sources.find((s) => s.id === cur.source);
+    if (!cur || !src) return { status: 404, body: { error: 'No such thread' } };
+    if (src.channel !== 'email' || !sendsInCode(src)) return { status: 400, body: { error: 'Forward works for mail read through a Gmail connector.' } };
+    if (typeof how.to !== 'string' || !how.to.includes('@')) return { status: 400, body: { error: 'Name who to forward it to.' } };
+    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    const r = await sendInCode(person, sendInput(cur, src, text, how));
+    if (!r.ok) return { status: 400, body: { error: r.error ?? 'Could not forward' } };
+    const sent = recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${r.files ? ` (${r.files === 1 ? '1 attachment' : `${r.files} attachments`})` : ''}${text.trim() ? `\n\n${text}` : ''}`, to: how.to });
+    // Attachments too big to go along: the app names them.
+    return { status: 200, body: (r.skipped?.length ? { ...sent, skipped: r.skipped } : sent) as unknown as Record<string, unknown> };
+  }
+  const { thread, source } = requestSend(person, id, body.text);
+  if (sendsInCode(source)) {
+    // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
+    const text = thread.draft!.text;
+    const r = await sendInCode(person, sendInput(thread, source, text, how));
+    const after = markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text);
+    await mirror(person, was, after);
+    return { status: 200, body: after as unknown as Record<string, unknown> };
+  }
+  await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
+  return { status: 200, body: (findThread(person, id) ?? thread) as unknown as Record<string, unknown> };
+}
+
+/** A send that waited (undo window, Send later; server/inboxsend.ts) goes out through the same paths as a Send now. A
+ *  draft written in the conversation while it waited (the agent's, or the person's next one) stays. */
+export async function sendHeld(person: string | null, item: OutItem): Promise<OutSendResult> {
+  if (item.kind === 'compose') {
+    const r = await compose(person, { ...item.body, source: item.source, key: item.id });
+    const b = r.body as { error?: string; unsure?: boolean; messageId?: string; url?: string; thread?: { id?: string } };
+    return r.status === 200 ? { ok: true, messageId: b.messageId, url: b.url, thread: b.thread?.id } : { ok: false, error: b.error ?? 'Could not send', unsure: !!b.unsure };
+  }
+  const t = findThread(person, item.thread ?? '');
+  if (!t) return { ok: false, error: 'The conversation is gone.' };
+  const forward = item.body.mode === 'forward';
+  const other = !forward && t.draft && t.draft.state === 'ready' && t.draft.text !== item.body.text ? t.draft : null;
+  // The other draft goes back after the send, also after one that failed (the failed text stays in the outbox's
+  // failed list; giveBack then keeps this draft).
+  const putBack = () => {
+    if (!other) return;
+    try {
+      updateThread(person, t.id, { draft: other.text }, other.by);
+    } catch {}
+  };
+  let r: Awaited<ReturnType<typeof sendNow>>;
+  try {
+    r = await sendNow(person, t.id, { ...item.body });
+  } catch (e) {
+    // Refused before anything left (e.g. a Send of the same conversation runs right now).
+    putBack();
+    return { ok: false, error: (e as Error).message };
+  }
+  const b = r.body as { error?: string; draft?: { state?: string; error?: string }; messages?: { id: string; url?: string; fromMe?: boolean }[] };
+  // Read the answer before the draft goes back (the answer may be the thread itself).
+  const failed: OutSendResult | null =
+    r.status !== 200 ? { ok: false, error: b.error ?? 'Could not send' } : b.draft?.state === 'failed' ? { ok: false, error: b.draft.error ?? 'Could not send', unsure: /^Not sure it went out/.test(b.draft.error ?? '') } : null;
+  putBack();
+  if (failed) return failed;
+  const mine = b.messages?.filter((m) => m.fromMe).at(-1);
+  return { ok: true, messageId: mine?.id, url: mine?.url };
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -265,12 +339,22 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', splits: d.splits ?? null, auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
         const a = setAuto(person, await readBody(req));
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
+      }
+      if (parts[2] === 'splits' && parts.length === 3 && method === 'POST') {
+        // The tabs are how the person reads their Inbox: only their own click changes them.
+        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the Inbox splits.' });
+        const body = await readBody(req);
+        try {
+          return json(res, 200, { splits: setSplits(person, body.splits ?? null) });
+        } catch (e) {
+          return json(res, 400, { error: (e as Error).message });
+        }
       }
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
         // The person or any of their agents (the person's choice: agents do everything a person can).
@@ -285,7 +369,7 @@ export function register(router: Router) {
       if (parts[2] === 'contacts' && parts.length === 3 && method === 'GET') {
         const d = readInbox(person);
         const mail = new Set(d.sources.filter((x) => x.channel === 'email').map((x) => x.id));
-        return json(res, 200, { contacts: contactsOf(d.threads.filter((t) => mail.has(t.source)), d.sources.map((x) => x.account)) });
+        return json(res, 200, { contacts: contactsOf(d.threads.filter((t) => mail.has(t.source)), d.sources.map((x) => x.account), 500, isAutoAddress) });
       }
       if (parts[2] === 'compose' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person sends a new mail (their own Send in New mail).' });
@@ -300,7 +384,7 @@ export function register(router: Router) {
       if (parts[2] === 'sources') {
         if (parts.length === 3 && method === 'POST') {
           const { source, created } = addSource(person, await readBody(req));
-          const studying = created && (await study(person, source));
+          const studying = created && autoOf(person).on && (await study(person, source));
           // Its first messages come in at once when the person added it (an agent's channel waits for the next run).
           if (created && by !== 'agent') void syncPerson(person, research);
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
@@ -326,6 +410,8 @@ export function register(router: Router) {
           const { incoming, ...t } = upsertThread(person, body);
           await mirror(person, prev, t as InboxThread);
           if (incoming) await research(person, t.id).catch((e: Error) => console.error(`[inbox] research ${t.id}: ${e.message}`));
+          // A reply from someone else ends a "remind me if no reply" (server/inboxsend.ts).
+          if (incoming) await settleFollowUps(person).catch(() => 0);
           return json(res, 200, brief(findThread(person, t.id) ?? t));
         }
         const id = parts[3];
@@ -405,34 +491,8 @@ export function register(router: Router) {
         }
         if (parts[4] === 'send' && method === 'POST') {
           if (by === 'agent') return json(res, 403, { error: 'Only the person sends a draft (their Send). Send it yourself with the connector, then report it with /sent.' });
-          const was = stateOf(findThread(person, id));
-          const body = await readBody(req);
-          // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
-          const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files, broadcast: body.broadcast };
-          if (how.mode === 'forward') {
-            const cur = findThread(person, id);
-            const src = cur && readInbox(person).sources.find((s) => s.id === cur.source);
-            if (!cur || !src) return json(res, 404, { error: 'No such thread' });
-            if (src.channel !== 'email' || !sendsInCode(src)) return json(res, 400, { error: 'Forward works for mail read through a Gmail connector.' });
-            if (typeof how.to !== 'string' || !how.to.includes('@')) return json(res, 400, { error: 'Name who to forward it to.' });
-            const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
-            const r = await sendInCode(person, sendInput(cur, src, text, how));
-            if (!r.ok) return json(res, 400, { error: r.error ?? 'Could not forward' });
-            const sent = recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${r.files ? ` (${r.files === 1 ? '1 attachment' : `${r.files} attachments`})` : ''}${text.trim() ? `\n\n${text}` : ''}`, to: how.to });
-            // Attachments too big to go along: the app names them.
-            return json(res, 200, r.skipped?.length ? { ...sent, skipped: r.skipped } : sent);
-          }
-          const { thread, source } = requestSend(person, id, body.text);
-          if (sendsInCode(source)) {
-            // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
-            const text = thread.draft!.text;
-            const r = await sendInCode(person, sendInput(thread, source, text, how));
-            const after = markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text);
-            await mirror(person, was, after);
-            return json(res, 200, after);
-          }
-          await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
-          return json(res, 200, findThread(person, id) ?? thread);
+          const r = await sendNow(person, id, await readBody(req));
+          return json(res, r.status, r.body);
         }
         if (parts[4] === 'sent' && method === 'POST') {
           const was = stateOf(findThread(person, id));
@@ -534,5 +594,7 @@ export function startInboxTimer() {
   };
   setInterval(tick, 60_000).unref();
   pairSessions();
+  // Undo send, Send later, "Remind me if no reply": held on the service, sent through sendNow and compose.
+  startOutbox({ send: sendHeld, mirror });
   startInboxSync(research);
 }
