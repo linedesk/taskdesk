@@ -247,6 +247,14 @@ test('a reply while a Codex turn works waits for the next turn: no second sessio
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(starts().length, 1, 'no second turn while the first one works');
     assert.ok(!fs.existsSync(path.join(log, 'stop')) || !fs.readFileSync(path.join(log, 'stop'), 'utf8').includes(unitForTask(cx.id)), 'the running turn was not stopped');
+    // Switching the task's provider to Claude mid-turn must not fool deliver() into starting a second turn
+    // alongside the running Codex turn when a phone approval or reply arrives.
+    store.updateTask(cx.id, { provider: undefined });
+    await send(cx.id, '[Taskdesk: Sam approved read only access to google-x. Call its tools again now.]', 'continue', 'system');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(starts().length, 1, 'no second turn after provider switch while Codex still works');
+    assert.ok(!fs.existsSync(path.join(log, 'stop')) || !fs.readFileSync(path.join(log, 'stop'), 'utf8').includes(unitForTask(cx.id)), 'the running Codex turn was still not stopped');
+    store.updateTask(cx.id, { provider: 'codex-busy' });
     fs.writeFileSync(path.join(log, 'release-codex'), '');
     await first;
   } finally {

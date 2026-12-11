@@ -277,8 +277,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'ask_user',
       `Stop and ask ${n} for something only they can give (a decision, an approval on their device, 2FA, a payment, an action, a key or login you cannot get yourself). Before you ask for a key, token or value, check saved logins (login_list: sign in with login_fill and make it), the key store (\`taskdesk secret list --all\`), connectors, memory and files. Shows a card in the Taskdesk app; it replaces your earlier open card${computer ? `, except one whose command waits for ${n}'s ${cw} (that one stays and runs when the ${cw} is back)` : ''}. End your turn right after this call.`,
       {
-        question: z.string().describe('The question, short, standing on its own. Markdown allowed. Text to copy (a code, ID, key name): its own line or list item as `inline code`, never only inside a sentence (a Copy button shows next to it).'),
-        context: z.string().optional().describe(`The summary ${n} reads first, standing on its own without the chat: what you did and found that matters here, the answer to each open question of theirs, and what is still open. Short paragraphs or a short list. Markdown allowed. A command ${n} must run goes into \`commands\`, not only here. Text to copy (a code, ID, key name): its own line as \`inline code\`, never only inside a sentence (a Copy button shows next to it). When ${n} must act (open a link, enter or check a code, click on a page): each step here, with the link (a normal clickable link) and the code (a copy line) on their own lines, never only in the chat.`),
+        question: z.string().describe('The question, short, standing on its own. Markdown allowed.'),
+        context: z.string().optional().describe(`The summary ${n} reads first, standing on its own without the chat: what you did and found that matters here, the answer to each open question of theirs, and what is still open. Short paragraphs or a short list. Markdown allowed. A command ${n} must run goes into \`commands\`, not only here. When ${n} must act (open a link, enter or check a code, click on a page): each step here, with the link (a normal clickable link) and the code (a copy line) on their own lines, never only in the chat.`),
         options: z
           .array(
             z.object({
@@ -464,7 +464,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'report_done',
       `Report that the task is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived. In a workflow task (one with a schedule) a report without next_steps and open_todos goes straight back to Workflows and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
       {
-        summary: z.string().describe('The summary the person reads first, standing on its own without the chat: what is now true, what you verified and how, the answer to each open question of theirs, what is not done. Markdown. Text to copy (a code, ID, key name): its own line as `inline code`, never only inside a sentence (a Copy button shows next to it).'),
+        summary: z.string().describe('The summary the person reads first, standing on its own without the chat: what is now true, what you verified and how, the answer to each open question of theirs, what is not done. Markdown.'),
         links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
         media: mediaSchema,
         next_steps: z
@@ -481,7 +481,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               kind: z
                 .enum(['here', 'new', 'remind'])
                 .describe(
-                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": the task waits on someone outside (a support ticket, a review, a reply): the click hides it until \`at\`, then it comes back to ${n}, or you go on with \`reply\` (e.g. "Check the Telnyx ticket again").`,
+                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": something you (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the click hides the task until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted. Never use "remind" for something only ${n} can do — put that in \`open_todos\` with a \`due\` date.`,
                 ),
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the task back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new task. It must stand on its own: background, files, links, what done means.'),
@@ -499,14 +499,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               z.object({
                 text: z.string().describe('The to-do, one short line'),
                 group: z.string().optional().describe(`The name of one of ${n}'s to-do groups that fits (${todoGroupsHelp(task0)})`),
-                due: z.string().optional().describe('When it is due, local time: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (a deadline only, no made-up dates)'),
+                due: z.string().optional().describe('When to act on it, local time: today ("YYYY-MM-DD") if actionable right now, or the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later (e.g. a form opens next Monday, a call next week)'),
               }),
             ]),
           )
           .max(10)
           .optional()
           .describe(
-            `Everything left that only ${n} can do (a form in their account, a key, a decision, a check on a device), one short line each. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself. Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
+            `Everything left that only ${n} can do — whether now or in the future (a form in their account, a key, a decision, a check on a device, a call next week), one short line each. Set \`due\` to today ("YYYY-MM-DD") if actionable right now, or to the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself (use a "remind" next step if you should check or act on it later). Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
           ),
       },
       async (args) => {

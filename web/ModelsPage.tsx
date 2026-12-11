@@ -19,6 +19,7 @@ import { roomOf } from './suborder.ts';
 import { KIND_INFO, OneBar, claudeWins, resetText } from './dialogs.tsx';
 import { ProviderCard } from './ProviderCard.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
+import { mergeProvider } from './providerwizard.ts';
 import { Logo } from './Logo.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
@@ -28,7 +29,7 @@ import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
-import { Badge, Button, Chip, Dot, Notice, Segmented, Kbd } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Notice, Segmented, Shimmer, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Textarea } from './components/ui/textarea.tsx';
@@ -178,7 +179,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [providersLoading, setProvidersLoading] = useState(true);
   const loading = accountsLoading || providersLoading;
+  const [checkingIds, setCheckingIds] = useState<string[]>([]);
   const loadSeq = useRef(0);
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
   const modelsRef = useRef(models);
   modelsRef.current = models;
   const [sharing, setSharing] = useState<string | null>(null);
@@ -259,6 +263,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 for (const s of statuses) next.add(s.id);
                 return next;
               });
+              setCheckingIds((prev) => prev.filter((id) => !ids.has(id)));
             })
             .catch((e) => {
               if (seq !== loadSeq.current) return;
@@ -270,6 +275,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         if (seq !== loadSeq.current) return;
 
         const orderedProviders = fast.providers.map((p) => collected.get(p.id)).filter((p): p is ProviderStatus => !!p);
+        providersRef.current = orderedProviders;
+        setCheckingIds([]);
         let fetchedModels = await modelsReq;
         if (seq !== loadSeq.current) return;
         const needAgyModels = orderedProviders.some((p) => p.kind === 'antigravity' && p.ready && !(fetchedModels ?? []).some((m) => m.provider === p.id && m.id));
@@ -277,7 +284,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           fetchedModels = await api.models().catch(() => fetchedModels);
           if (seq !== loadSeq.current) return;
         }
-        if (fetchedModels) setModels(fetchedModels);
+        if (fetchedModels) {
+          modelsRef.current = fetchedModels;
+          setModels(fetchedModels);
+        }
         seedModels(fetchedModels ?? modelsRef.current, orderedProviders, fast.use, rev);
       })
       .catch(() => {
@@ -285,10 +295,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           .then(([r, m]) => {
             if (seq !== loadSeq.current) return;
             setStubs(r.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })));
+            providersRef.current = r.providers;
             setProviders(r.providers);
             setLoadedIds(new Set(r.providers.map((p) => p.id)));
+            setCheckingIds([]);
             setFastSubs(r.subscriptions ?? []);
             setFastFallback(r.fallback);
+            modelsRef.current = m;
             setModels(m);
             if (rev === modelsUseRev()) setUse(r.use);
             setMetaLoaded(true);
@@ -296,6 +309,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           })
           .catch((e) => {
             if (seq !== loadSeq.current) return;
+            setCheckingIds([]);
             setError((e as Error).message);
           });
       })
@@ -416,7 +430,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       .finally(() => setBusy(false));
   };
 
-  const googleLogin = useAntigravitySignIn(providersChanged);
+  const googleLogin = useAntigravitySignIn((provider) => {
+    setCheckingIds((ids) => (ids.includes(provider.id) ? ids : [...ids, provider.id]));
+    providersChanged();
+  });
   useKeys((e) => {
     if (adding || addKind || emailFor || googleLogin.dialog) return false;
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
@@ -505,6 +522,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     ];
     const count = models.filter((m) => m.provider === p.id).length;
     const statusLine = [p.status, count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
+    const checking = !p.ready && checkingIds.includes(p.id);
     return (
       <ProviderCard
         key={p.id}
@@ -512,14 +530,18 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         logo={<Logo kind={logoKey(p)} />}
         name={p.name}
         badges={
-          <>
-            <Badge tone={st.tone}>{st.text}</Badge>
-            {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
-          </>
+          checking ? (
+            <Badge>{tr('Checking…')}</Badge>
+          ) : (
+            <>
+              <Badge tone={st.tone}>{st.text}</Badge>
+              {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
+            </>
+          )
         }
         sub={[p.email, p.name !== kindLabel && kindLabel ? tr(kindLabel) : ''].filter(Boolean).join(' · ')}
-        note={statusLine}
-        noteBad={!p.ready}
+        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : statusLine}
+        noteBad={!p.ready && !checking}
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
@@ -611,7 +633,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
       <SetTitle title={tr('AI models')}>
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" busy={loading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
+          <Button variant="ghost" size="sm" busy={loading || providersLoading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
             {tr('Refresh')}
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')} tip={tr('Add an AI provider or agent · A')}>
@@ -758,11 +780,17 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <Embedded.Provider value={false}>
           <ProviderWizard
             initialKind={addKind === 'any' ? undefined : addKind}
-            onClose={() => {
+            onClose={(result) => {
               setAddKind(null);
+              if (result?.provider) {
+                const updated = result.provider;
+                setProviders((l) => mergeProvider(l, updated));
+                if (result.checking && !updated.ready) {
+                  setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
+                }
+              }
               providersChanged();
             }}
-            onAdded={providersChanged}
           />
         </Embedded.Provider>
       )}
