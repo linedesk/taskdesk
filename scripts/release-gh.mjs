@@ -277,7 +277,10 @@ export async function planBeta({ commit, olderDesktop = false, platforms = 'serv
   }
   const last = newestBeta(names)
   const lastSha = last ? tags.find((t) => t.name === last.tag).sha : null
-  if (lastSha === target.sha) throw new Error(`${target.sha.slice(0, 8)} is already the beta ${last.tag}.`)
+  const previousNotes = releaseNotes(last?.tag)
+  if (lastSha === target.sha && (!phones.length || releasePlatformChoice(previousNotes) === platforms)) {
+    throw new Error(`${target.sha.slice(0, 8)} is already the beta ${last.tag} with this platform selection.`)
+  }
   if (lastSha && !contains(lastSha, target.sha)) throw new Error(`${target.sha.slice(0, 8)} is older than the last beta ${last.tag}.`)
   // The beta's version is package.json's at its commit, the version all of its builds show; refused while it is
   // already a stable release (the version bump is not merged yet).
@@ -294,7 +297,6 @@ export async function planBeta({ commit, olderDesktop = false, platforms = 'serv
   const commits = commitsBetween(lastSha ?? newestStableSha(tags, names), target.sha)
   const builds = await buildsOn(target.sha, tags, phones)
   checkPhoneSelection(builds, phones, version)
-  const previousNotes = releaseNotes(last?.tag)
   checkDesktop(builds, target.sha, olderDesktop)
   if (builds.desktop && builds.desktop.sha !== target.sha) warnings.push(`older_desktop: the desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit.`)
   return {

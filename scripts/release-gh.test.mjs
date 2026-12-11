@@ -2,7 +2,7 @@
 // API paths (already in the shape the --jq filters give), so the skip paths run end to end without GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -145,4 +145,18 @@ test('desktop stable keeps both previous stable phone builds and skips store job
   assert.equal(p.ios, null)
   assert.equal(p.android, null)
   assert.deepEqual(p.channelPhones, { ios: { build: 2100 }, android: { versionName: '0.3.2', versionCode: 180 } })
+})
+
+test('an approved phone beta can reuse the commit of a desktop beta', async () => {
+  betaToStable({ platforms: 'server,desktop' })
+  const f = JSON.parse(readFileSync(fixture, 'utf8'))
+  f[`${R}/commits/master`] = f[`${R}/commits/${sha('b')}`]
+  f[`${R}/commits/${sha('b')}/check-runs?per_page=100`] = green
+  writeFileSync(fixture, JSON.stringify(f))
+  await assert.rejects(planBeta({ commit: sha('b') }), /already the beta/)
+  const p = await planBeta({ commit: sha('b'), platforms: 'ios' })
+  assert.equal(p.tag, 'v0.3.3-beta.2')
+  assert.equal(p.ios.build, 2120)
+  assert.equal(p.android, null)
+  assert.equal(p.channelPhones.android.versionCode, 180)
 })
