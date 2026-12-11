@@ -8,8 +8,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
-import { isTyping } from './typing.ts';
-import { Notice, Chip } from "./ui.tsx";
+import { isTyping, inOverlay } from './typing.ts';
+import { Notice, Chip, Button } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { buttonClass } from "./ui/classes.ts";
 import { useT } from './i18n.ts';
 
 /** A small round badge with the person's initial in their colour. */
@@ -34,7 +37,7 @@ export function useKeys(handler: (e: KeyboardEvent) => boolean) {
   ref.current = handler;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || keyAway()) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
       if (ref.current(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -192,7 +195,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
       </div>
       {!flow && !again && (
         <div className="team-keyform">
-          <input
+          <Input
             ref={emailRef}
             autoFocus
             type="email"
@@ -208,9 +211,9 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             autoComplete="off"
             aria-label={tr("Email of the Claude account")}
           />
-          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
+          <Button variant="primary" size="sm" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
             {busy ? tr('Starting…') : tr('Next##step')} <kbd>↵</kbd>
-          </button>
+          </Button>
         </div>
       )}
       {flow && (state === 'starting' || (state === 'url' && !flow.url)) && (
@@ -224,9 +227,11 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             <span className="team-step-n">1</span>
             <span>{tr("Open Claude’s sign-in page and allow access with the account you want to add.")}</span>
             {/* data-here: always this device's browser, never the server browser (claude.ai shows a captcha there, and the person signs in themselves). */}
-            <a className="btn sm primary" href={flow.url} target="_blank" rel="noreferrer" data-here="">
-              {tr("Open sign-in page")} <I.external />
-            </a>
+            <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
+              <a href={flow.url} target="_blank" rel="noreferrer" data-here="">
+                {tr("Open sign-in page")} <I.external />
+              </a>
+            </UiButton>
             <CopySignInLink key={flow.url} url={flow.url} />
           </div>
           <div className="team-add-step">
@@ -234,7 +239,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             <span>{tr("Paste the code it shows:")}</span>
           </div>
           <div className="team-keyform">
-            <input
+            <Input
               ref={codeRef}
               autoFocus
               value={code}
@@ -245,9 +250,9 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
               autoComplete="off"
               aria-label={tr("Code")}
             />
-            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
+            <Button variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
               {busy ? tr('Checking…') : tr('Finish')} <kbd>↵</kbd>
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -260,13 +265,13 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
       {error && <Notice tone="danger" inline>{error}</Notice>}
       <div className="dialog-bar">
         {flow && state === 'failed' && (
-          <button type="button" className="btn sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
+          <Button size="sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
             {tr('Try again')}
-          </button>
+          </Button>
         )}
-        <button type="button" className="btn sm ghost" onClick={cancel}>
+        <Button variant="ghost" size="sm" onClick={cancel}>
           {tr('Cancel')}
-        </button>
+        </Button>
       </div>
     </div>
   );

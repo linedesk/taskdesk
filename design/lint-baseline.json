@@ -57,22 +57,9 @@
     "control-raw": 1,
     "svg-inline": 2
   },
-  "web/BugReport.tsx": {
-    "btn-class": 3,
-    "control-raw": 6,
-    "dialog-raw": 1
-  },
   "web/Chat.tsx": {
     "button-raw": 4,
     "svg-inline": 1
-  },
-  "web/ConnectorCatalog.tsx": {
-    "btn-class": 5,
-    "control-raw": 2
-  },
-  "web/Connectors.tsx": {
-    "btn-class": 6,
-    "control-raw": 3
   },
   "web/DesignGallery.tsx": {
     "control-raw": 1
@@ -88,10 +75,6 @@
     "button-raw": 5,
     "control-raw": 2,
     "dialog-raw": 1
-  },
-  "web/ImportComputer.tsx": {
-    "control-raw": 3,
-    "part-class": 1
   },
   "web/InboxPage.tsx": {
     "btn-class": 3,
@@ -114,37 +97,14 @@
   "web/LinkPicker.tsx": {
     "button-raw": 1
   },
-  "web/Logins.tsx": {
-    "btn-class": 11,
-    "button-raw": 1,
-    "control-raw": 3
-  },
   "web/MailCompose.tsx": {
     "control-raw": 3
   },
   "web/MailLabels.tsx": {
     "control-raw": 1
   },
-  "web/Memory.tsx": {
-    "btn-class": 8,
-    "button-raw": 1,
-    "control-raw": 3,
-    "part-class": 1
-  },
-  "web/Messenger.tsx": {
-    "btn-class": 5,
-    "control-raw": 2,
-    "part-class": 2
-  },
   "web/ModelPicker.tsx": {
     "svg-inline": 2
-  },
-  "web/ModelsPage.tsx": {
-    "button-raw": 1,
-    "control-raw": 8
-  },
-  "web/Network.tsx": {
-    "btn-class": 4
   },
   "web/NewSession.tsx": {
     "button-raw": 1,
@@ -157,33 +117,17 @@
     "button-raw": 1
   },
   "web/PasswordVaults.tsx": {
-    "btn-class": 23,
-    "button-raw": 3,
-    "control-raw": 7,
-    "part-class": 1
-  },
-  "web/Passwords.tsx": {
-    "btn-class": 2,
-    "control-raw": 1
+    "button-raw": 1
   },
   "web/Places.tsx": {
-    "btn-class": 4,
     "button-raw": 1,
-    "control-raw": 2,
     "dialog-raw": 1
   },
   "web/ProviderCard.tsx": {
     "button-raw": 1
   },
-  "web/ProviderWizard.tsx": {
-    "control-raw": 4
-  },
   "web/Repeat.tsx": {
     "button-raw": 1
-  },
-  "web/Settings.tsx": {
-    "button-raw": 5,
-    "control-raw": 2
   },
   "web/SideTabs.tsx": {
     "button-raw": 1
@@ -204,24 +148,12 @@
   "web/TaskPages.tsx": {
     "button-raw": 2
   },
-  "web/Team.tsx": {
-    "btn-class": 5,
-    "control-raw": 2
-  },
   "web/Terminal.tsx": {
     "color-raw": 2
   },
   "web/Todos.tsx": {
     "button-raw": 6,
     "control-raw": 5
-  },
-  "web/VoiceSettings.tsx": {
-    "control-raw": 4
-  },
-  "web/WhatsApp.tsx": {
-    "btn-class": 2,
-    "control-raw": 3,
-    "part-class": 2
   },
   "web/Widget.tsx": {
     "color-raw": 8
@@ -290,7 +222,7 @@
     "font-size-raw": 23,
     "radius-raw": 125,
     "selector-dup": 10,
-    "styles-rule": 2609,
-    "z-index-raw": 31
+    "styles-rule": 2608,
+    "z-index-raw": 30
   }
 }
