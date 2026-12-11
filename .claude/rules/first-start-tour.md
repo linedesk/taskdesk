@@ -1,6 +1,9 @@
 ---
 paths:
   - "web/Onboarding.tsx"
+  - "web/TourDemoFlow.tsx"
+  - "web/tourDemoFlow.ts"
+  - "web/tourDemoFlow.test.ts"
   - "web/TourWhere.tsx"
   - "web/setupprompt.ts"
   - "web/setupprompt.test.ts"
