@@ -2,7 +2,7 @@
 // the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanWho, lanesFor, myOpenCount, nextWho, quickAddHow, shownFor, WHO } from './issues.ts';
+import { cleanWho, lanesFor, myOpenCount, nextWho, quickAddHow, shownFor, WHO, sorter } from './issues.ts';
 
 const items = [
   { status: 'todo', assignee: 'me' },
@@ -146,5 +146,9 @@ test('Ordering: date-only to-dos use the default due time', () => {
   assert.deepEqual(
     [...items].sort(orderSorter('due', 'desc')).map((i) => i.text),
     ['C', 'D', 'A', 'B', 'E'],
+  );
+  assert.deepEqual(
+    [...items].sort(sorter('due')).map((i) => i.text),
+    ['B', 'D', 'A', 'C', 'E'],
   );
 });

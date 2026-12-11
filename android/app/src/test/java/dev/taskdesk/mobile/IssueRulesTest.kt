@@ -67,6 +67,20 @@ class IssueRulesTest {
         assertEquals("bac", by(IssueRules.OrderBy.TITLE))
     }
 
+    @Test fun dateOnlyDueOrdering() {
+        val items = listOf(
+            i("a", priority = 2, due = "2027-03-14"),
+            i("b", priority = 2, due = "2027-03-14T06:00"),
+            i("c", priority = 2, due = "2027-03-14T12:00"),
+            i("d", priority = 1, due = "2027-03-14T09:00"),
+            i("e", priority = 2),
+        )
+        assertEquals(
+            listOf("b", "d", "a", "c", "e"),
+            items.sortedWith(IssueRules.sorter(IssueRules.OrderBy.DUE)).map { it.key }
+        )
+    }
+
     @Test fun recentDone() {
         val now = 100 * 86_400_000.0
         assertTrue(IssueRules.recentDone(i("x", "done", doneAt = now - 13 * 86_400_000.0), now))

@@ -149,7 +149,7 @@ const manualOrder = (a: Sortable, b: Sortable) => (a.order ?? 0) - (b.order ?? 0
 /** The compare function of an ordering; ties go by priority, then the manual order. */
 export function sorter<T extends Sortable>(o: OrderBy): (a: T, b: T) => number {
   if (o === 'manual') return manualOrder;
-  if (o === 'due') return (a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
+  if (o === 'due') return (a, b) => (a.due && b.due ? dueAt(a.due) - dueAt(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
   if (o === 'created') return (a, b) => b.at - a.at || manualOrder(a, b);
   if (o === 'updated') return (a, b) => b.updatedAt - a.updatedAt || manualOrder(a, b);
   if (o === 'title') return (a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true }) || byPriority(a, b);

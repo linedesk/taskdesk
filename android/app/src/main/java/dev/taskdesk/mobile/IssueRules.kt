@@ -64,7 +64,8 @@ object IssueRules {
         OrderBy.PRIORITY -> byPriority
         OrderBy.MANUAL -> manual
         OrderBy.DUE -> Comparator { a, b ->
-            val x = a.due; val y = b.due
+            val x = a.due?.let(TodoRules::date)
+            val y = b.due?.let(TodoRules::date)
             when {
                 x != null && y != null && x != y -> x.compareTo(y)
                 x != null && y == null -> -1
