@@ -275,7 +275,8 @@ struct TaskDetailView: View {
     private func openPreview(_ url: String?) {
         let list = task?.previews ?? []
         // The page that opens counts as seen (the newest when the list opens: it is on top there).
-        if let p = url.flatMap({ u in list.first { $0.url == u } }) ?? list.first { markPreviewSeen(p.at) }
+        let opened: TaskPreview? = url.flatMap { u in list.first(where: { $0.url == u }) } ?? list.first
+        if let opened { markPreviewSeen(opened.at) }
         if let previewBeside { previewBeside(url) } else { previewStart = url; showPreviews = true }
     }
 
@@ -611,8 +612,8 @@ struct TaskDetailView: View {
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
         // A page the agent opens while this chat is open (`ui` open_artifact): beside the chat on two pages, as the
-        // desktop app opens its pane; on one page a banner over the chat offers it.
-        // On one page the "Open preview" row at the bottom offers it until it is opened (PreviewSeen, #1413).
+        // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
+        // (PreviewSeen, #1413).
         .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
         .onChange(of: task?.previews?.first?.at, initial: true) { _, at in
             guard let t = task else { return }
