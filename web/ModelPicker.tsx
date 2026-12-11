@@ -221,7 +221,6 @@ export function ModelPicker({
           </Btn>
         </div>
       )}
-      {tabProvider?.email && <div className="acct-sub">{tabProvider.email}</div>}
       <div className="mp-main">
         <div className="mp-listcol">
           <div className="mp-search">
@@ -350,8 +349,8 @@ function EffortColumn({ refEl, options, traits, modelLabel, onSet, onBack }: { r
   return (
     <div className="mp-effort" ref={refEl} onKeyDown={keys}>
       <div className="mp-effort-head">
-        <span>{title}</span>
-        <span className="mp-effort-model">{modelLabel}</span>
+        <span className="mp-effort-title">{title}</span>
+        <span className="mp-effort-model" title={modelLabel}>{modelLabel}</span>
       </div>
       <div className="mp-effort-body">
         {r && r.type === 'select' && select(r)}
