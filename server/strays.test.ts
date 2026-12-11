@@ -85,8 +85,9 @@ test('startup: strays of runs that are over end, a live run of another instance 
     assert.ok(await until(() => !alive(a)), 'stray of a finished run ended');
     assert.ok(alive(b), 'a run going on in another instance is left alone');
     fs.rmSync(live, { recursive: true, force: true }); // that run is over
-    assert.equal(endOpStrays(), 1);
-    assert.ok(await until(() => !alive(b)));
+    // Another instance or test file on this machine may end b first, or have a stray of its own ended here: no count.
+    endOpStrays();
+    assert.ok(await until(() => !alive(b)), 'its stray ended once its run is over');
   } finally {
     for (const pid of [a, b]) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
     fs.rmSync(live, { recursive: true, force: true });
