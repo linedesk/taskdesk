@@ -83,6 +83,10 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('tomorrow evening', NOW), d(2026, 11, 21, 18));
   assert.equal(parseWhen('tonight', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('this evening', NOW), d(2026, 11, 20, 18));
+  // An explicit time after a part of the day wins over the part's default.
+  assert.equal(parseWhen('this evening at 8pm', NOW), d(2026, 11, 20, 20));
+  assert.equal(parseWhen('this afternoon at 3pm', NOW), d(2026, 11, 20, 15));
+  assert.equal(parseWhen('this evening at 25:00', NOW), null);
   assert.equal(parseWhen('evening', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('morning', NOW), d(2026, 11, 21, 9));
   assert.equal(parseWhen('mon', NOW), d(2026, 11, 23));
