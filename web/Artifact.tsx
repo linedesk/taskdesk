@@ -464,16 +464,24 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       if (f.isMainFrame === false || f.errorCode === -3) return;
       setFailed(f.errorDescription || "the page did not load");
     };
+    // tailscale serve returns HTTP 502 with an empty body when the local dev server is not running: Electron does not
+    // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
+    // of a blank white pane.
+    const onNavigate = (e: Event) => {
+      const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
+      if (code === 502 || code === 503 || code === 504) setFailed(`HTTP_${code}`);
+      sync();
+    };
     wv.addEventListener("dom-ready", onReady);
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-start-loading", onStart);
     wv.addEventListener("did-stop-loading", onStop);
     wv.addEventListener("did-fail-load", onFail);
-    wv.addEventListener("did-navigate", sync);
+    wv.addEventListener("did-navigate", onNavigate);
     wv.addEventListener("did-navigate-in-page", sync);
     return () => {
       wv.removeEventListener("dom-ready", onReady);
-      wv.removeEventListener("did-navigate", sync);
+      wv.removeEventListener("did-navigate", onNavigate);
       wv.removeEventListener("did-navigate-in-page", sync);
       wv.removeEventListener("page-title-updated", onTitle);
       wv.removeEventListener("did-start-loading", onStart);
