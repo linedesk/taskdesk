@@ -112,7 +112,15 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   };
 
   if (error && !s) return <Notice tone="danger">{error}</Notice>;
-  if (!s) return <SkeletonRows rows={4} label={tr("Loading")} />;
+  if (!s)
+    return (
+      <>
+        <SetTitle title={tr("Voice##settings section")} />
+        <SetGroup>
+          <SkeletonRows rows={4} label={tr("Loading")} className="set-skel" />
+        </SetGroup>
+      </>
+    );
   const p = s.prefs;
   const here = server ? tr("On this server") : tr("On this computer");
   // The local models worth offering: the catalog's three picks for your languages, the downloaded ones and the one in use.
