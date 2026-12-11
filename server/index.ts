@@ -26,7 +26,8 @@ import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
-import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, onChange } from './store.ts';
+import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, listTasks, onChange } from './store.ts';
+import { syncOfferCard } from './handover.ts';
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
@@ -607,6 +608,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  // A Bot offered before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
+  for (const t of listTasks()) if (t.ownerOffer && !t.ownerOffer.taken) syncOfferCard(t.id);
   // GitHub App tokens last 8 hours: renewed every 30 minutes for every person (github.ts).
   if (!DEMO) startGithubRefresh();
   // Older tasks' PR links for the search (Task.prs, web/prs.ts), once, in the background.

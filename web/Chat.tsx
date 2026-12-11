@@ -45,6 +45,7 @@ import { providerCan, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
+import { proposalShown } from "./takeover.ts";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
@@ -2175,7 +2176,7 @@ export function Chat(props: {
     () =>
       live
         ? (events ?? []).filter(
-            (e): e is Ev<"ask"> => e.kind === "ask" && !e.answered,
+            (e): e is Ev<"ask"> => e.kind === "ask" && !e.answered && proposalShown(e.proposal, myId()),
           )
         : [],
     [events, live],
@@ -2255,7 +2256,7 @@ export function Chat(props: {
   }, [task.id, task.busy]);
 
   // The open cards (docs/cards.md §1) at the end of the chat, and the reply box that answers the focused one.
-  const dock = useMemo(() => dockOf(events ?? [], live), [events, live]);
+  const dock = useMemo(() => dockOf(events ?? [], live, myId()), [events, live]);
   // A turn that ended with plain text and no card shows: a small Archive under that text, since the chat often just
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
@@ -2499,6 +2500,8 @@ export function Chat(props: {
         </div>
       );
     case "ask":
+      // A Bot takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
+      if (!proposalShown(ev.proposal, myId())) return null;
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
       return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;

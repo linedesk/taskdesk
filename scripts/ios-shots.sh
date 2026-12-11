@@ -8,7 +8,8 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=remind for only the Remind me shots.
 # SHOTS_ONLY=dark for only the dark mode shots.
 # SHOTS_ONLY=approval for only the approval popup shots.
-# SHOTS_ONLY=bots for the Bots section and a Bot's tiles.
+# SHOTS_ONLY=bots for the Bots section and a Bot's tiles, then (on the in-app demo's shared server, -demoTeam) Bot
+# settings with company, team, people and owner, and a Bot takeover card offered to the person.
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 # SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
@@ -406,7 +407,15 @@ bot_shots() {
   shot 81-bot-tiles 10 -demoOpen demo-bot
   shot 82-bot-sheet 12 -demoOpen demo-bot -demoBotSheet 1
 }
-if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; kill %1 2>/dev/null || true; exit 0; fi
+# On the in-app demo as a shared server (Demo.swift `-demoTeam`): Bot settings of the person's own Bot (company, team in
+# the org, people, who it asks, owner), a teammate's Bot offered to the person (the takeover card in its chat) and that
+# Bot's settings with Take it over / No.
+bot_team_shots() {
+  shot 83-bot-settings-team 12 -demoInApp 1 -demoTeam 1 -demoOpen b1 -demoBotSheet 1
+  shot 84-bot-takeover-card 10 -demoInApp 1 -demoTeam 1 -demoOpen b2
+  shot 85-bot-takeover-settings 12 -demoInApp 1 -demoTeam 1 -demoOpen b2 -demoBotSheet 1
+}
+if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; bot_team_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=addbutton: New task / New to-do, top right in the Tasks and To-dos bars.
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
@@ -519,6 +528,7 @@ if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card no
 console.log("text ask: reply sent, card answered");'
 # Last: these switch the app to its in-app demo.
 if full; then issue_shots; fi
+if full; then bot_team_shots; fi
 # End the server, so a second run (SHOTS_ONLY=german in the iOS workflow) gets its port.
 kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
 cat "$OUT/server.log"
