@@ -8,7 +8,7 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice, Chip, Button, IconButton, Kbd } from "./ui.tsx";
+import { Notice, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -187,6 +187,11 @@ export function Connectors({
         )}
         <div className="mgroup-head">{tr("Per folder")}</div>
         <div className="mgroup">
+          {!data && !error && (
+            <div className="mrow">
+              <SkeletonRows rows={2} label={tr("Loading…")} />
+            </div>
+          )}
           {rules.map((r, i) => (
             <div className="mrow" key={i}>
               <div className="mrow-main">

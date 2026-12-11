@@ -173,6 +173,11 @@ its context (2 lines), then the buttons: the first option as the main button, th
 Stay here) quiet on the right, options marked `more` in a ⋯ menu (`proposalButtons` in `web/dock.ts`). Every option keeps
 its key 1–9 on the web, also the ones in the menu. No Explain, no note. After a choice the client shows what happened ("Split into its own task", "Merged").
 
+A Bot takeover offer (proposal kind `takeover`, `server/handover.ts` `syncOfferCard`) is such a card in the Bot's chat
+with **Take it over** / **No**, shown only to the person the Bot is offered to (`proposalShown` in `web/takeover.ts`,
+cases `web/takeover.cases.json`, run by the web, iPhone and Android): for everyone else it is not in the chat at all, and
+it puts the Bot in nobody's Needs you. It closes by itself when the offer ends.
+
 ## 2. Questions
 
 Questions and answers stay in the chat on every client (web, desktop app, iPhone); there is no Questions sheet or column.

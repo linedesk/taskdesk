@@ -285,7 +285,7 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 
 /** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' };
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string };
 
 /** Where a user message sits in the Claude Code session, for rewind: `uuid` is the message's own id in the session,
  *  `parentUuid` the entry before it (resume there to drop it and all after), `sessionId` the session it went into.
@@ -960,11 +960,14 @@ export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.k
 /** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
+/** A Bot takeover card (handover.ts): it is for the person the Bot is offered to only, so it puts the task in nobody's
+ *  Needs you and no push of the task names it (that person gets a push of their own). */
+export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';
 
 /** Whether the task waits on a card of the person (Task.asking): a question card always; a suggestion only once its
  *  agent stopped, so a task whose agent still works stays in Working with "Taskdesk suggests" below its chat. */
 export function waitsOnCard(taskId: string, working: boolean): boolean {
-  return askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding && (!working || !isSuggestion(e)));
+  return askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding && !isTakeover(e) && (!working || !isSuggestion(e)));
 }
 const agentWorks = (t: Task) => t.busy || t.status === 'working';
 

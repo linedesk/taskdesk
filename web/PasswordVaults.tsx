@@ -82,7 +82,13 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
     return () => window.removeEventListener(VAULT_ACTION, take);
   }, []);
 
-  if (!page?.available) return null;
+  if (page === null)
+    return (
+      <SetGroup title={tr("Your vaults")}>
+        <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
+      </SetGroup>
+    );
+  if (!page.available) return null;
   const vaults = page.vaults;
   // A device holds the keys of the vaults that ask you or never fill: the phone, this computer, or both.
   const devices = page.phone || !!page.computer;

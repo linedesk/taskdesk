@@ -12,7 +12,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented, Switch, Kbd, Shimmer } from "./ui.tsx";
+import { Badge, Dot, Notice, Segmented, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -991,7 +991,11 @@ function UseMacRow({ cw }: { cw: string }) {
         <span className="set-label">
           {tr("Use my {cw} for tasks", { cw: tr(cw) })} <Kbd>U</Kbd>
         </span>
-        <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode ?? "off"} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
+        {mode === null ? (
+          <Skeleton shape="block" className="mtop-skel-seg" />
+        ) : (
+          <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
+        )}
       </div>
       {mode && mode !== "off" && (
         <div

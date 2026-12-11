@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
-import { Button, Progress, Skeleton } from "./ui.tsx";
+import { Button, Progress, Skeleton, SkeletonRows } from "./ui.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
@@ -190,13 +190,19 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
         </div>
         <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>
-      <ul className="sr-list">{groups.open.map(row)}</ul>
-      {groups.finished.length > 0 && (
+      {data === null ? (
+        <SkeletonRows rows={5} meta={false} label={tr("Loading…")} className="set-skel" />
+      ) : (
         <>
-          {groups.open.length > 0 && <hr className="sr-divider" />}
-          <ul className="sr-list sr-finished" aria-label={tr("Done or skipped")}>
-            {groups.finished.map(row)}
-          </ul>
+          <ul className="sr-list td-enter">{groups.open.map(row)}</ul>
+          {groups.finished.length > 0 && (
+            <>
+              {groups.open.length > 0 && <hr className="sr-divider" />}
+              <ul className="sr-list sr-finished td-enter" aria-label={tr("Done or skipped")}>
+                {groups.finished.map(row)}
+              </ul>
+            </>
+          )}
         </>
       )}
     </aside>
