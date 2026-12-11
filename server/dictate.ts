@@ -589,7 +589,7 @@ Rules:
 - Keep the speaker's language: German stays German, English stays English, mixed stays mixed. Never translate.
 - Speakers often mix English words, technical terms and product names into non-English sentences (German, French, Spanish, Dutch, etc.), and speech recognition often mangles them phonetically ("Open-A" -> "OpenAI", "bei Default" -> "by default", "Poll Request" -> "Pull Request"). Restore clearly intended English words and terms to clean English spelling while keeping the rest of the sentence in the speaker's language.
 - Keep their words, tone and meaning. Do not summarize, shorten content, or add anything.
-- Remove filler words (ähm, äh, hm, also at the start, uh, um, you know), stutters, false starts and repeated words.
+- Remove hesitation sounds and filler words (ähm, äh, öhm, hm, also at the start, sozusagen, halt, uh, um, you know, basically when they add no meaning), stutters, false starts and repeated words.
 - When the speaker corrects themselves ("nein, ich meine …", "sorry, …", "actually …"), keep only the corrected version.
 - Fix punctuation, capitalization and obvious speech recognition errors. Write numbers, dates and times as digits when that reads better.
 - Use a list ("- " per item, each item starts with a capital letter) only when the speaker clearly lists several items ("erstens …", "first …, second …").
