@@ -136,6 +136,7 @@ async function api(): Promise<Router> {
   // so the `api` tool reaches each button of the app. apiroutes.test.ts checks the two lists.
   const mods = await Promise.all([
     import('./routes/publish.ts'), // before tasks.ts, which reads every POST body under /api/tasks/:id
+    import('./routes/devservers.ts'), // before tasks.ts too
     import('./routes/tasks.ts'),
     import('./routes/system.ts'),
     import('./routes/media.ts'),

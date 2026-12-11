@@ -54,7 +54,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
-import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
@@ -3767,6 +3767,15 @@ export function App() {
         keys: "P",
         when: !!task && showPreview && (inElectron || !!(preview && isFilePreview(preview.url))),
         run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
+      },
+      {
+        id: "dev-restart",
+        label: tr("Restart the preview's dev server"),
+        group: "This task",
+        keys: "⌥⇧R",
+        hint: tr("The server of .claude/launch.json the page in the preview belongs to"),
+        when: !!task && showPreview && !task.incognito,
+        run: () => window.dispatchEvent(new Event(DEV_RESTART)),
       },
       {
         id: "terminal",
