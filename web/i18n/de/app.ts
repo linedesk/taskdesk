@@ -592,7 +592,7 @@ export const DE_APP: Record<string, string> = {
   'Sites with “Sign in with Google”': 'Websites mit „Mit Google anmelden“',
   'Paired computers': 'Gekoppelte Computer',
   'Use my computer for tasks': 'Meinen Computer für Aufgaben nutzen',
-  'Retry captchas on my computer': 'Captchas auf meinem Computer erneut versuchen',
+  'Retry failed browser steps on my computer': 'Fehlgeschlagene Browser-Schritte auf meinem Computer erneut versuchen',
   'Closing your computer? Move its tasks here first': 'Klappst du deinen Computer zu? Verschiebe zuerst seine Aufgaben hierher',
   'Connect the phone app': 'Handy-App verbinden',
   'Add a device': 'Gerät hinzufügen',

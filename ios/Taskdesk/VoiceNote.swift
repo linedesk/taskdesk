@@ -199,14 +199,6 @@ struct VoiceRecordingBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !dictation.live.isEmpty {
-                Text(dictation.live)
-                    .font(.footnote).foregroundStyle(Palette.inkMuted)
-                    .lineLimit(3).truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    .transition(.opacity)
-            }
             if voice.phase == .locked {
                 locked.transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             } else { holding }

@@ -87,8 +87,9 @@ final class LivePicker: @unchecked Sendable {
         if let out { emitLive(out) }
     }
 
-    /// Call with lock held. Hysteresis (0.12) prevents flickering while still switching within 2–3 words when the
-    /// speaker uses another of their configured languages.
+    /// Call with lock held. Uses unconstrained NLLanguageRecognizer so gibberish from a wrong-language recognizer
+    /// (which would otherwise be forced to sum to 1.0 across only the active languages) scores low against real speech.
+    /// No hysteresis on the first 4 words so the true spoken language wins immediately even when another locale is first.
     private func choose() -> Int {
         if texts.count <= 1 { return 0 }
         let maxWords = texts.map { $0.split(whereSeparator: \.isWhitespace).count }.max() ?? 0
@@ -96,22 +97,21 @@ final class LivePicker: @unchecked Sendable {
             if !texts[shown].isEmpty { return shown }
             return texts.firstIndex(where: { !$0.isEmpty }) ?? shown
         }
-        let constraints = Array(Set(languages))
         var scores = Array(repeating: 0.0, count: texts.count)
         for i in 0..<texts.count {
             let t = texts[i]
             if t.isEmpty { continue }
             let r = NLLanguageRecognizer()
-            r.languageConstraints = constraints
             r.processString(t)
-            scores[i] = r.languageHypotheses(withMaximum: constraints.count)[languages[i]] ?? 0
+            scores[i] = r.languageHypotheses(withMaximum: 5)[languages[i]] ?? 0
         }
+        let bias = maxWords >= 5 ? 0.06 : 0.0
         var best = shown
         let cur = scores[shown]
         let curEmpty = texts[shown].isEmpty
         for i in 0..<texts.count where i != shown {
             if texts[i].isEmpty { continue }
-            if curEmpty || scores[i] > cur + 0.12 {
+            if curEmpty || scores[i] > cur + bias {
                 if best == shown || scores[i] > scores[best] {
                     best = i
                 }
