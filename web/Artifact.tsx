@@ -6,7 +6,7 @@
 import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, IconButton, Select, Kbd } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
@@ -15,7 +15,7 @@ import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./fra
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
-import { previewFailure, restartAsk } from "./previews.ts";
+import { previewAddress, previewFailure, restartAsk } from "./previews.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
@@ -646,27 +646,43 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {tr("Signed in with Chrome profile “{name}”.", { name: done })}
         </div>
       )}
-      {shown && failed && (
-        <div className="preview-note">
-          {(() => {
-            const why = previewFailure(preview.url, failed);
-            return why === "local"
-              ? `${tr("This page on your computer does not answer ({error}). Is its server still running?", { error: failed })} `
-              : why === "stopped"
-                ? `${tr("The server behind this page is not running any more ({error}). Its task may have stopped it when it was done.", { error: failed })} `
-                : `${tr("This page did not load ({error}).", { error: failed })} `;
-          })()}
-          <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
-            {tr("Ask the agent to start it")}
-          </Button>{" "}
-          <Button size="sm" onClick={() => reload()}>
-            {tr("Reload")}
-          </Button>{" "}
-          <Button size="sm" onClick={onClose}>
-            {tr("Close")}
-          </Button>
-        </div>
-      )}
+      {shown && failed && (() => {
+        // The page did not load: an empty state in the pane's place (the webview stays mounted, hidden, so Try again works).
+        const why = previewFailure(preview.url, failed);
+        const where = previewAddress(preview.url);
+        return (
+          <Empty
+            page
+            className="preview-dead"
+            icon={<I.unplugged />}
+            title={why === "stopped" ? tr("This page's server is not running") : why === "local" ? tr("This page on your computer does not answer") : tr("This page did not load")}
+            actions={
+              <>
+                <div className="preview-dead-row">
+                  <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                    {tr("Ask the agent to start it")}
+                  </Button>
+                  <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
+                    {tr("Try again")}
+                  </Button>
+                </div>
+                <Button variant="ghost" size="sm" onClick={onClose}>
+                  {tr("Close preview")}
+                </Button>
+              </>
+            }
+          >
+            {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+            {why === "local" && tr("Is its server still running?")}
+            {where && (
+              <span className="preview-dead-addr" title={preview.url}>
+                <Dot tone="warn" size="sm" />
+                {where}
+              </span>
+            )}
+          </Empty>
+        );
+      })()}
       {!shown && (
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
@@ -699,7 +715,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         src: preview.url,
         partition: "persist:claude",
         allowpopups: "true",
-        className: "preview-view",
+        className: failed ? "preview-view is-dead" : "preview-view",
       })}
     </aside>
   );
