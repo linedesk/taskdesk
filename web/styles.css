@@ -2245,6 +2245,19 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-tile:hover .bot-tile-s { display: block; }
 .bot-card { position: relative; gap: 10px; }
 
+/* Non-Bot task with active recurring jobs: slim strip under the header so stray crons never hide silently. */
+.sched-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 7px 20px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--warn) 8%, var(--surface)); font-size: var(--fs-xs); color: var(--ink); }
+.sched-strip-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 220px; }
+.sched-strip-main svg { width: 14px; height: 14px; flex: none; color: var(--warn); }
+.sched-strip-text { min-width: 0; line-height: 1.35; }
+.sched-strip-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.sched-strip-btn { height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-xs); font-weight: 500; cursor: pointer; }
+.sched-strip-btn:hover:not(:disabled) { background: var(--surface-hover); }
+.sched-strip-btn.stop { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn); }
+.sched-strip-btn.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.sched-strip-btn:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 640px) { .sched-strip { padding: 7px 12px; } }
+
 /* Header quick actions (Next, Later, Archive, Details) as buttons while the header has room; else only the "…" menu. */
 .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; anchor-name: --chat-head; height: var(--bar-h); padding: 0 12px 0 20px; container-type: inline-size; container-name: chathead; }
 .head-quick { display: flex; align-items: center; gap: 2px; }

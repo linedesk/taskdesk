@@ -51,9 +51,12 @@ import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, end
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 import { openPrs, prRefs } from './prcheck.ts';
+import { activeNonBotJobs, askScheduleReminder, jobSetKey, notDoneWhileScheduled } from './straycron.ts';
 
 /** Open PRs report_done already turned back once, per task (in memory; a restart only asks once more). */
 const prRefused = new Map<string, Set<string>>();
+/** Active non-Bot schedule sets report_done already turned back once, per task (prevents looping when intentional). */
+const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { notDoneWhilePrOpen } from './prompts.ts';
 
@@ -454,7 +457,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             ? ` The card says the request expired after ${new Date(approval.expires).toISOString()}; when ${n} then picks "New request", make a new one and put the card up again.`
             : ` The card does not know when the site's request ends: if the site says (e.g. "valid for 1 hour"), call ask_user again with approval.expires or approval.minutes. If ${n} picks "New request", make a new request and put the card up again.`
           : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}`);
+        const curTask = getTask(taskId);
+        const schedNote = !curTask?.freshRun ? askScheduleReminder(activeNonBotJobs(curTask)) : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}${schedNote}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
@@ -553,6 +558,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             return text(notDoneWhilePrOpen(n, fresh.map((p) => p.url)), true);
           }
         }
+        // One-off (non-Bot) tasks that still have active recurring jobs: turn back report_done once so the agent
+        // unschedules finished monitors instead of leaving them running forever after Archive.
+        const doneTask = getTask(taskId);
+        const activeJobs = !doneTask?.freshRun ? activeNonBotJobs(doneTask) : [];
+        if (activeJobs.length) {
+          const key = jobSetKey(activeJobs);
+          if (scheduleRefused.get(taskId) !== key) {
+            scheduleRefused.set(taskId, key);
+            return text(notDoneWhileScheduled(n, activeJobs), true);
+          }
+        }
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call report_done again.`, true);
         const ev = addEvent(taskId, {
@@ -609,10 +625,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const cron = args.cron?.trim();
         if (cron && jobs.some((j) => j.cron !== cron)) {
           if (!jobs.some((j) => j.cron === cron)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
+          scheduleRefused.delete(taskId);
           updateTask(taskId, { workflow: { jobs: jobs.filter((j) => j.cron !== cron) } });
           activity(taskId, 'unschedule', `Job ${cron} ended`);
           return text(`The job ${cron} is ended. The other jobs go on.`);
         }
+        scheduleRefused.delete(taskId);
         updateTask(taskId, { workflow: null });
         activity(taskId, 'unschedule', 'Workflow ended');
         return text('Workflow stopped. No more scheduled runs.');

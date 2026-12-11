@@ -48,7 +48,7 @@ import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkLabel, rowWord } from "./rowsta
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
-import { Panel } from "./Panel.tsx";
+import { cronText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
@@ -5733,6 +5733,43 @@ export function App() {
       onSwitchAccount={() => setAccounts(true)}
       top={(() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
+        const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
+        const firstJob = activeSched[0];
+        const firstJobName = firstJob ? firstJob.title || schedTitle(firstJob.prompt) : "";
+        const schedStrip = firstJob ? (
+          <div className="sched-strip" role="status">
+            <div className="sched-strip-main">
+              <I.repeat />
+              <span className="sched-strip-text">
+                {activeSched.length === 1
+                  ? tr("Running on a schedule: {job} ({when}) · keeps running even if archived", { job: firstJobName, when: cronText(firstJob.cron) })
+                  : tr("{n} active scheduled jobs ({job} +{more}) · keep running even if archived", { n: activeSched.length, job: firstJobName, more: activeSched.length - 1 })}
+              </span>
+            </div>
+            <div className="sched-strip-acts">
+              {!panel && (
+                <button type="button" className="sched-strip-btn" onClick={() => setPanel(true)}>
+                  {tr("Details")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="sched-strip-btn stop"
+                disabled={!isMine(task)}
+                data-tip={tr("Stop all scheduled runs on this task")}
+                onClick={() =>
+                  !denied(task, "schedule") &&
+                  void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
+                    () => flash(tr("Workflow ended.")),
+                    (e) => flash((e as Error).message),
+                  )
+                }
+              >
+                {tr("Stop schedule")}
+              </button>
+            </div>
+          </div>
+        ) : null;
         const tabs = mainTask && sideTabs.length > 0 && (
           <SideTabs
             main={mainTask}
@@ -5743,9 +5780,10 @@ export function App() {
             onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
           />
         );
-        return b || tabs ? (
+        return b || schedStrip || tabs ? (
           <>
             {b && <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {schedStrip}
             {tabs}
           </>
         ) : undefined;
