@@ -3,7 +3,7 @@ import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, 
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
-import { isRetroJob, retroKit } from './retro.ts';
+import { isRetroJob, nightSignals, nightWork, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
 import { activity, type By as ActBy } from './activity.ts';
 import os from 'node:os';
@@ -5063,12 +5063,15 @@ export function tick() {
     // One run at a time: the first due job runs now. Other jobs due at the same time wait for the next free tick
     // (up to 2 h) while this task's own scheduled run is going; busy for another reason, they are skipped.
     const job = due[0];
+    const lastRun = job.lastRunAt ?? undefined;
     const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
     const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (!job.gate) {
       bumpTally(t.id, job.id, 'checks');
+      // Nightly care on a quiet night (nothing new, no open failure, the update fine): no model call (retro.ts).
+      if (quietNight(t, job, lastRun, now)) continue;
       startRun(t.id, job, '');
       continue;
     }
@@ -5091,6 +5094,21 @@ export function runJobNow(taskId: string, jobId: string): string | null {
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: Date.now() } : j)) } });
   startRun(t.id, job, `\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
   return null;
+}
+
+/** A nightly care job with nothing to do tonight: counted as a skip, like a gate that said no. */
+function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now: number): boolean {
+  if (!isRetroJob(job.prompt) || !careForJob(job.prompt, t.owner ?? null) || process.env.TASKDESK_NIGHTLY_ALWAYS === '1') return false;
+  try {
+    if (nightWork(nightSignals(t.owner ?? null, lastRun, now), now)) return false;
+  } catch (e) {
+    console.error(`nightly: ${t.id}:`, (e as Error).message);
+    return false;
+  }
+  const cur = getTask(t.id)?.workflow;
+  // lastRunAt stays the last real run: the next night looks back to it, so nothing in between is missed.
+  if (cur) updateTask(t.id, { workflow: { jobs: cur.jobs.map((j) => (j.id === job.id ? { ...j, lastRunAt: lastRun, lastCheckAt: now, skips: (j.skips ?? 0) + 1 } : j)) } });
+  return true;
 }
 
 /** Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): no run now. A question

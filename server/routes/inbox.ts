@@ -42,6 +42,7 @@ import { threadOfTask, addSource, autoOf, rulesOf, setRules, setSplits, findThre
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
+import { isAutoAddress } from '../../kit/lib/inboxsync.mjs';
 import { send, stop } from '../runner.ts';
 import { imageLinks, imagePath } from '../mailimg.ts';
 import { slackForView } from '../slackview.ts';
@@ -296,7 +297,7 @@ export function register(router: Router) {
       if (parts[2] === 'contacts' && parts.length === 3 && method === 'GET') {
         const d = readInbox(person);
         const mail = new Set(d.sources.filter((x) => x.channel === 'email').map((x) => x.id));
-        return json(res, 200, { contacts: contactsOf(d.threads.filter((t) => mail.has(t.source)), d.sources.map((x) => x.account)) });
+        return json(res, 200, { contacts: contactsOf(d.threads.filter((t) => mail.has(t.source)), d.sources.map((x) => x.account), 500, isAutoAddress) });
       }
       if (parts[2] === 'compose' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person sends a new mail (their own Send in New mail).' });
@@ -311,7 +312,7 @@ export function register(router: Router) {
       if (parts[2] === 'sources') {
         if (parts.length === 3 && method === 'POST') {
           const { source, created } = addSource(person, await readBody(req));
-          const studying = created && (await study(person, source));
+          const studying = created && autoOf(person).on && (await study(person, source));
           // Its first messages come in at once when the person added it (an agent's channel waits for the next run).
           if (created && by !== 'agent') void syncPerson(person, research);
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
