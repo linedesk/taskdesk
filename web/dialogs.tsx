@@ -167,7 +167,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
-    ['⌥⇧R', 'Preview: restart its dev server (.claude/launch.json)'],
+    ['⌥⇧R', 'Preview: restart its dev server'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
@@ -899,10 +899,7 @@ export function AccountSwitch({
               const wins = p.ready ? providerWins(p.usage) : [];
               const limit = p.ready ? providerLimit(p) : null;
               const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
-              // The model count, unless the status line says it already ("Signed in · 3 models").
-              const count = models.filter((m) => m.provider === p.id).length;
               const sub = p.name !== kindLabel && kindLabel ? tr(kindLabel) : '';
-              const statusLine = [serverText(p.status), count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
               const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
               const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
               const items: Item[] = [
@@ -932,7 +929,7 @@ export function AccountSwitch({
                     </>
                   }
                   sub={[p.email, sub].filter(Boolean).join(' · ')}
-                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : statusLine}
+                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
                   noteBad={!p.ready && !checkingIds.includes(p.id)}
                   bars={removing !== p.id && <WinBars wins={wins} />}
                   keys={[

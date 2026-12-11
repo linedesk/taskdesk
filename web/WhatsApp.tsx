@@ -28,41 +28,52 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
   const [byCode, setByCode] = useState(false);
   const [add, setAdd] = useState("");
   const live = useRef(true);
+  const reqSeq = useRef(0);
+  const inFlight = useRef(false);
 
   const load = useCallback(
-    () =>
-      api
+    (force = true) => {
+      if (!force && inFlight.current) return;
+      const seq = ++reqSeq.current;
+      inFlight.current = true;
+      return api
         .whatsappStatus()
         .then((s) => {
-          if (!live.current) return;
+          if (!live.current || seq !== reqSeq.current) return;
           setSt((old) => {
             if (old && old.state !== "connected" && s.state === "connected") onChanged();
             return s;
           });
         })
-        .catch((e) => live.current && setError((e as Error).message)),
+        .catch((e) => live.current && seq === reqSeq.current && setError((e as Error).message))
+        .finally(() => {
+          if (seq === reqSeq.current) inFlight.current = false;
+        });
+    },
     [onChanged],
   );
   useEffect(() => {
     live.current = true;
-    void load();
+    void load(true);
     return () => {
       live.current = false;
     };
   }, [load]);
   // While a link waits for the scan (or reconnects), look again every 2 s.
+  const polling = st?.state === "linking" || st?.state === "connecting";
   useEffect(() => {
-    if (!st || (st.state !== "linking" && st.state !== "connecting")) return;
-    const t = setInterval(() => void load(), 2000);
+    if (!polling) return;
+    const t = setInterval(() => void load(false), 2000);
     return () => clearInterval(t);
-  }, [st, load]);
+  }, [polling, load]);
 
   const run = (p: Promise<WhatsAppStatus>, done?: string) => {
     setBusy(true);
     setError("");
+    const seq = ++reqSeq.current;
     return p
       .then((s) => {
-        setSt(s);
+        if (seq === reqSeq.current) setSt(s);
         onChanged();
         if (done) flash(done);
         return true;

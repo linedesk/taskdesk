@@ -173,22 +173,33 @@ export function Onboarding({
   // Server-wide setup (/etc/taskdesk/env) is the admin's; an older server without caps: as before.
   const admin = setup?.caps?.admin !== false;
 
-  const load = useCallback(() => {
+  const setupSeq = useRef(0);
+  const setupInFlight = useRef(false);
+  const load = useCallback((force = true) => {
+    if (!force && setupInFlight.current) return;
+    const seq = ++setupSeq.current;
+    setupInFlight.current = true;
     api
       .setup()
-      .then((s) => setSetup(s))
-      .catch(() => {});
+      .then((s) => {
+        if (seq === setupSeq.current) setSetup(s);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (seq === setupSeq.current) setupInFlight.current = false;
+      });
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => load(true), [load]);
   // On the agent connection: check again every few seconds, so the tour goes on once a model is connected.
   useEffect(() => {
     if (screen !== 'model') return;
-    load();
-    const t = setInterval(load, 3000);
-    window.addEventListener('focus', load);
+    load(true);
+    const t = setInterval(() => load(false), 3000);
+    const onFocus = () => load(true);
+    window.addEventListener('focus', onFocus);
     return () => {
       clearInterval(t);
-      window.removeEventListener('focus', load);
+      window.removeEventListener('focus', onFocus);
     };
   }, [screen, load]);
   const ready = modelReady(setup);
