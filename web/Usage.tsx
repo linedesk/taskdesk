@@ -137,9 +137,9 @@ function Limits({ onAccounts }: { onAccounts: () => void }) {
       ))}
       {!accounts.length && (
         <div className="mrow ubar-row">
-          <span className="muted">{all.some((x) => x.expired) ? tr("The Claude login expired. Sign in again to see the limits.") : tr("No Claude account is connected yet.")}</span>
+          <span className="muted">{all.some((x) => x.expired) ? tr("The Claude login expired. Sign in again to see the limits.") : all.length ? tr("Usage shows after its first session") : tr("No Claude account is connected yet.")}</span>
           <span className="mrow-fill" />
-          <Button variant="ghost" size="sm" onClick={onAccounts} data-tip={tr("AI models · ⇧A")}>
+          <Button variant="ghost" size="sm" onClick={onAccounts} tip={tr("AI models · ⇧A")}>
             {tr("AI models")}
           </Button>
         </div>
