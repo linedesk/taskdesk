@@ -55,7 +55,7 @@ import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, hasClaudeAccount, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
-import { NO_MODEL_TEXT, loginFailure } from './loginfail.ts';
+import { NO_MODEL_TEXT, loginFailure, removedProviderText } from './loginfail.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
@@ -130,6 +130,8 @@ type TurnOutcome = {
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
   codexSignedOut?: boolean;
+  /** The task's saved provider was removed from Settings › AI models: waits for another model instead of an error (#1369). */
+  providerRemoved?: boolean;
   /** The account hit its usage limit: the text Claude Code showed, and when it resets (ms), if known. */
   limit: { text: string; resetsAt: number | null; /** a limit of one model or extra usage only: the account itself is not limited */ partial?: boolean; /** another provider's sign-in expired (not a quota): moves on like a limit */ signedOut?: boolean } | null;
 };
@@ -967,10 +969,13 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
   return owner ? ownerSession(p, model, owner.id) : null;
 }
 
+/** Whether this task's saved provider was removed from Settings › AI models (getProvider would fall back to Claude). */
+const isProviderRemoved = (task: Pick<Task, 'provider'>) => !!task.provider && getProvider(task.provider).id !== task.provider;
+
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
   const p = getProvider(task.provider);
-  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘K → Change the model of this task.`);
+  if (task.provider && p.id !== task.provider) throw new Error(removedProviderText(task.provider, true));
   return p;
 }
 
@@ -1370,7 +1375,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   });
   const fromPerson = by === 'person' && !redelivered;
   // Automatic (modelroute.ts): the start pick (subscription and model) before the first turn; "use opus" moves up.
-  if (task.route && subscriptionOf(getProvider(task.provider), task.owner ?? null)) {
+  if (task.route && !isProviderRemoved(task) && subscriptionOf(getProvider(task.provider), task.owner ?? null)) {
     if (task.route.pick === 'pending') await routeStart(task.id, text);
     else if (fromPerson) {
       const why = upgradeReason(task.route, { personText: text });
@@ -1401,7 +1406,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // session starts (`unreadTurn`).
   let own = task.incognito ? text : text + note + keptText;
   const provider = getProvider(task.provider);
-  const removed = !!task.provider && provider.id !== task.provider;
+  const removed = isProviderRemoved(task);
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
   // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did.
   if (resumeCard && engineOf(provider) === 'claude') updateTask(task.id, { freshRun: cards, freshCards: null });
@@ -1492,6 +1497,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new')}\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
+    if (isProviderRemoved(task)) run.outcome.providerRemoved = true;
     providerOf(task);
     const place = placeOf(task);
     if (task.incognito) {
@@ -1557,8 +1563,8 @@ function taskOwner(task: Pick<Task, 'id' | 'owner'>): Person {
 /** The error of a turn that found no usable Claude account: the task waits like at a usage limit (afterTurn). */
 const NO_ACCOUNT = 'has no Claude account Taskdesk can use (⇧A).';
 
-/** The turn ended before any session started because no account was usable: the agent read none of its messages. */
-const unreadTurn = (outcome: TurnOutcome) => !outcome.aborted && !!outcome.error?.endsWith(NO_ACCOUNT);
+/** The turn ended before any session started (no usable account, or its provider was removed): the agent read none of its messages. */
+const unreadTurn = (outcome: TurnOutcome) => !outcome.aborted && (!!outcome.error?.endsWith(NO_ACCOUNT) || !!outcome.providerRemoved);
 
 /** Messages no session read: the next turn of the task hands them to the agent before its own message (runTurn). */
 function keepUnread(taskId: string, msgs: Pushed[]) {
@@ -3295,7 +3301,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (unreadTurn(outcome)) keepUnread(taskId, [...(run.first ? [run.first] : []), ...pending]);
   if (pending.length && (outcome.aborted || outcome.error)) run.inbox.settle();
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
-  if (outcome.error && getTask(taskId)?.resumeAt) {
+  if (outcome.error && !outcome.providerRemoved && getTask(taskId)?.resumeAt) {
     updateTask(taskId, { resumeAt: null });
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
@@ -3307,6 +3313,17 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.aborted) {
     stoppedRow(taskId);
     updateTask(taskId, { status: 'input', pending: 'stopped' });
+    return;
+  }
+  // The task's saved provider was removed from Settings › AI models (#1369): a setup state, not an error or Taskdesk
+  // bug. Never fall back to Claude quietly; wait like a task with no model connected so the person can connect or pick one.
+  if (outcome.providerRemoved) {
+    crashTries.delete(taskId);
+    const owner = task.owner ?? null;
+    const anyModel = listProviders().some((p) => looksReady(p, owner));
+    addEvent(taskId, { kind: 'status', text: removedProviderText(task.provider!, anyModel) });
+    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: null, limitLogin: false, limitNoModel: true });
+    run.keepFresh = true;
     return;
   }
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
@@ -4907,7 +4924,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     const same = (t.provider || 'claude') === p.id;
     if (!same && !move) continue;
     // Off a subscription because of the limit: back to it later (returnFromLimit).
-    const from = same ? null : backOf(t, getProvider(t.provider), p);
+    const from = same || t.limitNoModel || isProviderRemoved(t) ? null : backOf(t, getProvider(t.provider), p);
     // An automatic task on OpenRouter gets the open model of its tier (openmodels.ts): simple work the cheap one.
     const model = !same && t.route && p.kind === 'openrouter' ? openModel(t.route.pick === 'sonnet' ? 'cheap' : 'best') : to.model;
     updateTask(t.id, { limitResetsAt: null, ...(same ? {} : { provider: p.id, model, limitFrom: from }) });
@@ -4924,7 +4941,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
 export function resumeOnServerAccount(): number {
   if (!isServer() || !autoSwitchOn() || !serverAccountReady()) return 0;
   returnFromLimit();
-  if (!listTasks().some((t) => t.pending === 'limit' && t.status !== 'archived' && !running.has(t.id) && getProvider(t.provider).kind === 'claude')) return 0;
+  if (!listTasks().some((t) => t.pending === 'limit' && t.status !== 'archived' && !running.has(t.id) && !isProviderRemoved(t) && getProvider(t.provider).kind === 'claude')) return 0;
   return resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Taskdesk can go on with a Claude account again (another account, or the limit is over). Continue where you stopped.', true);
 }
 
@@ -4966,7 +4983,7 @@ export async function resumeOnFallback(): Promise<number> {
   if (isServer() && !autoSwitchOn()) return 0;
   let n = 0;
   for (const t of listTasks()) {
-    if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
+    if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || isProviderRemoved(t) || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
     fallbackChecking.add(t.id);
     try {
       const to = await pickSubscription(t, t.provider || 'claude');

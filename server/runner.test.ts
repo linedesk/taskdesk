@@ -170,12 +170,15 @@ test('an account its organization turned off is skipped: the task goes on with t
   assert.equal((await accounts.listAccountsFor(kimCtx)).find((a) => a.id === 'xorg')!.problem, null);
 });
 
-test('other providers are refused in multiplayer', async () => {
+test('removed provider does not run and waits with a plain hint instead of Error (#1369)', async () => {
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam' });
   await send(task.id, 'hi', 'continue');
-  // The provider is not configured here, so it is the removed-provider error; either way nothing ran.
+  // The provider is not configured here, so it waits like a task without a model; nothing ran.
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
-  assert.equal(store.getTask(task.id)!.pending, 'error');
+  assert.equal(store.getTask(task.id)!.pending, 'limit');
+  assert.equal(store.getTask(task.id)!.limitNoModel, true);
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
+  store.updateTask(task.id, { status: 'archived', pending: null });
 });
 
 test('a shared server: OpenRouter and Codex run as the owner with their own key as a secret', async () => {

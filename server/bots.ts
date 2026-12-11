@@ -276,7 +276,7 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
   const paused = jobs.find((j) => j.paused && (j.failures ?? 0) >= 3);
   const stuck =
     t.pending === 'error' ? { why: 'error', since: t.updatedAt }
-    : t.pending === 'limit' ? { why: 'usage limit', since: t.updatedAt }
+    : t.pending === 'limit' ? { why: t.limitNoModel ? 'no model' : t.limitLogin ? 'login expired' : 'usage limit', since: t.updatedAt }
     : paused ? { why: 'paused after failed runs', since: paused.paused! }
     : null;
   return {

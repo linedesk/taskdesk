@@ -250,6 +250,12 @@ test('statsOf: a routine paused by hand is not stuck; one paused after failed ru
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck, null);
   store.updateTask(t.id, { workflow: { jobs: [{ ...job, failures: 3 }] } });
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'paused after failed runs');
+  store.updateTask(t.id, { pending: 'limit', limitNoModel: true, limitLogin: false });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'no model');
+  store.updateTask(t.id, { pending: 'limit', limitNoModel: false, limitLogin: true });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'login expired');
+  store.updateTask(t.id, { pending: 'limit', limitNoModel: false, limitLogin: false });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'usage limit');
 });
 
 test('raisesBudget: agents change everything but raising the budget', () => {

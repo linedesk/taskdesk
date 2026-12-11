@@ -231,6 +231,9 @@ export const DE_CHAT: Record<string, string> = {
   'Continue on {name}': 'Mit {name} weitermachen',
   'Sign in again': 'Erneut anmelden',
   'Connect a model': 'Modell verbinden',
+  'Pick another model': 'Anderes Modell wählen',
+  'The provider "{provider}" of this task was removed. Pick another model to go on.':
+    'Der Anbieter „{provider}“ dieser Aufgabe wurde entfernt. Wähle ein anderes Modell, um weiterzumachen.',
   'No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.':
     'Noch ist kein KI-Modell verbunden. Verbinde eins (ein Claude-Konto, Codex, OpenRouter oder ein lokales Modell), dann antworte, damit es weitergeht.',
   'Switch account': 'Konto wechseln',

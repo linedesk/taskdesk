@@ -72,3 +72,79 @@ test('the model connected after that: the task goes on without a word about a us
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
   }
 });
+
+test('removed provider with no other model connected: plain hint, no Error state and no bug report card (#1369)', async () => {
+  const { statsOf, botFrom } = await import('./bots.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, provider: 'openrouter', model: 'z-ai/glm-5.4', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const b = botFrom({ name: 'Helper', job: 'j' }, null, task.id);
+  assert.ok(!('error' in b));
+  if (!('error' in b)) store.updateTask(task.id, { bot: b });
+  await send(task.id, 'still there?', 'continue', 'person', undefined, { person: 'sam' });
+  const after = store.getTask(task.id)!;
+  const events = store.getEvents(task.id);
+  assert.equal(after.status, 'input');
+  assert.equal(after.pending, 'limit', 'waits like no model connected, not Error');
+  assert.equal(after.limitNoModel, true);
+  assert.ok(!after.limitLogin);
+  assert.equal(after.provider, 'openrouter', 'never falls back to Claude quietly');
+  assert.equal(events.filter((e) => e.kind === 'error').length, 0, 'no red error event');
+  assert.equal(events.filter((e) => e.kind === 'ask' && e.proposal?.kind === 'bug').length, 0, 'no bug report offer card');
+  const said = events.filter((e) => e.kind === 'status').map((e) => (e.kind === 'status' ? e.text : '')).join('\n');
+  assert.match(said, /The provider "openrouter" of this task was removed\./);
+  assert.match(said, /Settings › AI models \(⇧A\)/);
+  assert.doesNotMatch(said, /usage limit|usage cap|all limited/i);
+  assert.ok((after.unread ?? []).some((u) => u.text.includes('still there?')), 'reply is kept for the next turn');
+  assert.equal(statsOf(after, events, 0).stuck?.why, 'no model', 'a Bot shows no model instead of Stuck: error');
+  assert.ok(!fs.existsSync(path.join(log, 'started')), 'no session started');
+
+  // Reconnecting another provider and moving the task resumes it cleanly without limitFrom or "usage limit".
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'or-new', kind: 'openrouter', name: 'OpenRouter', baseUrl: 'http://127.0.0.1:9', key: 'OPENROUTER_API_KEY', models: ['z-ai/glm-5.4'] },
+  ]));
+  try {
+    const { resumeLimited } = await import('./runner.ts');
+    assert.ok(resumeLimited({ provider: 'or-new', model: 'z-ai/glm-5.4' }, true) >= 1);
+    assert.equal(store.getTask(task.id)!.provider, 'or-new');
+    assert.equal(store.getTask(task.id)!.limitFrom ?? null, null, 'a removed provider never sets limitFrom');
+    const notes = () => store.getEvents(task.id).filter((e) => e.kind === 'user' && e.by === 'system').map((e) => (e.kind === 'user' ? e.text : '')).join('\n');
+    for (let i = 0; i < 100 && !notes(); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.match(notes(), /moved this task to OpenRouter\. Continue where you stopped\./);
+    assert.doesNotMatch(notes(), /usage limit/i);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    store.updateTask(task.id, { status: 'archived', pending: null });
+  }
+});
+
+test('removed provider while another model is connected: plain pick-another-model hint, never auto-falls back (#1369)', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'ollama', kind: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434', models: ['qwen3'] },
+  ]));
+  const task = store.createTask({ prompt: 'p', cwd: work, provider: 'openrouter', model: 'z-ai/glm-5.4', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  try {
+    await send(task.id, 'continue please', 'continue', 'person', undefined, { person: 'sam' });
+    const after = store.getTask(task.id)!;
+    const events = store.getEvents(task.id);
+    assert.equal(after.status, 'input');
+    assert.equal(after.pending, 'limit');
+    assert.equal(after.limitNoModel, true);
+    assert.equal(after.provider, 'openrouter');
+    assert.equal(events.filter((e) => e.kind === 'error').length, 0, 'no red error event');
+    assert.equal(events.filter((e) => e.kind === 'ask' && e.proposal?.kind === 'bug').length, 0, 'no bug report offer card');
+    const said = events.filter((e) => e.kind === 'status').map((e) => (e.kind === 'status' ? e.text : '')).join('\n');
+    assert.match(said, /The provider "openrouter" of this task was removed\. Pick another model: ⌘K → Change the model of this task\./);
+
+    // Background subscription fallback never moves a removed-provider task behind the person's back.
+    fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+      { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+    ]));
+    process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+    const { resumeOnFallback } = await import('./runner.ts');
+    assert.equal(await resumeOnFallback(), 0);
+    assert.equal(store.getTask(task.id)!.provider, 'openrouter', 'still on removed provider until the person picks one');
+  } finally {
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    store.updateTask(task.id, { status: 'archived', pending: null });
+  }
+});

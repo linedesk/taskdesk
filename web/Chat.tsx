@@ -1612,6 +1612,9 @@ export function Chat(props: {
     () => providers.find((p) => p.id === (task.provider || "claude"))?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
   );
+  const providerGone = !!task.provider && task.provider !== "claude" && providers.length > 0 && !providers.some((p) => p.id === task.provider);
+  const anyReadyModel = useMemo(() => providers.some((p) => p.ready), [providers]);
+  const pickAnotherModel = providerGone && anyReadyModel && canDo(task, "model");
   const [draft, setDraft] = useState(() => {
     try {
       return localStorage.getItem(`draft:${task.id}`) ?? "";
@@ -2838,7 +2841,9 @@ export function Chat(props: {
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
               <span>
-                {task.limitNoModel
+                {providerGone && anyReadyModel
+                  ? tr('The provider "{provider}" of this task was removed. Pick another model to go on.', { provider: currentProviderName })
+                  : task.limitNoModel
                   ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
                   : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
@@ -2860,7 +2865,7 @@ export function Chat(props: {
                       onClick={() => {
                         setSwitchingTo(p.id);
                         const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
-                        record(tr("Switched to {name}", { name: p.name ?? p.id }), () => api.setModel(task.id, was.provider, was.model));
+                        if (!providerGone) record(tr("Switched to {name}", { name: p.name ?? p.id }), () => api.setModel(task.id, was.provider, was.model));
                         void api.setModel(task.id, p.id, "").catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);
@@ -2875,10 +2880,17 @@ export function Chat(props: {
                   type="button"
                   className={fallbackOffers.length > 0 ? "btn" : "btn primary"}
                   disabled={switchingTo !== null}
-                  onClick={props.onSwitchAccount}
+                  data-tip={pickAnotherModel ? tr("Change the model of this task · ⌘K → Model") : undefined}
+                  onClick={pickAnotherModel ? () => window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: "model" })) : props.onSwitchAccount}
                 >
-                  {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
-                  <kbd>⇧A</kbd>
+                  {pickAnotherModel ? (
+                    tr("Pick another model")
+                  ) : (
+                    <>
+                      {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
+                      <kbd>⇧A</kbd>
+                    </>
+                  )}
                 </button>
               </div>
             </div>

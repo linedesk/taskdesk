@@ -15,6 +15,12 @@ export type LoginFailure = {
 export const NO_MODEL_TEXT =
   'No AI model is connected yet. Connect one in Settings › AI models (⇧A): a Claude account, Codex, OpenRouter or a local model. Then reply to go on.';
 
+/** What a task says when its saved provider was removed from Settings › AI models (#1369): a setup state, not a bug. */
+export function removedProviderText(provider: string, hasOtherModel: boolean): string {
+  if (hasOtherModel) return `The provider "${provider}" of this task was removed. Pick another model: ⌘K → Change the model of this task.`;
+  return `The provider "${provider}" of this task was removed. Connect a model in Settings › AI models (⇧A): a Claude account, Codex, OpenRouter or a local model. Then reply to go on.`;
+}
+
 /** `server`: this runs on a Taskdesk server; `configured`: the task's person has a usable Claude login (`claudeConfigured`). */
 export function loginFailure(server: boolean, configured: boolean): LoginFailure {
   if (!configured) return { text: NO_MODEL_TEXT, login: false, noModel: true };
