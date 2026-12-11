@@ -261,9 +261,6 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       pending.current = true;
     }
   };
-  useEffect(() => {
-    onFail?.(!!failed);
-  }, [failed, onFail]);
 
   // The element picker (picker.ts): P or the pointer button; a click in the page puts the element into the reply box.
   // Each run has its number: a page that navigates away mid-pick never answers, and a late answer of an old run is dropped.
@@ -503,8 +500,10 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const goRef = useRef(go);
   goRef.current = go;
 
-  // The dev server this page belongs to (the task's .claude/launch.json, server/devservers.ts): Taskdesk starts and
-  // restarts it in one click. Looked up again when the page fails, so a launch.json written since counts.
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Taskdesk starts and
+  // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
   const [dev, setDev] = useState<DevServer | null>(null);
   const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
   const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
@@ -516,7 +515,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     return () => {
       gone = true;
     };
-  }, [taskId, preview.url, framed, shown, failed !== ""]);
+  }, [taskId, preview.url, framed, shown, failed !== "", !!hidden]);
   const runDev = async (kind: "start" | "restart") => {
     if (!dev || devBusy) return;
     setDevBusy(kind);
@@ -525,6 +524,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       const r = kind === "start" ? await api.devServerStart(taskId, dev.name) : await api.devServerRestart(taskId, dev.name);
       if (r.ok) {
         setFailed("");
+        setDev((d) => (d ? { ...d, running: true, url: r.url ?? d.url, port: r.port ?? d.port } : d));
         let moved = false;
         if (r.url && r.url !== preview.url && PREVIEW_OK.test(r.url)) {
           try {
@@ -542,6 +542,23 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       setDevBusy("");
     }
   };
+  const dead = Boolean(failed || (dev && !dev.running));
+  useEffect(() => {
+    onFail?.(dead);
+  }, [dead, onFail]);
+  // Returning to a chat whose preview failed to load (e.g. brief offline/reconnect): try reloading once automatically.
+  const wasHidden = useRef(!!hidden);
+  useEffect(() => {
+    const entered = wasHidden.current && !hidden;
+    wasHidden.current = !!hidden;
+    if (entered && shown && dead) reloadRef.current();
+  }, [hidden, shown, dead]);
+  useEffect(() => {
+    if (hidden || !shown || !dead) return;
+    const onOnline = () => reloadRef.current();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [hidden, shown, dead]);
   const runDevRef = useRef(runDev);
   runDevRef.current = runDev;
   useEffect(() => {
@@ -718,9 +735,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {tr("Signed in with Chrome profile “{name}”.", { name: done })}
         </div>
       )}
-      {shown && failed && (() => {
-        // The page did not load: an empty state in the pane's place (the webview stays mounted, hidden, so Try again works).
-        const why = previewFailure(preview.url, failed);
+      {shown && dead && (() => {
+        // The page did not load (or its configured dev server is stopped): an empty state in the pane's place.
+        const why = failed ? previewFailure(preview.url, failed) : "stopped";
         const where = previewAddress(preview.url);
         return (
           <Empty
@@ -746,8 +763,8 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
                         {tr("Ask the agent to fix it")}
                       </Button>
                     ) : (
-                      <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
-                        {tr("Try again")}
+                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                        {tr("Ask the agent to start it")}
                       </Button>
                     )}
                   </div>
@@ -755,9 +772,6 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
                   <div className="preview-dead-row">
                     <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
                       {tr("Ask the agent to start it")}
-                    </Button>
-                    <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
-                      {tr("Try again")}
                     </Button>
                   </div>
                 )}
@@ -767,12 +781,12 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
               </>
             }
           >
-            {dev
-              ? tr("It is the dev server “{name}” of this task's .claude/launch.json. Taskdesk can start it for you.", { name: dev.name })
-              : <>
-                  {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
-                  {why === "local" && tr("Is its server still running?")}
-                </>}
+            {!dev && (
+              <>
+                {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+                {why === "local" && tr("Is its server still running?")}
+              </>
+            )}
             {where && (
               <span className="preview-dead-addr" title={preview.url}>
                 <Dot tone="warn" size="sm" />
@@ -814,7 +828,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         src: preview.url,
         partition: "persist:claude",
         allowpopups: "true",
-        className: failed ? "preview-view is-dead" : "preview-view",
+        className: dead ? "preview-view is-dead" : "preview-view",
       })}
     </aside>
   );

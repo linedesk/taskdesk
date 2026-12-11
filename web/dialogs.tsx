@@ -167,7 +167,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
-    ['⌥⇧R', 'Preview: restart its dev server (.claude/launch.json)'],
+    ['⌥⇧R', 'Preview: restart its dev server'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
