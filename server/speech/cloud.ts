@@ -71,9 +71,10 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
     // Gemini has no transcription endpoint: the audio goes into one generateContent call with an instruction to write
     // down exactly what is said (the clean-up runs after it, as for every engine). Thinking off: a transcript is no task.
     const lang = language === 'auto' ? '' : ` The speech is in ${language === 'de' ? 'German' : language === 'en' ? 'English' : language}.`;
+    const mixed = language === 'en' ? '' : ' Keep English words, technical terms, and product names in English when mixed into another language.';
     const words = terms.length ? ` Names and terms the speaker uses: ${terms.join(', ').slice(0, 800)}.` : '';
     const body = {
-      contents: [{ role: 'user', parts: [{ text: `Transcribe this audio verbatim. Reply with the transcript only, no comments; reply with nothing when no one speaks.${lang}${words}` }, { inline_data: { mime_type: 'audio/wav', data: wav.toString('base64') } }] }],
+      contents: [{ role: 'user', parts: [{ text: `Transcribe this audio verbatim. Reply with the transcript only, no comments; reply with nothing when no one speaks.${lang}${mixed}${words}` }, { inline_data: { mime_type: 'audio/wav', data: wav.toString('base64') } }] }],
       generationConfig: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } },
     };
     return {

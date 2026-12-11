@@ -3,7 +3,7 @@ import { DONE_WINDOWS, doneWindowOf } from '../../web/issues.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { NAME_RULE, favoritesOf, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, sidebarOf, useMacOf } from '../settings.ts';
+import { NAME_RULE, favoritesOf, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, sidebarOf, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
@@ -112,6 +112,14 @@ export function register(router: Router) {
         if (typeof body.useMac === 'string' && Object.keys(body).length === 1) {
           if (!['off', 'busy', 'prefer'].includes(body.useMac)) return json(res, 400, { error: 'useMac must be off, busy or prefer' });
           return json(res, 200, saveSettings({ useMac: useMacOf(body.useMac) }));
+        }
+        // How many tasks may work on the person's computer at once (placement.ts) is each person's own too.
+        if (body.macTasks !== undefined && Object.keys(body).length === 1) {
+          const n = body.macTasks;
+          if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < MAC_TASKS.min || n > MAC_TASKS.max)) {
+            return json(res, 400, { error: `macTasks must be a whole number from ${MAC_TASKS.min} to ${MAC_TASKS.max}, or null for no limit` });
+          }
+          return json(res, 200, saveSettings({ macTasks: n }));
         }
         // Which memory the agents use (memory.ts) is each person's own too; their agents may change it.
         if (typeof body.memory === 'string' && Object.keys(body).length === 1) {
