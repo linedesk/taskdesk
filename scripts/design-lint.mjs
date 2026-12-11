@@ -22,6 +22,8 @@
 //                   clicks to its control); put the text next to it and name it with ariaLabel
 //   control-raw     a native <input> (text-like), <textarea>, <select>, <details> or a hand-made scrim outside the
 //                   shared parts: use Input, Textarea, Select, Collapsible, Dialog (web/ui.tsx, web/components/ui/)
+//   spinner         a turning spinner (a keyframe to rotate(360deg), a `spin` class): waiting is a shimmer
+//                   (Skeleton, Shimmer, <Button busy>; web/css/motion.css)
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -141,6 +143,7 @@ export function lintText(file, text, defined = null) {
       const z = /(?:^|[;{\s])z-index\s*:\s*(-?\d+)/.exec(l)
       if (z && Math.abs(Number(z[1])) >= 10) hit('z-index-raw', i)
       if (/(?:^|[;{\s])all\s*:\s*unset/.test(l)) hit('css-unset', i)
+      if (/rotate\(\s*(?:360deg|1turn)\s*\)/.test(l)) hit('spinner', i)
       // Every selector of the rule on this line that hovers a toggle must leave the pressed state out.
       const sel = /^([^{}]*)\{/.exec(l)?.[1]
       if (sel && sel.split(',').some((x) => /(?:\.chip-btn|\[aria-pressed\])[^\s,>+~]*:hover/.test(x) && !/:not\((?:\.on|\[aria-pressed=["']?true["']?\]|\[data-state=["']?on["']?\])\)/.test(x) && !/(?:\.on|\[aria-pressed=["']?true["']?\]|\[data-state=["']?on["']?\])(?![\w-])/.test(x.replace(/:not\([^)]*\)/g, '')))) hit('toggle-hover', i)
@@ -153,6 +156,7 @@ export function lintText(file, text, defined = null) {
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
+      if (/className=["'`{][^"'`}]*\bspin\b/.test(l) || /<Spinner\b/.test(l)) hit('spinner', i)
       // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
       if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)

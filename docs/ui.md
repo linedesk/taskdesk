@@ -29,6 +29,17 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
 6. **Type.** Only the sizes of the type scale (`--fs-*`). Page titles `--fs-2xl`, group titles `--fs-lg`, body
    `--fs-md`, meta `--fs-sm`.
 
+7. **Loading and motion.** One system (`web/css/motion.css`, tokens `--dur-fast`, `--dur`, `--dur-slow`, `--ease`):
+   - Waiting is a shimmer, never a spinner or bouncing dots: `Skeleton` / `SkeletonRows` while content loads (the
+     shape of what comes), `Shimmer` for a line that waits ("Checking the code…"), `<Button busy>` while a click is
+     answered (its label shimmers, its size stays). A running step's label shimmers (tool rows, the working line).
+   - Coming in: `td-enter` (fade and a 4 px rise) for what appears (toasts, banners, cards, new rows); `td-pop` (fade
+     and scale from 95 %) for what opens over the page, the same as the shadcn overlays. Going: a short fade.
+   - Hover and press change colour only. `prefers-reduced-motion` stops all of it. Determinate progress stays a
+     `Progress` bar. Lint: `spinner`.
+8. **Keycaps.** `<Kbd>`: on the Mac the modifiers are drawn glyphs (⇧ ⌘ ⌥ ⌃ ↵ ⌫ ⇥ and the arrows,
+   `web/ui/keycap.ts`), elsewhere the words ("Ctrl+Shift+K"). Never a raw `<kbd>`.
+
 A new page or component follows these rules from its first version; screenshots of every UI change (light and dark)
 go into its PR.
 
