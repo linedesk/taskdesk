@@ -25,6 +25,7 @@ on:
       - 'web/voicebubble.cases.json'
       - 'web/serverinfo.cases.json'
       - 'web/care.cases.json'
+      - 'web/location.cases.json'
       - 'web/sharetargets.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'

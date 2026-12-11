@@ -89,6 +89,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" }, // i18n-ignore
   { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
   { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
+  { section: "behavior", label: "Location sharing", words: "location gps where am i place position phone city map travel privacy" }, // i18n-ignore
+  { section: "behavior", label: "Last shared", group: "Location sharing", words: "location position place age" }, // i18n-ignore
   { section: "voice", label: "Voice", words: "speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
   { section: "voice", label: "Transcribe with", words: "engine local model apple speech openai openrouter xai grok elevenlabs custom whisper server cloud off download parakeet canary api key add change check" }, // i18n-ignore
   { section: "voice", label: "Silence filtering", words: "vad voice activity silero noise hallucination" }, // i18n-ignore

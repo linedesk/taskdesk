@@ -574,6 +574,24 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     void send(task.id, `${userName()} approved your budget: now $${p.usd}/month.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
+  if (p.kind === 'location') {
+    // Sharing where the person is: only the task's owner, by their own click; never an agent (it proposed it).
+    if (ctx.actor.kind === 'agent' || ctx.via || notOwner) return { status: 403, body: { error: 'Only the person whose location it is turns sharing on.' } };
+    const { locationChoice, privateToOwner, setSharing, sharingWords } = await import('../location.ts');
+    const pick = locationChoice(choice);
+    // Someone else may have written in the task since the card went up: then it stays off (the card stays open).
+    if (pick && !privateToOwner(task)) return { status: 403, body: { error: 'Other people can read this task now, so location sharing is not turned on from it.' } };
+    patchEvent(task.id, card.id, { answered: true });
+    if (!pick) {
+      activity(task.id, 'location', 'Location not shared');
+      void send(task.id, `${userName()} does not share their location now. Go on without it; do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const s = setSharing(owner, pick);
+    activity(task.id, 'location', `Location sharing on: ${sharingWords(s)}`);
+    void send(task.id, `${userName()} turned location sharing on (${sharingWords(s)}). Their phone asks them once more and then sends the position the next time the phone app is open; then the \`location\` tool has it.`, 'continue', 'system');
+    return { status: 200, body: { ok: true, location: { mode: s.mode, precision: s.precision } } };
+  }
   if (p.kind === 'mac') {
     // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac.
     if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their computer.' } };

@@ -241,6 +241,9 @@ export const AT_CLICK = [
 export const NO_STEP = [
   "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
+  // Location sharing: the web only turns it off, which deletes the last position on purpose (server/location.ts);
+  // turning it on again is the person's choice on the phone (OS permission), not an undo.
+  "setLocation",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
   // The desktop app reports its own version (Settings › General › Versions); nothing the person changed.

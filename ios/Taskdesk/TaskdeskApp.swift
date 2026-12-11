@@ -29,6 +29,8 @@ struct TaskdeskApp: App {
             Group {
                 if store.pairing == nil { PairView() } else { TaskListView() }
             }
+            // Location sharing beyond what this phone allows asks here first (LocationShare.swift).
+            .modifier(LocationAskAlert())
             .environmentObject(store)
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
@@ -76,6 +78,8 @@ struct TaskdeskApp: App {
                         ApprovalCenter.shared.start()
                     }
                     LiveText.removeOldModel()
+                    // Location sharing follows the server's state; standard updates only while the app is in front.
+                    LocationShare.shared.setForeground(true)
                     #if DEBUG
                     Dictation.runDemoIfRequested()
                     #endif
@@ -88,6 +92,8 @@ struct TaskdeskApp: App {
                         WarmNetwork.leave()
                         BackgroundRefresh.schedule()
                     }
+                    // Location sharing: standard updates stop; significant changes go on in mode "background".
+                    if p == .background { LocationShare.shared.setForeground(false) }
                 }
             }
         }

@@ -33,6 +33,7 @@ import {
 import { here, setMode } from "./mode.ts";
 import { VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { VoicePage } from "./VoiceSettings.tsx";
+import { LOCATION_EVENT, LocationShare, stopLocationSharing } from "./LocationShare.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { chime, SOUND_OFF_KEY } from "./sound.ts";
@@ -2169,6 +2170,9 @@ export function App() {
         } else if (msg.type === "settings") {
           // My settings changed (server/settings.ts): read them again, so a change made elsewhere applies at once.
           window.dispatchEvent(new Event(SETTINGS_EVENT));
+        } else if (msg.type === "location") {
+          // My location sharing was turned on or off (server/location.ts): Settings › Behavior reads it again.
+          window.dispatchEvent(new Event(LOCATION_EVENT));
         } else if (msg.type === "todos") {
           // My to-do list changed (server/todos.ts).
           window.dispatchEvent(new Event(TODOS_EVENT));
@@ -4203,6 +4207,13 @@ export function App() {
         run: toggleVoice,
       },
       {
+        id: "location-off",
+        label: tr("Location sharing: off"),
+        group: "Taskdesk",
+        hint: tr("Stop sharing where you are with your agents; the last position is gone"),
+        run: () => void stopLocationSharing(flash, tr),
+      },
+      {
         id: "bring-front",
         label: bringToFront ? tr("Bring to front when needed: off") : tr("Bring to front when needed: on"),
         group: "Taskdesk",
@@ -5284,6 +5295,7 @@ export function App() {
                 </SetRow>
               )}
             </SetGroup>
+            <LocationShare flash={flash} />
           </>
         );
       case "voice":
