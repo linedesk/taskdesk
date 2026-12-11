@@ -19,10 +19,11 @@ import { z } from 'zod';
 import { loadRows, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
-import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
+import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
@@ -1015,9 +1016,10 @@ Your folder ${cwd} is this machine's copy of ${localCwd} on the Mac: a separate 
 /** A conversation's session in the Inbox: its note (prompts.ts inboxThreadNote) with its channel's writing style. */
 function inboxAppend(task: Task): string {
   if (task.incognito || task.channel !== 'inbox') return '';
+  const d = readInbox(task.owner ?? null);
+  if (d.manager === task.id) return inboxManagerNote(ownerName(task), d.sources, d.rules);
   const t = threadOfTask(task.owner ?? null, task.id);
   if (!t) return '';
-  const d = readInbox(task.owner ?? null);
   return inboxThreadNote(ownerName(task), t, d.sources.find((s) => s.id === t.source), d.rules);
 }
 
@@ -1067,7 +1069,8 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   let task = getTask(taskId);
   if (!task) return;
   // An Inbox conversation's session the person talks to themselves becomes a task of their lists (Active).
-  if (task.channel === 'inbox' && by === 'person' && !task.listed) task = updateTask(taskId, { listed: true }) ?? task;
+  // Not the Inbox manager: a fixed Bot, shown in the Bots views (inboxmanager.ts).
+  if (task.channel === 'inbox' && by === 'person' && !task.listed && !isManagerTask(task)) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Taskdesk would say by
   // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart).
   if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;
@@ -3634,6 +3637,8 @@ async function settleTurn(taskId: string, run: Run) {
   // One conversation's session in the Inbox (inbox.ts): its result is in the thread (a draft, or what it waits for)
   // and its reasoning in its chat; no cards, no orchestrator, nothing in Needs you.
   if (task.channel === 'inbox') {
+    // The Inbox manager's round ended (inboxmanager.ts): its conversations count as looked at.
+    if (isManagerTask(task)) managerTurnEnded(task.owner ?? null);
     const t = threadOfTask(task.owner ?? null, taskId);
     if (t?.researching) markResearching(task.owner ?? null, t.id, false);
     updateTask(taskId, { status: 'input', pending: null });

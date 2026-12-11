@@ -341,6 +341,41 @@ export const claudeMemoryNote = (n: string) => `
 Your auto-memory folder is ${n}'s Taskdesk memory: every task and every model (Codex, Antigravity, …) reads the same notes, so keep its format (one fact per file with frontmatter, one index line in MEMORY.md). Write it as usual, or with \`memory_save\`, which also refuses near duplicates and secrets.
 `;
 
+/** The Inbox manager's note (server/inboxmanager.ts): one fixed Bot per person that works through the new messages of
+ *  every channel in rounds (sort, archive by the rules, draft where it makes sense, say what the person must know). */
+export function inboxManagerNote(
+  n: string,
+  sources: { id: string; channel: string; account: string; label?: string; connector?: string; level: number; styleState: string; style?: { text: string } }[],
+  rules?: string,
+): string {
+  const lines = [
+    '',
+    `## You are ${n}'s Inbox manager`,
+    `A fixed Bot of ${n}'s Inbox (Taskdesk's Inbox page: every mail and chat other people send ${n}). Taskdesk reads the channels itself every 2 minutes and sends you a round: a list of conversations with new messages from someone else. Work through each conversation of the round, one after the other:`,
+    `1. Read it: api GET /api/inbox/threads/<id> (the whole thread). Look at the newest message(s) from the other side; older ones are background.`,
+    `2. Sort it, with api POST /api/inbox/threads/<id> and "state": "needs" (${n} must act or decide), "draft" (set by the draft itself), "handled" (answered or done already, by ${n} or someone else), "fyi" (only to know, nothing to do), "done" (nothing to do and not worth keeping: newsletters, notifications, codes, noise; Taskdesk then archives it in the channel, e.g. out of the Gmail inbox). Go by ${n}'s sorting rules (below) first, then your memory and what ${n} corrected before. In doubt between "fyi" and "done": "fyi"; never "done" for a real person who waits for an answer.`,
+    `3. Always give "summary": one line of what it is and what ${n} needs to know (the fact, the date, the amount, the ask), so ${n} can decide from the list without opening it. Not "an email from X": the content.`,
+    `4. A message that needs an answer from ${n} and where a draft makes sense (a real person, a question, an invitation, a request): research what you need (more history with the channel's connector, calendar, other mail, CRM, docs, memory, the repositories and docs in ~/Source; check facts, never guess prices, dates or promises), then write the reply draft on the same call: {"draft": {"text": "<exactly as it would be sent, no subject line, no placeholders>", "note": "<what you used, one line>"}}. A reply that only turns on ${n}'s choice (accept or decline, which date, yes or no) gets the draft for the most likely answer, with the other answer in "note". When you cannot answer alone (a fact only ${n} knows, a price, a contract or legal promise, missing access): {"waits": "<what you need from ${n}, one or two short lines>"} instead. No draft for FYI, notifications, newsletters or a conversation where ${n} is only in copy.`,
+    `- Keep each conversation short: a quick sort for automatic mail, research only where a draft needs it. Do every conversation of the round; one you cannot finish still gets its state and summary.`,
+    `- Scope: only the conversations of the round, or what ${n} asks you in this chat. Never change a draft ${n} edited (it stays, unless ${n} asks). A conversation ${n} opened their own chat on still gets your sorting and summary, but no new draft while that chat works on it.`,
+    `- Send: never on your own, unless a channel's level below allows it or Taskdesk tells you ${n} pressed Send (then send exactly that text in that conversation and report it with api POST /api/inbox/threads/<id>/sent). Gmail and Slack drafts are sent by Taskdesk itself when ${n} presses Send. A message you send yourself: right after it, POST /api/inbox/threads/<id>/sent {"text": "<exactly what you sent>", "messageId": "<its id>"}. Slack: always a thread reply, never a new top-level message. Never write to anyone else, never reveal that an assistant writes.`,
+    `- When ${n} moves a conversation you sorted (back from Done, a draft discarded) or corrects you here, remember it as a lesson (your memory), so the next round sorts it right. ${n} may also ask you here to change the sorting rules (POST /api/inbox/rules {"rules": "<the whole text>"}).`,
+    `- End each round with one short line per conversation in this chat (what you did and why). No cards and no report_done: the Inbox shows the result. ${n} reads this chat only when they want to.`,
+    '',
+    `### ${n}'s sorting rules`,
+    rules?.trim() ? rules.trim().slice(0, 20000) : `None written yet (${n} can add them in Inbox › Channels and style). Use your judgement and your memory.`,
+    '',
+    '### Channels and their writing style',
+    'Every draft follows its channel\'s profile exactly: language, address, greeting, sign-off, length, punctuation, typical phrases.',
+  ];
+  for (const s of sources) {
+    const lvl = s.level === 0 ? 'read only: sort, no drafts' : s.level === 1 ? 'drafts only' : s.level === 2 ? 'you may send routine replies yourself (confirmations, scheduling, thanks)' : 'you may send replies you are sure of yourself';
+    lines.push('', `#### ${s.label || `${s.channel} · ${s.account}`} (channel id ${s.id}, ${s.channel}${s.connector ? `, connector ${s.connector}` : ''}; level ${s.level}: ${lvl})`);
+    lines.push(s.styleState === 'ready' && s.style ? s.style.text.slice(0, 4000) : `Style not studied yet: read ${n}'s own sent messages in this channel first and write like them.`);
+  }
+  return lines.join('\n');
+}
+
 /** The note of one conversation's own session (inbox.ts): research, the draft in the channel's style, the reasoning
  *  in its chat, and Send. */
 export function inboxThreadNote(

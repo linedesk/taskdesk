@@ -116,7 +116,7 @@ import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
-import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
+import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
@@ -686,6 +686,8 @@ export function App() {
   const inboxOn = featOn("inbox");
   // Undo of a held send opens its conversation again (SendTiming.tsx).
   const openInboxThread = useCallback((id: string) => go({ page: "inbox", thread: id }), [go]);
+  // The Inbox manager's gear (Bots): Inbox › Channels and style, where it is turned on and off.
+  const openInboxChannels = useCallback(() => (inboxOpensChannels(), go({ page: "inbox" })), [go]);
   const assistantOn = featOn("assistant");
   const passwordsOn = server && featOn("passwords");
   // Developer (features.ts): folders, branches, the terminal, changes, places and model details. Off for everyday use.
@@ -5779,7 +5781,7 @@ export function App() {
         );
         return b || tabs ? (
           <>
-            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
             {tabs}
           </>
         ) : undefined;
@@ -6459,7 +6461,7 @@ export function App() {
           />
           </>
         ) : botsBoard && botsShown ? (
-          <BotsBoard bots={myBots} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} />
+          <BotsBoard bots={myBots} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} onManager={openInboxChannels} />
         ) : inboxThread && inbox && !task ? (
           <div className={`ib-split ${inbox.threads.some((t) => t.id === inboxThread) ? "" : "solo"}`}>
             <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />

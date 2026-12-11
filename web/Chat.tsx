@@ -2622,8 +2622,9 @@ export function Chat(props: {
               tip={tipFor(task, "rename", tr("Rename"))}
             >
               {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
+              {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace face="g:inbox:blue" /></span>}
               {task.channel !== "whatsapp" && task.bot && parseFace(task.bot.face) && <span className="title-face"><BotFace face={task.bot.face} /></span>}
-              {task.channel === "whatsapp" ? tr("Personal Assistant") : withFace(serverText(task.title), task.bot)}
+              {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : withFace(serverText(task.title), task.bot)}
             </Button>
           )}
           {task.bot && task.channel !== "whatsapp" && !task.title.includes(task.bot.name) && (
