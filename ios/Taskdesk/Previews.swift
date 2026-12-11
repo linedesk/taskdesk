@@ -61,13 +61,17 @@ enum PreviewSeen {
     /// When this phone first tracked previews (set once).
     static var since: Double {
         let d = UserDefaults.standard
-        if let v = d.object(forKey: sinceKey) as? Double { return v }
+        // `double`: also a launch argument (`-previewSeenSince 0`, the screenshots: every demo page is new).
+        if d.object(forKey: sinceKey) != nil { return d.double(forKey: sinceKey) }
         let now = Date().timeIntervalSince1970 * 1000
         d.set(now, forKey: sinceKey)
         return now
     }
 
-    static func seen(_ task: String) -> Double? { UserDefaults.standard.object(forKey: key(task)) as? Double }
+    static func seen(_ task: String) -> Double? {
+        let d = UserDefaults.standard
+        return d.object(forKey: key(task)) == nil ? nil : d.double(forKey: key(task))
+    }
 
     /// A page of the task was opened: its time counts as seen (never back to an older one).
     static func mark(_ task: String, at: Double) {
