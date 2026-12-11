@@ -66,3 +66,14 @@ test("the rail: open items on top, everything finished below, each in the server
   assert.deepEqual(railGroups([item("a", "todo")]), { open: [item("a", "todo")], finished: [] });
   assert.deepEqual(railGroups([item("a", "done")]).open, []);
 });
+
+test("Connect on the sidebar's phone row goes where the phone item says, never to a page this app lacks (#1372)", async () => {
+  const { phoneConnect } = await import("./setupItems.ts");
+  const list = (open?: string): SetupChecklist => ({ platform: "server", items: [item("iphone", "todo", { manual: { open, label: "", steps: [] } })], open: 1, agentTask: null });
+  assert.equal(phoneConnect(list("phone"), true), "phone", "the QR code (Settings › Phone app, ⇧I)");
+  assert.equal(phoneConnect(list("places"), false), "places", "a server phones reach only through the Taskdesk network");
+  assert.equal(phoneConnect(list("places"), true), "places");
+  assert.equal(phoneConnect(list("phone"), false), null, "no Phone app page here: the setup session's steps, not Settings › General");
+  assert.equal(phoneConnect(null, true), "phone");
+  assert.equal(phoneConnect(null, false), null);
+});

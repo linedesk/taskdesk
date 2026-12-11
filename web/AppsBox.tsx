@@ -23,9 +23,17 @@ export function appsToShow(list: SetupChecklist | null, inDesktopApp: boolean): 
 
 const LABEL = { desktop: 'Desktop app', iphone: 'Phone app' } as const;
 
-type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
+/** `pair`: where Connect goes (`phoneConnect` in setupItems.ts): the QR code (⇧I), Settings › Places (the Taskdesk
+ *  network's phone join code), or null for the setup session with the steps. */
+type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; pair: 'phone' | 'places' | null; onPair: () => void; onInstall: () => void };
 
-export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
+const PAIR_TIP = {
+  phone: 'Shows the QR code for the phone · ⇧I',
+  places: 'Shows the phone join code: Settings › Places › Taskdesk network',
+  setup: 'Opens the setup session with the steps for the phone app',
+} as const;
+
+export function AppsBox({ head, onOpen, rows, onClose, pair, onPair, onInstall }: Props) {
   const tr = useT();
   if (!head && !rows.length) return null;
   return (
@@ -51,8 +59,9 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
               {tr("Install")}
             </button>
           ) : (
-            <button type="button" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")}>
-              {tr("Connect")} <kbd>⇧I</kbd>
+            <button type="button" className="apps-act" onClick={onPair} data-tip={tr(PAIR_TIP[pair ?? 'setup'])}>
+              {tr("Connect")}
+              {pair === 'phone' && <> <kbd>⇧I</kbd></>}
             </button>
           )}
         </div>

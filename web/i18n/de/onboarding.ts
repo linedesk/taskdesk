@@ -204,6 +204,8 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Hide for good (⌘K: Show Set up in the sidebar)": "Endgültig ausblenden (⌘K: „Einrichten“ in der Seitenleiste zeigen)",
   "Starts a setup session: an agent installs the desktop app and opens it": "Startet eine Einrichtungs-Sitzung: Ein Agent installiert die Desktop-App und öffnet sie",
   "Shows the QR code for the phone · ⇧I": "Zeigt den QR-Code fürs Handy · ⇧I",
+  "Shows the phone join code: Settings › Places › Taskdesk network": "Zeigt den Beitrittscode fürs Handy: Einstellungen › Orte › Taskdesk-Netzwerk",
+  "Opens the setup session with the steps for the phone app": "Öffnet die Einrichtungs-Sitzung mit den Schritten für die Handy-App",
   "{name} is not connected": "{name} ist nicht verbunden",
   "No computer is connected yet": "Noch kein Computer verbunden",
   "Connect your computer": "Verbinde deinen Computer",

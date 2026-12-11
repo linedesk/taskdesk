@@ -106,7 +106,7 @@ import { PasswordsPage } from "./Passwords.tsx";
 import { GithubSettings } from "./GithubSettings.tsx";
 import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
-import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
+import { SETUP_ITEMS_EVENT, phoneConnect, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
@@ -6197,7 +6197,14 @@ export function App() {
             head={!showSetup(setupList) ? null : setupList?.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList?.items ?? []).open })}
             onOpen={openSetupTask}
             rows={appRows}
-            onPair={() => setPairOpen(true)}
+            pair={phoneConnect(setupList, has("iphone", caps))}
+            onPair={() => {
+              // The phone item names where to go (#1372): the QR code, the Taskdesk network's join code, or the steps.
+              const to = phoneConnect(setupList, has("iphone", caps));
+              if (to === "phone") setPairOpen(true);
+              else if (to === "places") setSettings("places");
+              else openSetupTask();
+            }}
             onInstall={installMacApp}
             onClose={() => {
               setAppsClosed(true);

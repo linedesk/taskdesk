@@ -82,6 +82,16 @@ export function setupBoxShown(o: { open: number; apps: number; closed: boolean; 
   return o.onboardedAt == null || (o.now ?? Date.now()) - o.onboardedAt < SETUP_BOX_DAYS * 86_400_000;
 }
 
+/** Where Connect on the sidebar's phone row (AppsBox.tsx) goes. The checklist's phone item names it (`manual.open`):
+ *  Settings › Places on a server phones reach only through the Taskdesk network (its phone join code; `phoneItemFor`
+ *  in server/setupitems.ts), else Settings › Phone app with the QR code (⇧I), which only shows with the phone listener
+ *  (`phonePage`: `has("iphone", caps)`). Null: neither is here, the setup session shows the item's steps (#1372). */
+export function phoneConnect(c: SetupChecklist | null, phonePage: boolean): "phone" | "places" | null {
+  const open = c?.items.find((i) => i.id === "iphone")?.manual.open;
+  if (open === "places") return "places";
+  return phonePage ? "phone" : null;
+}
+
 /** The line under an item's title. */
 export function stateLine(i: SetupItemView): string {
   // The detail comes from the server's checks (server/routes/setup.ts): its fixed texts have German, names stay.
