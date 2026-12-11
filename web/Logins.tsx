@@ -14,7 +14,7 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Dot, Badge, Button, IconButton } from "./ui.tsx";
+import { Notice, Dot, Badge, Button, IconButton, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
@@ -470,7 +470,7 @@ export function Logins({
         {tr('Cancel')}
       </Button>
       <Button variant="primary" size="sm" disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <kbd>↵</kbd>
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd>↵</Kbd>
       </Button>
     </div>
   );
@@ -707,7 +707,7 @@ export function Logins({
               />
               <Input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
               <Button size="sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
-                {busy === 'new' ? tr('Saving…') : tr('Add key')} <kbd>↵</kbd>
+                {busy === 'new' ? tr('Saving…') : tr('Add key')} <Kbd>↵</Kbd>
               </Button>
             </div>
           </div>
@@ -715,10 +715,10 @@ export function Logins({
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>/</kbd> {tr('search')}</span>
-          <span className="hint-item"><kbd>Y</kbd> {tr('key')}</span>
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {onFolders && <span className="hint-item"><kbd>F</kbd> {tr('per folder')}</span>}
+          <span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span>
+          <span className="hint-item"><Kbd>Y</Kbd> {tr('key')}</span>
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {onFolders && <span className="hint-item"><Kbd>F</Kbd> {tr('per folder')}</span>}
         </span>
         <CloseButton onClose={onClose} />
       </div>

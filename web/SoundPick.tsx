@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
 import { addOwnSound, loadSharedSounds, pickedSound, pickSound, playSound, removeOwnSound, soundChoices } from "./sound.ts";
 
 export function SoundPick({ flash }: { flash: (text: string) => void }) {
@@ -38,10 +39,12 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
       <span className="sound-pick" role="radiogroup" aria-label={tr("Sound")}>
         {choices.map((c) => (
           <span key={c.id} className={`sound-chip ${c.id === picked ? "on" : ""}`}>
-            <Button variant="ghost" size="sm" role="radio" aria-checked={c.id === picked} onClick={() => pick(c.id)} data-tip={c.own ? (c.mine ? tr("Pick and play · you shared it") : tr("Pick and play · shared on this Taskdesk")) : tr("Pick and play")}>
+            {/* The chip draws the face (styles.css .sound-chip); the plain shadcn button inside keeps no .btn hook class,
+                so the Settings group's own .btn rules do not paint over it. */}
+            <UiButton variant="ghost" size="sm" role="radio" aria-checked={c.id === picked} onClick={() => pick(c.id)} data-tip={c.own ? (c.mine ? tr("Pick and play · you shared it") : tr("Pick and play · shared on this Taskdesk")) : tr("Pick and play")}>
               {c.id === picked && <I.check />}
               <span className="sound-name">{c.own ? c.name : tr(c.name)}</span>
-            </Button>
+            </UiButton>
             {c.removable && (
               <IconButton
                 size="xs"

@@ -542,4 +542,5 @@ export const DE_TODOS: Record<string, string> = {
   "Writing style": "Schreibstil",
   "Next status": "Nächster Status",
   "Colour": "Farbe",
+  "Searching…": "Wird gesucht…",
 };

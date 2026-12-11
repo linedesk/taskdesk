@@ -8,7 +8,7 @@ import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
-import { Select, Notice, Segmented, Badge, Button } from "./ui.tsx";
+import { Select, Notice, Segmented, Badge, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -95,10 +95,10 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
         actions={
           <>
             <Button size="sm" disabled={!vaults.length} onClick={() => setImporting(true)} tip={tr("Import an export file of another password manager · I")}>
-              {tr("Import")} <kbd>I</kbd>
+              {tr("Import")} <Kbd>I</Kbd>
             </Button>
             <Button variant="primary" size="sm" onClick={() => setCreating(true)} tip={tr("A new vault · N")}>
-              {tr("New vault")} <kbd>N</kbd>
+              {tr("New vault")} <Kbd>N</Kbd>
             </Button>
           </>
         }
@@ -237,10 +237,10 @@ function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (slug?: st
       {!phone && <div className="muted small">{tr("“Asks you” and “Never for agents” need a device that holds their key: set up this computer above, or the phone app (Settings › Protected).")}</div>}
       <div className="pw-actions">
         <Button variant="ghost" size="sm" onClick={() => onDone()}>
-          {tr("Cancel")} <kbd>Esc</kbd>
+          {tr("Cancel")} <Kbd>Esc</Kbd>
         </Button>
         <Button variant="primary" size="sm" disabled={!name.trim()} onClick={make}>
-          {tr("Make vault")} <kbd>↵</kbd>
+          {tr("Make vault")} <Kbd>↵</Kbd>
         </Button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -268,10 +268,10 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
         <span className="muted small">{tr("Agents and your phone keep using it under its id {id}.", { id: vault.slug })}</span>
         <span className="mrow-fill" />
         <Button variant="ghost" size="sm" onClick={() => onDone()}>
-          {tr("Cancel")} <kbd>Esc</kbd>
+          {tr("Cancel")} <Kbd>Esc</Kbd>
         </Button>
         <Button variant="primary" size="sm" disabled={!name.trim() || name.trim() === vault.name} onClick={save}>
-          {tr("Rename")} <kbd>↵</kbd>
+          {tr("Rename")} <Kbd>↵</Kbd>
         </Button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -340,7 +340,7 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
         <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         <span className="mrow-fill" />
         <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")}>
-          {tr("Rename")} <kbd>R</kbd>
+          {tr("Rename")} <Kbd>R</Kbd>
         </Button>
         <Button variant={drop ? "danger" : "ghost"} size="sm" onClick={del} onBlur={() => setDrop(false)}>
           {tr(drop ? "Click again: delete the vault and every item" : "Delete vault")}
@@ -360,7 +360,7 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
       </div>
       {edit && <ItemEditor vault={vault} item={edit === "new" ? null : edit} all={all} onClose={(changed) => (setEdit(null), changed && after())} flash={flash} />}
       {items === null ? (
-        <div className="muted small">{tr("Loading…")}</div>
+        <SkeletonRows rows={2} label={tr("Loading…")} />
       ) : shown.length === 0 ? (
         <div className="muted small">{tr(needle ? "Nothing matches." : archive ? "The archive is empty." : "No items yet. Add one, or import an export file (I).")}</div>
       ) : (
@@ -591,10 +591,10 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
         {item && item.versions > 0 && <span className="muted small">{tr("{n} older versions kept", { n: item.versions })}</span>}
         <span className="mrow-fill" />
         <Button variant="ghost" size="sm" onClick={() => onClose(false)}>
-          {tr("Cancel")} <kbd>Esc</kbd>
+          {tr("Cancel")} <Kbd>Esc</Kbd>
         </Button>
         <Button variant="primary" size="sm" onClick={save}>
-          {tr("Save")} <kbd>⌘↵</kbd>
+          {tr("Save")} <Kbd>⌘↵</Kbd>
         </Button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}

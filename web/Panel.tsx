@@ -18,7 +18,7 @@ import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Progress, Segmented, Badge, Button, IconButton } from "./ui.tsx";
+import { Dot, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -61,7 +61,7 @@ function SubagentRow({ a, now }: { a: Subagent; now: number }) {
   return (
     <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
       <span className="subagent-mark">
-        {running ? <span className="spin sm" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
+        {running ? <Skeleton shape="circle" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
       </span>
       <div className="subagent-body">
         <div className="subagent-title">{a.description}</div>

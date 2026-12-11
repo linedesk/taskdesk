@@ -12,6 +12,62 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 }
 
 export const I = {
+  // Keycap glyphs (<Kbd>, web/ui/parts.tsx): the Mac's modifier and named keys, drawn to sit next to a letter.
+  keyShift: () => (
+    <Svg size={12}>
+      <path d="M9 19v-6H5l7-8 7 8h-4v6z" />
+    </Svg>
+  ),
+  keyCmd: () => (
+    <Svg size={12}>
+      <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />
+    </Svg>
+  ),
+  keyOpt: () => (
+    <Svg size={12}>
+      <path d="M3 5h5l8 14h5M14 5h7" />
+    </Svg>
+  ),
+  keyCtrl: () => (
+    <Svg size={12}>
+      <path d="m6 14 6-6 6 6" />
+    </Svg>
+  ),
+  keyReturn: () => (
+    <Svg size={12}>
+      <path d="M20 5v6a4 4 0 0 1-4 4H5M9 10l-5 5 5 5" />
+    </Svg>
+  ),
+  keyBack: () => (
+    <Svg size={12}>
+      <path d="M10 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-7-7zM12 9l6 6M18 9l-6 6" />
+    </Svg>
+  ),
+  keyUp: () => (
+    <Svg size={12}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </Svg>
+  ),
+  keyDown: () => (
+    <Svg size={12}>
+      <path d="M12 5v14M5 12l7 7 7-7" />
+    </Svg>
+  ),
+  keyLeft: () => (
+    <Svg size={12}>
+      <path d="M19 12H5M12 5l-7 7 7 7" />
+    </Svg>
+  ),
+  keyRight: () => (
+    <Svg size={12}>
+      <path d="M5 12h14M12 5l7 7-7 7" />
+    </Svg>
+  ),
+  keyTab: () => (
+    <Svg size={12}>
+      <path d="M4 12h14M13 7l5 5-5 5M20 6v12" />
+    </Svg>
+  ),
   // The sidebar's filter (web/SideSort.tsx): three lines, shorter each.
   filter: () => (
     <Svg size={15}>

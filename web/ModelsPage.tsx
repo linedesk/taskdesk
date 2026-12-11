@@ -26,7 +26,7 @@ import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
-import { Badge, Button, Chip, Dot, Notice, Segmented } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Notice, Segmented, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Textarea } from './components/ui/textarea.tsx';
@@ -473,7 +473,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
       <SetTitle title={tr('AI models')} sub={tr('New tasks run on the account or provider you pick.')}>
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" className={loading ? 'busy' : undefined} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && load(true)} tip={tr('Check the usage again · R')}>
+          <Button variant="ghost" size="sm" busy={loading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
             {tr('Refresh')}
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')} tip={tr('Add an AI provider or agent · A')}>
@@ -612,10 +612,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>
-          <span className="hint-item"><kbd>M</kbd> {tr('default')}</span>
-          <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>
-          <span className="hint-item"><kbd>J</kbd><kbd>K</kbd> {tr('provider')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>
+          <span className="hint-item"><Kbd>M</Kbd> {tr('default')}</span>
+          <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>
+          <span className="hint-item"><Kbd>J</Kbd><Kbd>K</Kbd> {tr('provider')}</span>
         </span>
         <span className="mrow-fill" />
         <CloseButton onClose={onClose} />

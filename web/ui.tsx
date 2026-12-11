@@ -7,7 +7,9 @@ import { Select as UiSelect, SelectContent, SelectItem, SelectLabel, SelectTrigg
 import { cn } from "./lib/utils.ts";
 
 // The shared parts: one import for every page (docs/design-system.md).
-export { Button, IconButton, CloseX, Badge, Card, Dot, Chip, Menu, MenuSep, Empty, Progress, Segmented, type SegOption, Notice, Kbd, Switch, Icon, Spinner, type IconName } from "./ui/parts.tsx";
+export { Button, IconButton, CloseX, Badge, Card, Dot, Chip, Menu, MenuSep, Empty, Progress, Segmented, type SegOption, Notice, Kbd, Switch, Icon, type IconName } from "./ui/parts.tsx";
+export { Skeleton, SkeletonRows } from "./components/ui/skeleton.tsx";
+export { Shimmer } from "./components/ui/shimmer.tsx";
 export { Surface as Dialog, CloseButton } from "./surface.tsx";
 export type { ButtonVariant, ButtonSize, BadgeTone, DotTone, ProgressTone, NoticeTone, IconButtonSize } from "./ui/classes.ts";
 

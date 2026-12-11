@@ -9,7 +9,7 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
 import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Chip, Button } from "./ui.tsx";
+import { Notice, Chip, Button, Kbd, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { buttonClass } from "./ui/classes.ts";
@@ -212,13 +212,13 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             aria-label={tr("Email of the Claude account")}
           />
           <Button variant="primary" size="sm" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
-            {busy ? tr('Starting…') : tr('Next##step')} <kbd>↵</kbd>
+            {busy ? tr('Starting…') : tr('Next##step')} <Kbd>↵</Kbd>
           </Button>
         </div>
       )}
       {flow && (state === 'starting' || (state === 'url' && !flow.url)) && (
         <div className="muted small">
-          <span className="spin sm" /> {tr("Getting the sign-in link from Claude…")}
+          <Shimmer>{tr("Getting the sign-in link from Claude…")}</Shimmer>
         </div>
       )}
       {flow && state === 'url' && flow.url && (
@@ -251,14 +251,14 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
               aria-label={tr("Code")}
             />
             <Button variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
-              {busy ? tr('Checking…') : tr('Finish')} <kbd>↵</kbd>
+              {busy ? tr('Checking…') : tr('Finish')} <Kbd>↵</Kbd>
             </Button>
           </div>
         </>
       )}
       {flow && state === 'code-sent' && (
         <div className="muted small">
-          <span className="spin sm" /> {tr("Checking the code…")}
+          <Shimmer>{tr("Checking the code…")}</Shimmer>
         </div>
       )}
       {flow && (state === 'failed' || state === 'cancelled') && <Notice tone="danger" inline>{flow.message || tr('The sign-in did not finish.')}</Notice>}

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { inOverlay } from "./typing.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Shimmer, Skeleton, SkeletonRows, Switch, type IconName } from "./ui.tsx";
 import { Card as UiCard, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -101,7 +101,7 @@ function MenuDemo() {
         <ContextMenuContent aria-label={tr("Context menu")}>
           <ContextMenuLabel>{tr("Task")}</ContextMenuLabel>
           <ContextMenuItem><Icon name="pin" /> {tr("Pin")}</ContextMenuItem>
-          <ContextMenuItem><Icon name="archive" /> {tr("Archive##verb")} <kbd>E</kbd></ContextMenuItem>
+          <ContextMenuItem><Icon name="archive" /> {tr("Archive##verb")} <Kbd>E</Kbd></ContextMenuItem>
           <ContextMenuSub>
             <ContextMenuSubTrigger>{tr("Move to folder…")}</ContextMenuSubTrigger>
             <ContextMenuSubContent>
@@ -441,10 +441,31 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           </span>
         </div>
         <div className="dg-line">
-          <Spinner />
-          <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
+          <Kbd>⇧⌘,</Kbd>
+          <Kbd>⌥⌘L</Kbd>
+          <Kbd>↵</Kbd>
+          <Kbd>⌫</Kbd>
+          <Kbd>↑</Kbd>
           <Kbd>esc</Kbd>
+        </div>
+      </Section>
+      <Section id="loading" title={tr("Loading and motion")} note={tr("Waiting is a shimmer, never a spinner: <Skeleton> and <SkeletonRows> while content loads, <Shimmer> for a line that waits, <Button busy> while a click is answered. Things come in with one short fade and rise.")}>
+        <div className="dg-col">
+          <SkeletonRows rows={3} label={tr("Loading")} />
+          <div className="dg-line">
+            <Skeleton shape="circle" />
+            <Skeleton className="dg-skel-w" />
+          </div>
+          <div className="dg-line">
+            <Shimmer>{tr("Checking the code…")}</Shimmer>
+          </div>
+          <div className="dg-line">
+            <Button variant="primary" busy>
+              {tr("Saving…")}
+            </Button>
+            <Button busy>{tr("Checking…")}</Button>
+          </div>
         </div>
       </Section>
       <Section id="segmented" title={tr("Segmented and chips")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.")}>

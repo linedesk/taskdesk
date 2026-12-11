@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
-import { Empty } from "./ui.tsx";
+import { Empty, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
 import { folderLabel, homePath, matchFolders } from "./folderrefs.ts";
@@ -100,7 +100,7 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
           }}
         />
         <div className="pick-list" ref={listRef} style={place ? { maxHeight: place.max } : undefined}>
-          {subs === null && <Empty>{tr("Loading folders…")}</Empty>}
+          {subs === null && <SkeletonRows rows={4} meta={false} label={tr("Loading folders…")} />}
           {subs !== null && rows.length === 0 && <Empty>{q ? tr("No folder matches.") : tr("No folders here.")}</Empty>}
           {rows.map((r, i) => {
             const head = r.section !== lastSection ? r.section : null;

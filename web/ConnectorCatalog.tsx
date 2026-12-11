@@ -6,7 +6,7 @@
 import { useState, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
-import { Badge, Select, Button } from "./ui.tsx";
+import { Badge, Select, Button, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
@@ -104,7 +104,7 @@ export function ConnectorCatalog({
             {tr("Later")}
           </Button>
           <Button variant="primary" size="sm" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
-            {tr("Save")} <kbd>↵</kbd>
+            {tr("Save")} <Kbd>↵</Kbd>
           </Button>
         </span>
       </div>
@@ -203,7 +203,7 @@ export function ConnectorCatalog({
           {!shown.length && <span>{tr("No service in the list matches.")}</span>}
           {onSearchAll && (
             <Button size="sm" onClick={searchAll}>
-              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <kbd>↵</kbd>
+              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <Kbd>↵</Kbd>
             </Button>
           )}
         </div>

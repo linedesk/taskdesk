@@ -12,7 +12,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEven
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, SkeletonRows } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -1056,7 +1056,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <div className="is-search" onMouseDown={(e) => e.target !== searchRef.current && (e.preventDefault(), searchRef.current?.focus())}>
           <I.search />
           <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
-          {!q && <kbd>/</kbd>}
+          {!q && <Kbd>/</Kbd>}
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1102,7 +1102,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </div>
       <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />
       <div className="is-body">
-        <div className="is-main">{!data ? <Empty page>{tr("Loading…")}</Empty> : view === "board" ? board : list}</div>
+        <div className="is-main">{!data ? <SkeletonRows rows={6} className="is-loading" label={tr("Loading…")} /> : view === "board" ? board : list}</div>
         {current && (
           <Detail
             key={current.id}
@@ -1311,7 +1311,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
           </Button>
         </span>
       ) : (
-        <kbd className="is-add-key">C</kbd>
+        <Kbd className="is-add-key">C</Kbd>
       )}
     </div>
   );

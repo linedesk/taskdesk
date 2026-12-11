@@ -8,7 +8,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice, Badge, Button } from "./ui.tsx";
+import { Notice, Badge, Button, Kbd, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { inOverlay } from "./typing.ts";
@@ -87,7 +87,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
                 <I.check />
               </span>
             ) : (
-              <kbd>{i + 1}</kbd>
+              <Kbd>{i + 1}</Kbd>
             )}
           </button>
         ))}
@@ -227,7 +227,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
           )}
           {places === null && (
             <div className="mrow muted">
-              <span className="spin sm" /> {tr("Checking the places…")}
+              <Shimmer>{tr("Checking the places…")}</Shimmer>
             </div>
           )}
           {list.map((p, i) => {
@@ -278,10 +278,10 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                 </Label>
                 <div className="mrow-actions">
                   <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>
-                    {tr("Cancel")} <kbd>esc</kbd>
+                    {tr("Cancel")} <Kbd>esc</Kbd>
                   </Button>
-                  <Button variant="primary" size="sm" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()}>
-                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <kbd>↵</kbd>
+                  <Button variant="primary" size="sm" busy={busy} disabled={!busy && (!name.trim() || !ssh.trim())} onClick={() => void add()} kbd="↵">
+                    {busy ? tr('Checking…') : tr('Add and check')}
                   </Button>
                 </div>
               </div>
@@ -291,10 +291,10 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? tr('move') : tr('pick')}</span>
-            {task && admin && <span className="hint-item"><kbd>D</kbd> {tr('default')}</span>}
-            {admin && <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>}
-            <span className="hint-item"><kbd>R</kbd> {tr('check again')}</span>
+            <span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {task ? tr('move') : tr('pick')}</span>
+            {task && admin && <span className="hint-item"><Kbd>D</Kbd> {tr('default')}</span>}
+            {admin && <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>}
+            <span className="hint-item"><Kbd>R</Kbd> {tr('check again')}</span>
           </span>
           <CloseButton onClose={onClose} />
         </div>

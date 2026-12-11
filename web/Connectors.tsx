@@ -8,7 +8,7 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice, Chip, Button, IconButton } from "./ui.tsx";
+import { Notice, Chip, Button, IconButton, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -69,7 +69,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
       </div>
       {isMultiplayer() && (
         <p className="acct-note">
-          {tn('Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:', { key: <kbd>⇧L</kbd> })}
+          {tn('Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:', { key: <Kbd>⇧L</Kbd> })}
         </p>
       )}
       <ol className="mcp-steps">
@@ -85,7 +85,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
         </li>
         <li>{tr('Open the link it shows on this device and sign in.')}</li>
         <li>
-          {tn('The browser ends on a {host} page that does not load. Keep the terminal open, press {key} again and paste that address:', { host: <code>localhost</code>, key: <kbd>⇧M</kbd> })}
+          {tn('The browser ends on a {host} page that does not load. Keep the terminal open, press {key} again and paste that address:', { host: <code>localhost</code>, key: <Kbd>⇧M</Kbd> })}
           <span className="mcp-callback">
             <Input
               value={url}
@@ -230,10 +230,10 @@ export function Connectors({
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
           <Button variant="ghost" onClick={onClose}>
-            {tr("Cancel")} <kbd>esc</kbd>
+            {tr("Cancel")} <Kbd>esc</Kbd>
           </Button>
           <Button variant="primary" disabled={!data} onClick={save}>
-            {tr("Save")} <kbd>⌘↵</kbd>
+            {tr("Save")} <Kbd>⌘↵</Kbd>
           </Button>
         </div>
     </Surface>

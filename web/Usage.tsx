@@ -9,7 +9,7 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Button, Card, IconButton } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonRows } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -267,7 +267,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
         </div>
       )}
       {error && <p className="muted">{error}</p>}
-      {!s && !error && <p className="muted">{tr("Loading…")}</p>}
+      {!s && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
       {s && (
         <>
           <div className="usum">

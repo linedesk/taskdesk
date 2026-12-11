@@ -3,7 +3,7 @@
 // happens right now and how long it has been running. It stays until the update ends; a failure stays until closed.
 import { useEffect, useState } from "react";
 import { updateView, type UpdateFeed } from "./updateprogress.ts";
-import { Button, CloseX, Dot, Progress } from "./ui.tsx";
+import { Button, CloseX, Dot, Progress, Kbd } from "./ui.tsx";
 import { useT } from "./i18n.ts";
 
 function clock(ms: number) {
@@ -42,7 +42,7 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
       </div>
       {v.tone === "failed" && onRetry && (
         <Button size="sm" onClick={onRetry} data-tip={tr("Try again · ⇧U")}>
-          {tr("Try again")} <kbd>⇧U</kbd>
+          {tr("Try again")} <Kbd>⇧U</Kbd>
         </Button>
       )}
     </div>

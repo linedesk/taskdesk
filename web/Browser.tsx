@@ -1012,9 +1012,7 @@ export function ServerBrowser({
               {error}
             </div>
           ) : (
-            <div className="bp-loading" aria-label={tr('Loading')}>
-              <span />
-            </div>
+            <div className="bp-loading td-shimmer" role="status" aria-label={tr('Loading')} />
           ))}
         {picked && (
           <PickBox

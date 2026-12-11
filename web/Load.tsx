@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type LoadHistory } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Badge, Segmented } from "./ui.tsx";
+import { Badge, Segmented, SkeletonRows } from "./ui.tsx";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, useT } from "./i18n.ts";
 
@@ -129,7 +129,7 @@ export function LoadPage({ server }: { server: boolean }) {
         <Segmented label={tr("Days")} value={String(days)} onChange={(v) => setDays(Number(v) as typeof days)} options={DAYS.map((d) => ({ value: String(d), label: d === 1 ? tr("1 day") : tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) }))} />
       </SetTitle>
       {error && <p className="muted">{error}</p>}
-      {!h && !error && <p className="muted">{tr("Loading…")}</p>}
+      {!h && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
       {h && s && (
         <>
           <Verdict h={h} server={server} />

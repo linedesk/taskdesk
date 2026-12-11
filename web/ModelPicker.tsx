@@ -12,7 +12,7 @@ import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { FAV, favKey, initialTab, kindTags, rowsFor, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Segmented } from './ui.tsx';
+import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
@@ -283,7 +283,7 @@ export function ModelPicker({
                         <I.heart />
                       </Btn>
                     )}
-                    {num <= 9 && <kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</kbd>} {/* i18n-ignore: key names */}
+                    {num <= 9 && <Kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</Kbd>} {/* i18n-ignore: key names */}
                   </span>
                 </div>
               );

@@ -2,6 +2,7 @@
 // chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧A), Shortcuts (?), Language (English /
 // Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
 import { useState, type ReactNode } from 'react';
+import { Kbd } from './ui.tsx';
 import { I } from './icons.tsx';
 import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
@@ -32,7 +33,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
     <DropdownMenuItem onSelect={run}>
       <span className="acct-menu-icon">{icon}</span>
       <span className="acct-menu-label">{label}</span>
-      {key && <kbd>{key}</kbd>}
+      {key && <Kbd>{key}</Kbd>}
     </DropdownMenuItem>
   );
   // shadcn's DropdownMenu above the row; Language and Help are its side menus (DropdownMenuSub: Radix keeps a side
@@ -69,7 +70,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
               <I.keyboard />
             </span>
             <span className="acct-menu-label">{t('Shortcuts')}</span>
-            <kbd>?</kbd>
+            <Kbd>?</Kbd>
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
@@ -101,7 +102,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={onReport}>
                 <span className="acct-menu-label">{t('Report a bug')}</span>
-                <kbd>⇧Q</kbd>
+                <Kbd>⇧Q</Kbd>
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>

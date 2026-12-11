@@ -8,7 +8,7 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, Switch, type SelectOption } from "./ui.tsx";
+import { Badge, Button, Dialog, IconButton, Notice, Select, SkeletonRows, Switch, type SelectOption } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
@@ -110,7 +110,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   };
 
   if (error && !s) return <Notice tone="danger">{error}</Notice>;
-  if (!s) return <Spinner label={tr("Loading")} />;
+  if (!s) return <SkeletonRows rows={4} label={tr("Loading")} />;
   const p = s.prefs;
   const here = server ? tr("On this server") : tr("On this computer");
   // The local models worth offering: the catalog's three picks for your languages, the downloaded ones and the one in use.
@@ -557,14 +557,8 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={onClose} kbd="esc">
             {tr("Cancel")}
           </Button>
-          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || !!busy} kbd="↵">
-            {busy === "check" ? (
-              <>
-                <Spinner size="sm" label={tr("Checking…")} /> {tr("Checking…")}
-              </>
-            ) : (
-              picking ? tr("Check and use") : tr("Check and save")
-            )}
+          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || (!!busy && busy !== "check")} busy={busy === "check"} kbd="↵">
+            {busy === "check" ? tr("Checking…") : picking ? tr("Check and use") : tr("Check and save")}
           </Button>
         </div>
       </form>
@@ -644,8 +638,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
             </Button>
           </span>
         ) : (
-          <Button size="sm" disabled={state === "working"} onClick={() => void start()}>
-            {state === "working" ? <Spinner /> : <I.mic />}
+          <Button size="sm" busy={state === "working"} icon={<I.mic />} onClick={() => void start()}>
             {state === "working" ? tr("Transcribing…") : tr("Record")}
           </Button>
         )}

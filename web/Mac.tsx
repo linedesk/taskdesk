@@ -12,7 +12,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented, Switch } from "./ui.tsx";
+import { Badge, Dot, Notice, Segmented, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -255,12 +255,12 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
           </UiButton>
         )}
         {!connected && (
-          <Button variant="primary" size="sm" disabled={!!busy} onClick={() => void connectCode()} tip={tr("Makes a one-time connect code (10 minutes). The extension asks you before it connects")}>
-            {busy === "code" ? <span className="spin sm" /> : null} {tr("Connect")}
+          <Button variant="primary" size="sm" busy={busy === "code"} disabled={!!busy && busy !== "code"} onClick={() => void connectCode()} tip={tr("Makes a one-time connect code (10 minutes). The extension asks you before it connects")}>
+            {tr("Connect")}
           </Button>
         )}
         <RowMenu label={tr("Your Chrome")} items={menuItems} />
-        {busy && connected && <span className="spin sm" />}
+        {busy && connected && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
       {connected && st && st.claims.length > 0 && (
         <div className="mrow-note muted">
@@ -344,7 +344,7 @@ function MacLogins() {
           label={tr("Website logins")}
           items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirm: tr("Click again: only the phone approves"), run: () => void run(async () => (await api.siteLoginsRemoveMac(), tr("Removed: only the phone approves now. Pair again on the phone to add it back."))) }] : []}
         />
-        {busy && <span className="spin sm" />}
+        {busy && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
       {msg && <div className={`mrow-note ${msg.ok ? "" : "bad"}`}>{msg.text}</div>}
     </div>
@@ -539,7 +539,7 @@ export function MacCmd({
                     : tr("Your computer is not connected: approve it now, it runs when the computer is back")
             }
           >
-            {shown?.state === "running" ? <span className="spin sm" /> : run ? <I.repeat /> : <I.play />} {label} {!shown && n && <kbd>{n}</kbd>}
+            {run ? <I.repeat /> : <I.play />} {shown?.state === "running" ? <span className="td-shimmer-text">{label}</span> : label} {!shown && n && <Kbd>{n}</Kbd>}
           </Button>
         )}
       </div>
@@ -580,8 +580,8 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
         <span className="set-label">{tr("Computer guard")}</span>
         <Badge tone={guard?.on ? "ok" : "neutral"}>{!guard ? tr("Computer offline") : `${tr(guard.on ? "On" : "Off")}${guard.live === false ? ` · ${tr("offline")}` : ""}`}</Badge>
         {can && (
-          <Button size="sm" variant={guard.on ? "ghost" : "primary"} disabled={!!busy} onClick={() => void go(guard.on ? "off" : "on")} tip={tr("Your computer asks you to unlock (fingerprint, face or password); only then it changes")}>
-            {busy === "on" || busy === "off" ? <span className="spin sm" /> : null} {tr(guard.on ? "Turn off" : "Turn on")}
+          <Button size="sm" variant={guard.on ? "ghost" : "primary"} busy={busy === "on" || busy === "off"} disabled={!!busy && busy !== "on" && busy !== "off"} onClick={() => void go(guard.on ? "off" : "on")} tip={tr("Your computer asks you to unlock (fingerprint, face or password); only then it changes")}>
+            {tr(guard.on ? "Turn off" : "Turn on")}
           </Button>
         )}
         <RowMenu label={tr("Computer guard")} items={can && guard.paired ? [{ label: tr("Forget the phone"), run: () => void go("forget") }] : []} />
@@ -755,7 +755,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               ))}
               <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
                 <Label htmlFor="mac-auto" className="set-label">
-                  {tr("Run on my {cw} without asking", { cw: cwT })} <kbd>A</kbd>
+                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd>A</Kbd>
                 </Label>
                 <Switch id="mac-auto" checked={auto.on} onCheckedChange={setAuto} />
               </div>
@@ -764,7 +764,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               {onImport && rows.length > 0 && (
                 <div className="mrow set-row" data-tip={tr("Connectors and their keys, memory, your rules and git from your {cw} · I", { cw: cwT })}>
                   <span className="set-label">
-                    {tr("Import from your {cw}", { cw: cwT })} <kbd>I</kbd>
+                    {tr("Import from your {cw}", { cw: cwT })} <Kbd>I</Kbd>
                   </span>
                   <Button size="sm" onClick={onImport}>
                     {tr("Open ›")}
@@ -784,7 +784,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   </span>
                   {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
                   <span className="mrow-fill" />
-                  <kbd>W</kbd>
+                  <Kbd>W</Kbd>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="mac-log-rows">
                   {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}
@@ -850,7 +850,7 @@ function ClosingRow({ cw }: { cw: string }) {
   return (
     <div className="mrow set-row" data-tip={tr("Every task on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new tasks go there until it connects again · C", { cw: tr(cw) })}>
       <span className="set-label">
-        {note ?? tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <kbd>C</kbd>
+        {note ?? tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <Kbd>C</Kbd>
       </span>
       <Button size="sm" onClick={close}>
         {tr("I'm closing my {cw}", { cw: tr(cw) })}
@@ -902,7 +902,7 @@ function UseMacRow({ cw }: { cw: string }) {
   return (
     <div className="mrow set-row" data-tip={tr("{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U", { tip })}>
       <span className="set-label">
-        {tr("Use my {cw} for tasks", { cw: tr(cw) })} <kbd>U</kbd>
+        {tr("Use my {cw} for tasks", { cw: tr(cw) })} <Kbd>U</Kbd>
       </span>
       <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode ?? "off"} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
     </div>

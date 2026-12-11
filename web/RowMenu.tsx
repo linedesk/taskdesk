@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
-import { Button, IconButton } from './ui.tsx';
+import { Button, IconButton, Kbd } from './ui.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './components/ui/dropdown-menu.tsx';
 
 /** `keys`: the item's key, shown at its right (keyboard first). `icon`: a short sign for the direct button
@@ -87,7 +87,7 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
               }}
             >
               {armed === it.label ? it.confirm : it.label}
-              {it.keys && armed !== it.label && <kbd>{it.keys}</kbd>}
+              {it.keys && armed !== it.label && <Kbd>{it.keys}</Kbd>}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

@@ -505,4 +505,6 @@ export const DE_PAGES: Record<string, string> = {
   'Some': 'Einige',
   'Sort by': 'Sortieren nach',
   'System': 'System',
+  "Loading and motion": "Laden und Bewegung",
+  "Waiting is a shimmer, never a spinner: <Skeleton> and <SkeletonRows> while content loads, <Shimmer> for a line that waits, <Button busy> while a click is answered. Things come in with one short fade and rise.": "Warten ist ein Schimmer, nie ein Spinner: <Skeleton> und <SkeletonRows>, solange Inhalt lädt, <Shimmer> für eine Zeile, die wartet, <Button busy>, solange ein Klick beantwortet wird. Neues erscheint mit einem kurzen Einblenden und Anheben.",
 };

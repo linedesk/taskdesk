@@ -87,7 +87,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           )}
         </SetRow>
         <SetRow label={tr("GitHub App")} tip={tr("The app your GitHub sign-in goes through. Its token reaches only the repositories you install it on.")}>
-          <span className="muted">{app ? (app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents") : tr("Checking…")}</span>{/* i18n-ignore: the app's name */}
+          <span className="muted">{app ? (app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents") : <span className="td-shimmer-text">{tr("Checking…")}</span>}</span>{/* i18n-ignore: the app's name */}
         </SetRow>
         <SetRow label={tr("Repositories")} tip={tr("Pick the repositories agents may code in, on GitHub")}>
           <Button size="sm" disabled={!app} onClick={() => app && window.open(app.installUrl, "_blank", "noopener")}>

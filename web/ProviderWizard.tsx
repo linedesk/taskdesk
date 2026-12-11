@@ -18,7 +18,7 @@ import { keyAway } from './surface.tsx';
 import { isTyping, inOverlay } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
-import { Badge, Button, Card, Chip, Dialog, Kbd, Notice, Segmented, Spinner } from './ui.tsx';
+import { Badge, Button, Card, Chip, Dialog, Kbd, Notice, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -185,7 +185,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
       </div>
 
       {!catalog ? (
-        <div className="wiz-loading"><Spinner /> {tr('Loading…')}</div>
+        <SkeletonRows rows={5} meta={false} label={tr('Loading…')} />
       ) : step === 'provider' ? (
         <>
           <Input
@@ -436,8 +436,8 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
         <div className="wiz-entry">
           <Logo kind={logoKey({ kind: entry.kind, agent: entry.agent })} size={20} />
           <span className="wiz-entry-name">{status?.name ?? tr(entry.label)}</span>
-          {status ? <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge> : <Spinner />}
-          <span className="wiz-status" role="status">{status ? serverText(status.status) : tr('Checking…')}</span>
+          {status && <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge>}
+          {status ? <span className="wiz-status" role="status">{serverText(status.status)}</span> : <Shimmer className="wiz-status">{tr('Checking…')}</Shimmer>}
         </div>
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}
@@ -492,8 +492,8 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
               <div className="tm-term"><TerminalPane key={term.id} spec={term} onClose={() => (setTerm(null), check())} /></div>
             ) : (
               <div className="tm-actions">
-                <Button variant="primary" kbd="↵" disabled={busy} onClick={() => void start()}>
-                  {busy ? <Spinner /> : null} {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
+                <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
+                  {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
                 {m.command && !lp && <span className="tm-note">{tr('Runs: {cmd}', { cmd: m.command })}</span>}
               </div>

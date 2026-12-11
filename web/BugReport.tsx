@@ -11,7 +11,7 @@ import {
   type Parts,
 } from "./bugreport.ts";
 import { CloseButton } from "./surface.tsx";
-import { Notice, Segmented, Button, Dialog } from "./ui.tsx";
+import { Notice, Segmented, Button, Dialog, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -278,8 +278,8 @@ export function BugReport({
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <kbd>⌘</kbd>
-            <kbd>↵</kbd> {onGithub ? "GitHub" : tr("send")}
+            <Kbd>⌘</Kbd>
+            <Kbd>↵</Kbd> {onGithub ? "GitHub" : tr("send")}
           </span>
           <Button variant="ghost" onClick={onClose}>
             {tr("Cancel")}

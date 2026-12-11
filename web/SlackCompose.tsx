@@ -8,7 +8,7 @@ import { api } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SlackText } from "./SlackBody.tsx";
 import { hasMarkup, insertMention, matchMembers, mentionQuery, toSlackText, wrapSelection, type Member } from "./slackview.ts";
-import { Switch } from "./ui.tsx";
+import { Switch, Shimmer } from "./ui.tsx";
 import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
 import { menuItem } from "./components/ui/dropdown-menu.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -175,7 +175,7 @@ export function SlackCompose(props: {
           ))}
         </PopoverContent>
       </Popover>
-      {open && members === null && !hits.length && <span className="sl-small muted">{tr("Loading people…")}</span>}
+      {open && members === null && !hits.length && <Shimmer className="sl-small">{tr("Loading people…")}</Shimmer>}
       {text.trim() && hasMarkup(text) && view && (
         <div className="sl-preview" aria-label={tr("How it looks in Slack")}>
           <span className="sl-small muted">{tr("Preview")}</span>

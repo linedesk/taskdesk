@@ -4,7 +4,7 @@
 import type { ChatEvent, Command, RemindFrom, Task } from "./api.ts";
 import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
 import { useEffect, useId, useRef, useState } from "react";
-import { Badge, Button, Chip, IconButton } from "./ui.tsx";
+import { Badge, Button, Chip, IconButton, Kbd } from "./ui.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
@@ -280,7 +280,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   data-hint-key={String(cmds + k + 1)}
                   data-tip={note ? tr("Sends this option with your text from the reply box as a note") : undefined}
                 >
-                  {on && cmds + k < 9 && <kbd>{cmds + k + 1}</kbd>}
+                  {on && cmds + k < 9 && <Kbd>{cmds + k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, o.label, note)}</span>
                     {o.description && <span className="opt-desc">{o.description}</span>}
@@ -298,7 +298,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         <LinkChips links={ask.links} />
         {text && (
           <Button variant="ghost" size="sm" className="dock-write" onClick={p.onWrite}>
-            <kbd>↵</kbd> {tr("Write your answer")}
+            <Kbd>↵</Kbd> {tr("Write your answer")}
           </Button>
         )}
       </div>
@@ -397,7 +397,7 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
           <span className="opt-label">{label}</span>
           {desc && <span className="opt-desc">{desc}</span>}
         </span>
-        {n <= 9 && <kbd>{n}</kbd>}
+        {n <= 9 && <Kbd>{n}</Kbd>}
       </Label>
     );
   };
@@ -641,7 +641,7 @@ function SuggestMore<O extends { label: string; description?: string }>({ items,
         {items.map((x) => (
           <DropdownMenuItem key={x.o.label} title={x.o.description} onSelect={() => onPick(x.o)}>
             {x.o.label}
-            {x.key <= 9 && <kbd>{x.key}</kbd>}
+            {x.key <= 9 && <Kbd>{x.key}</Kbd>}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -699,7 +699,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   onClick={() => p.onNext(i, note)}
                   data-tip={steps[i].kind === "new" ? `${tr("Archives this task and starts a new task in the same folder")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
                 >
-                  {k < 9 && <kbd>{k + 1}</kbd>}
+                  {k < 9 && <Kbd>{k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, steps[i].label, note)}</span>
                     {stepText(steps[i]) && <span className="opt-desc">{stepText(steps[i])}</span>}

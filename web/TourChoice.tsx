@@ -3,6 +3,7 @@
 // that draws the card. It stays a <button>: the whole card is the click target (a radio card, or with `multi` a
 // checkbox card in a group where several may be picked), with the focus ring of .tour-use:focus-visible.
 import type { ReactNode } from 'react';
+import { Kbd } from './ui.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/ui/collapsible.tsx';
 import { I } from './icons.tsx';
 
@@ -11,7 +12,7 @@ export function TourChoice({ on, k, title, children, onPick, className = '', ico
     // design-lint: allow the tour's one choice card (a radio with a title and a text), shared by every tour choice
     <button type="button" role={multi ? "checkbox" : "radio"} aria-checked={on} aria-disabled={disabled || undefined} className={`tour-use ${on ? 'on' : ''} ${disabled ? 'off' : ''} ${className}`} onClick={onPick} title={k ? `${title} (${k})` : title}>
       {icon && <span className="tour-use-icon">{icon}</span>}
-      {k && <kbd>{k}</kbd>}
+      {k && <Kbd>{k}</Kbd>}
       <b>
         {title}
         {badge}

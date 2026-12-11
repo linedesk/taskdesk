@@ -277,7 +277,7 @@ export function VoiceHead({ voice, onRetry, onCancel }: { voice: VoiceMeta; onRe
   const state =
     voice.state === "pending" ? (
       <span className="voice-state pending">
-        {tr("Transcribing")}<span className="voice-dots" />
+        <span className="td-shimmer-text">{tr("Transcribing…")}</span>
       </span>
     ) : voice.state === "empty" ? (
       <span className="voice-state">{tr("Nothing heard")}</span>

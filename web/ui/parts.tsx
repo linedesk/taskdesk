@@ -14,6 +14,7 @@ import { Tabs } from "radix-ui";
 import { Switch as UiSwitch } from "../components/ui/switch.tsx";
 import { cn } from "../lib/utils.ts";
 import { useT } from "../i18n.ts";
+import { keyName, keyParts } from "./keycap.ts";
 import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
@@ -23,11 +24,11 @@ type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> &
 const BUTTON_VARIANT = { primary: "default", outline: "outline", ghost: "ghost", danger: "destructive-ghost", "danger-solid": "destructive" } as const;
 const ICON_SIZE = { md: "icon", sm: "icon-sm", xs: "icon-xs" } as const;
 
-export function Button({ variant = "outline", size = "md", icon, kbd, tip, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string }) {
+export function Button({ variant = "outline", size = "md", icon, kbd, tip, busy = false, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string; /** waiting for the answer of its own click: the label shimmers, no clicks (web/css/motion.css) */ busy?: boolean }) {
   return (
-    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} {...rest}>
+    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} aria-busy={busy || undefined} aria-disabled={busy || undefined} {...rest} onClick={busy ? undefined : rest.onClick}>
       {icon}
-      {children}
+      {busy ? <span className="btn-label">{children}</span> : children}
       {kbd && <Kbd>{kbd}</Kbd>}
     </UiButton>
   );
@@ -206,8 +207,17 @@ export function MenuSep() {
 }
 
 /** A key as it shows in buttons, tooltips and the ? help. */
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>;
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  // A plain text key ("⇧⌘K", "esc"): on the Mac its modifiers as drawn glyphs, elsewhere "Ctrl+Shift+K" (keycap.ts).
+  const text = typeof children === "string" ? children : Array.isArray(children) && children.every((c) => typeof c === "string" || typeof c === "number") ? children.join("") : null;
+  if (text === null) return <kbd className={className}>{children}</kbd>;
+  const parts = keyParts(text);
+  const glyphs = parts.some((p) => "glyph" in p);
+  return (
+    <kbd className={className} aria-label={glyphs ? keyName(parts) : undefined} data-keycap="">
+      {parts.map((p, i) => ("glyph" in p ? <span key={i} className="kbd-glyph" aria-hidden="true">{I[p.glyph]()}</span> : <span key={i} aria-hidden={glyphs || undefined}>{p.text}</span>))}
+    </kbd>
+  );
 }
 
 /** An on/off switch: shadcn's Switch (a <button role="switch">), the primary color when on. Put it inside a <label>
@@ -233,6 +243,4 @@ export function Icon({ name, label }: { name: IconName; label?: string }) {
 }
 
 /** The loading mark (`.spin`). */
-export function Spinner({ size = "md", label = "Loading" }: { size?: "sm" | "md"; label?: string }) {
-  return <span className={size === "sm" ? "spin sm" : "spin"} role="status" aria-label={label} />;
-}
+

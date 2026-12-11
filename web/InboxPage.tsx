@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I, RowMark } from "./icons.tsx";
 import type { RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Spinner, Switch } from "./ui.tsx";
+import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Shimmer, Switch, Kbd, SkeletonRows } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -722,7 +722,7 @@ export function InboxList(props: {
             aria-label={tr("Search the Inbox")}
             spellCheck={false}
           />
-          {asking === q && !!q && <Spinner size="sm" label={tr("Searching your mailbox…")} />}
+          {asking === q && !!q && <Shimmer className="ib-search-wait">{tr("Searching…")}</Shimmer>}
           <CloseX label={tr("Close the search")} tip={tr("Close the search · Esc")} onClick={closeSearch} />
         </div>
       )}
@@ -740,7 +740,7 @@ export function InboxList(props: {
         </div>
       )}
       {!data ? (
-        <Empty page>{tr("Loading…")}</Empty>
+        <SkeletonRows rows={8} className="ib-loading" label={tr("Loading…")} />
       ) : !sources.length ? (
         <SetupCard flash={flash} />
       ) : view === "channels" ? (
@@ -765,14 +765,14 @@ export function InboxList(props: {
         </div>
       )}
       <footer className="ib-keys muted">
-        <span>{tn("{keys} move", { keys: <><kbd>J</kbd><kbd>K</kbd></> })}</span>
-        <span>{tn("{key} open", { key: <kbd>↵</kbd> })}</span>
-        <span>{tn("{key} archive", { key: <kbd>E</kbd> })}</span>
-        <span>{tn("{key} later", { key: <kbd>H</kbd> })}</span>
-        <span>{tn("{key} search", { key: <kbd>/</kbd> })}</span>
-        <span>{tn("{key} new mail", { key: <kbd>C</kbd> })}</span>
-        <span>{tn("{key} commands", { key: <kbd>⌘K</kbd> })}</span>
-        <span>{searching ? tn("{key} close the search", { key: <kbd>Esc</kbd> }) : tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
+        <span>{tn("{keys} move", { keys: <><Kbd>J</Kbd><Kbd>K</Kbd></> })}</span>
+        <span>{tn("{key} open", { key: <Kbd>↵</Kbd> })}</span>
+        <span>{tn("{key} archive", { key: <Kbd>E</Kbd> })}</span>
+        <span>{tn("{key} later", { key: <Kbd>H</Kbd> })}</span>
+        <span>{tn("{key} search", { key: <Kbd>/</Kbd> })}</span>
+        <span>{tn("{key} new mail", { key: <Kbd>C</Kbd> })}</span>
+        <span>{tn("{key} commands", { key: <Kbd>⌘K</Kbd> })}</span>
+        <span>{searching ? tn("{key} close the search", { key: <Kbd>Esc</Kbd> }) : tn("{key} back", { key: <Kbd>Esc</Kbd> })}</span>
       </footer>
     </div>
   );
@@ -819,7 +819,7 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
         </div>
       )}
       <p className="muted">
-        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <kbd>⇧M</kbd> })}
+        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <Kbd>⇧M</Kbd> })}
       </p>
       <p className="muted">
         {tn("These are your own accounts. To write with your personal assistant itself (its own WhatsApp, Telegram, Slack, Discord or mailbox), see {link}.", { link: <a href="#/settings/whatsapp">{tr("Settings › Personal assistant")}</a> })}
@@ -1528,10 +1528,10 @@ export function InboxThreadPane(props: {
       <section className="ib-thread">
         <Empty
           page
-          title={error ? tr("This conversation is gone") : tr("Loading…")}
+          title={error ? tr("This conversation is gone") : <span className="td-shimmer-text">{tr("Loading…")}</span>}
           actions={
             <Button onClick={props.onBack}>
-              {tr("Back to the Inbox")} <kbd>Esc</kbd>
+              {tr("Back to the Inbox")} <Kbd>Esc</Kbd>
             </Button>
           }
         />
@@ -1789,7 +1789,7 @@ export function InboxThreadPane(props: {
           </div>
         )}
         {slack && <SlackPlace view={slack} thread={t.ext.includes(":")} />}
-        {!full && <p className="muted ib-known">{tr("Loading the whole conversation…")}</p>}
+        {!full && <Shimmer className="ib-known">{tr("Loading the whole conversation…")}</Shimmer>}
         <div className={`ib-stack ${chat ? "flat" : ""}`}>
           {fold.map((f) =>
             f.kind === "open" ? (
@@ -1854,12 +1854,7 @@ export function InboxThreadPane(props: {
           )}
           {t.researching && !t.draft && (
             <div className="ib-working">
-              <span className="ib-dots" aria-hidden>
-                <i />
-                <i />
-                <i />
-              </span>
-              {tr("The agent reads the conversation, checks the facts and writes a draft. Its reasoning shows on the right.")}
+              <span className="td-shimmer-text">{tr("The agent reads the conversation, checks the facts and writes a draft. Its reasoning shows on the right.")}</span>
             </div>
           )}
           {t.waits && !t.draft && (

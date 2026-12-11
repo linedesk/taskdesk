@@ -7,6 +7,7 @@
 // an agent sets up the rest with the person, its checklist on the right (SetupRail).
 // From ⌘K › Welcome tour: optional computer permissions, then the three cards and tips. (No shortcut practice.)
 import { Button } from "./ui/parts.tsx";
+import { Kbd, Shimmer } from './ui.tsx';
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -551,7 +552,7 @@ export function Onboarding({
                 : tr('Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.')}
             </p>
             {!setup ? (
-              <p className="muted">{tr('Checking…')}</p>
+              <Shimmer>{tr('Checking…')}</Shimmer>
             ) : (
               ready && (
                 <ul className="tour-checks">
@@ -591,7 +592,7 @@ export function Onboarding({
               <Button variant="ghost" onClick={back} kbd="←">
                 {tr('Back')}</Button>
               <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
-                {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
+                {importBtn.label} {importBtn.keys && <Kbd>{importBtn.keys}</Kbd>}
               </Button>
             </div>
           </section>
@@ -634,19 +635,19 @@ export function Onboarding({
               </li>
               {server ? (
                 <li>
-                  {tn("{b1} on the server and show you screenshots and videos. {b2} shows your AI account and your connectors; {key} shows each account's usage.", { b1: <b>{tr('Agents test in headless browsers')}</b>, b2: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
+                  {tn("{b1} on the server and show you screenshots and videos. {b2} shows your AI account and your connectors; {key} shows each account's usage.", { b1: <b>{tr('Agents test in headless browsers')}</b>, b2: <b>{tr('Bottom left')}</b>, key: <Kbd>⇧A</Kbd> })}
                 </li>
               ) : (
                 <>
                   <li>
                     {inElectron && setup?.chrome !== false
-                      ? tn('{b} shows your AI account, the Chrome profile and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })
-                      : tn('{b} shows your AI account and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
+                      ? tn('{b} shows your AI account, the Chrome profile and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <Kbd>⇧A</Kbd> })
+                      : tn('{b} shows your AI account and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <Kbd>⇧A</Kbd> })}
                   </li>
                 </>
               )}
               <li>
-                <b>{tr('Forgot a key?')}</b> {tn('{help} lists all of them, {palette} finds every command, also this tour again.', { help: <kbd>?</kbd>, palette: <kbd>⌘K</kbd> })}
+                <b>{tr('Forgot a key?')}</b> {tn('{help} lists all of them, {palette} finds every command, also this tour again.', { help: <Kbd>?</Kbd>, palette: <Kbd>⌘K</Kbd> })}
               </li>
             </ul>
             <div className="tour-cta">

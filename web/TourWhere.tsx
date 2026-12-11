@@ -7,7 +7,7 @@
 // with the providers' steps from electron/setupclaim.cjs (CREATE, createSteps) and, first on the provider screen, one
 // prompt for any coding agent (anyPrompt: a server the person has, or a new one at any provider).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Dialog } from './ui.tsx';
+import { Badge, Button, Dialog, Skeleton } from './ui.tsx';
 import { I } from './icons.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
@@ -489,7 +489,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
             <ul className="tour-checks tw-watch">
               {v.steps.map((s) => (
                 <li key={s.id} className={`tour-check tw-${s.status}`}>
-                  <span className="tour-check-mark">{s.status === 'done' ? <I.check /> : s.status === 'running' ? <span className="spin sm" /> : s.status === 'failed' ? '!' : ''}</span>
+                  <span className="tour-check-mark">{s.status === 'done' ? <I.check /> : s.status === 'running' ? <Skeleton shape="circle" /> : s.status === 'failed' ? '!' : ''}</span>
                   <span className="tour-check-text">
                     <b>{serverText(s.label)}</b>
                     {s.id === 'start' && v.server.ip ? (

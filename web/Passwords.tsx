@@ -9,7 +9,7 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Segmented, Button } from "./ui.tsx";
+import { Notice, Segmented, Button, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
 
@@ -187,7 +187,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
             />
           ))}
           <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <kbd>↵</kbd>
+            {tr(busy ? "Checking…" : "Add")} <Kbd>↵</Kbd>
           </Button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}

@@ -26,7 +26,7 @@ import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, IconButton } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, IconButton, Kbd } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
@@ -163,7 +163,7 @@ function ToolRow({ t }: { t: Tool }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen} className={`trow ${failed ? "err" : ""}`}>
       <CollapsibleTrigger className="trow-line">
-        <span className="trow-name">{toolTitle(t)}</span>
+        <span className={`trow-name${running ? " td-shimmer-text" : ""}`}>{toolTitle(t)}</span>
         <span className="trow-sum">{summary}</span>
         {t.kind === "tool" && (t.added || t.removed) ? (
           <span className="diffstat">
@@ -171,7 +171,6 @@ function ToolRow({ t }: { t: Tool }) {
             {t.removed ? <span className="del">−{t.removed}</span> : null}
           </span>
         ) : null}
-        {running && <span className="spin sm" />}
       </CollapsibleTrigger>
       <CollapsibleContent className="trow-detail">
           {t.kind === "tool" && <pre>{t.input}</pre>}
@@ -238,7 +237,7 @@ function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen} className={`tgroup ${open ? "open" : ""}`}>
       <CollapsibleTrigger className="tgroup-line">
-        <span>{groupLabel(tools)}</span>
+        <span className={running ? "td-shimmer-text" : undefined}>{groupLabel(tools)}</span>
         {(added > 0 || removed > 0) && (
           <span className="diffstat">
             {added > 0 && <span className="add">+{added}</span>}
@@ -246,13 +245,9 @@ function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
           </span>
         )}
         {failed && <span className="fail-dot" title={tr("A step failed")} />}
-        {running ? (
-          <span className="spin sm" />
-        ) : (
-          <span className="chev">
-            <I.chevron />
-          </span>
-        )}
+        <span className="chev">
+          <I.chevron />
+        </span>
       </CollapsibleTrigger>
       <CollapsibleContent className="tgroup-body">
           {tools.map((t) => (
@@ -1432,7 +1427,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
         <h2>{tr("Rewind")}</h2>
         {!picked ? (
           <>
-            <p className="dialog-lede">{tn("Go back to before one of your messages. {updown} to choose, {enter} to pick, {esc} to close.", { updown: <><kbd>↑</kbd> <kbd>↓</kbd></>, enter: <kbd>↵</kbd>, esc: <kbd>esc</kbd> })}</p>
+            <p className="dialog-lede">{tn("Go back to before one of your messages. {updown} to choose, {enter} to pick, {esc} to close.", { updown: <><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, enter: <Kbd>↵</Kbd>, esc: <Kbd>esc</Kbd> })}</p>
             {list.length === 0 ? (
               <p className="rw-empty">{tr("No message to rewind to yet. Messages sent before this update, and messages the agent has not read yet, cannot be rewound.")}</p>
             ) : (
@@ -1492,7 +1487,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                   tip={tr(c.tip)}
                   onClick={() => void run(c)}
                 >
-                  <kbd>{c.key}</kbd> {tr(c.label)}
+                  <Kbd>{c.key}</Kbd> {tr(c.label)}
                 </Button>
               ))}
             </div>
@@ -2288,17 +2283,12 @@ export function Chat(props: {
         )}
         {task.busy && (
           <div className="working">
-            <span className="work-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
             <span>
               {task.status === "working"
                 ? (() => {
                     const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, Math.max(0, now - (task.turnStartedAt ?? now)), nowLine(task)?.text);
                     return (
-                      <span key={w.slot} className={`work-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
+                      <span key={w.slot} className={`work-text td-shimmer-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
                         {w.info ? w.text : tr(w.text)}
                       </span>
                     );
@@ -2315,7 +2305,7 @@ export function Chat(props: {
               </span>
             )}
             <UiButton type="button" variant="link" size="sm" className="link-btn" data-hint="stop" onClick={() => actions.stop(task)}>
-              {tr("Stop")} <kbd>X</kbd>
+              {tr("Stop")} <Kbd>X</Kbd>
             </UiButton>
           </div>
         )}
@@ -2323,7 +2313,7 @@ export function Chat(props: {
           <div className="working resume-line">
             <span className="muted">{task.pending === "error" ? tr("The agent stopped after an error") : tr("The agent stopped")}</span>
             <UiButton type="button" variant="link" size="sm" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")}>
-              {tr("Resume")} <kbd>X</kbd>
+              {tr("Resume")} <Kbd>X</Kbd>
             </UiButton>
           </div>
         )}
@@ -2651,8 +2641,7 @@ export function Chat(props: {
                 onClick={props.onTogglePanel}
                 data-tip={tr("Show subagents in the details panel · ⌘\\")}
               >
-                <span className="spin sm" />
-                {n === 1 ? tr("{n} subagent", { n }) : tr("{n} subagents", { n })}
+                <span className="td-shimmer-text">{n === 1 ? tr("{n} subagent", { n }) : tr("{n} subagents", { n })}</span>
               </Chip>
             ) : null;
           })()}
@@ -3076,7 +3065,7 @@ function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; k
                 </span>
               )}
               <span className="head-menu-label">{it.label}</span>
-              {it.keys && <kbd>{it.keys}</kbd>}
+              {it.keys && <Kbd>{it.keys}</Kbd>}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

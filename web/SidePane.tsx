@@ -7,7 +7,7 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { Button, CloseX, IconButton, Segmented } from "./ui.tsx";
+import { Button, CloseX, IconButton, Segmented, Kbd, SkeletonRows } from "./ui.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 
@@ -48,24 +48,24 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="sp-menu" aria-label={tr("Open a view")}>
               <DropdownMenuItem onSelect={() => open({ kind: "changes" })}>
-                <I.branch /> {tr("Changes")} <kbd>D</kbd>
+                <I.branch /> {tr("Changes")} <Kbd>D</Kbd>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => open({ kind: "files" })}>
-                <I.folder /> {tr("Files")} <kbd>F</kbd>
+                <I.folder /> {tr("Files")} <Kbd>F</Kbd>
               </DropdownMenuItem>
               {onPreview && (
                 <DropdownMenuItem onSelect={onPreview}>
-                  <I.artifact /> {tr("Preview")} <kbd>V</kbd>
+                  <I.artifact /> {tr("Preview")} <Kbd>V</Kbd>
                 </DropdownMenuItem>
               )}
               {onBrowser && (
                 <DropdownMenuItem onSelect={onBrowser}>
-                  <I.globe /> Browser <kbd>⇧B</kbd>
+                  <I.globe /> Browser <Kbd>⇧B</Kbd>
                 </DropdownMenuItem>
               )}
               {onTerminal && (
                 <DropdownMenuItem onSelect={onTerminal}>
-                  <I.terminal /> Terminal <kbd>T</kbd>
+                  <I.terminal /> Terminal <Kbd>T</Kbd>
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -144,7 +144,7 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
   }, [taskId]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   if (error) return <p className="sp-note">{error}</p>;
-  if (!data) return <p className="sp-note muted">{tr("Loading…")}</p>;
+  if (!data) return <SkeletonRows rows={4} className="sp-note" label={tr("Loading…")} />;
   if (!data.repo) return <p className="sp-note muted">{tr("This folder is not a git repository.")}</p>;
   if (!data.files.length) return <p className="sp-note muted">{tr("No changes. The working tree matches the last commit.")}</p>;
   const diffs = new Map<string, FileDiff>(splitDiff(data.diff).map((d) => [d.path, d]));
@@ -235,7 +235,7 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
         </IconButton>
       </div>
       {error && <p className="sp-note">{error}</p>}
-      {!error && !list && <p className="sp-note muted">{tr("Loading…")}</p>}
+      {!error && !list && <SkeletonRows rows={6} meta={false} className="sp-note" label={tr("Loading…")} />}
       {list && !list.entries.length && <p className="sp-note muted">{tr("This folder is empty.")}</p>}
       {list && (
         <ul className="sp-list">
@@ -349,7 +349,7 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
       </div>
       {save === "error" && <p className="sp-note">{saveError || tr("The file could not be saved.")}</p>}
       {error && <p className="sp-note">{error}</p>}
-      {!error && !file && <p className="sp-note muted">{tr("Loading…")}</p>}
+      {!error && !file && <SkeletonRows rows={8} meta={false} className="sp-note" label={tr("Loading…")} />}
       {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {text != null && mode === "view" && <Md className="sp-md" text={text} />}

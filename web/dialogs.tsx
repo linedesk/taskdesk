@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress } from './ui.tsx';
+import { Badge, Button, Empty, InfoTip, Notice, Progress, Kbd } from './ui.tsx';
 import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
@@ -29,13 +29,13 @@ const inElectron = navigator.userAgent.includes('Electron');
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
 const KEY = /^(?:[⌘⇧⌥⌃]*[A-Z0-9↵↑↓\\`?]|[⌘⇧⌥⌃]+,|esc)$/;
 export function keycaps(text: string): ReactNode {
-  if (text === '/') return <kbd>/</kbd>;
+  if (text === '/') return <Kbd>/</Kbd>;
   return text.split(/\s+/).filter(Boolean).map((part, i) => {
     const comma = part.endsWith(',') && part.length > 1 && !/^[⌘⇧⌥⌃]+,$/.test(part); // "⌘," is the settings key
     const word = comma ? part.slice(0, -1) : part;
     return (
       <span key={i} className="keys-part">
-        {KEY.test(word) ? <kbd>{word}</kbd> : word === 'or' ? t('or') : word === 'then' ? t('then') : keyText(word)}
+        {KEY.test(word) ? <Kbd>{word}</Kbd> : word === 'or' ? t('or') : word === 'then' ? t('then') : keyText(word)}
         {comma ? ',' : ''}
       </span>
     );
@@ -827,7 +827,7 @@ export function AccountSwitch({
         }
       >
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" className={`acct-refresh ${loading ? 'busy' : ''}`} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
+          <Button variant="ghost" size="sm" className="acct-refresh" busy={loading} icon={<I.refresh />} onClick={() => !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
             <span>{loading ? tr('Checking usage…') : tr('Refresh')}</span>
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAdding(true)} tip={tr('Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, any endpoint · A')}>
@@ -924,7 +924,7 @@ export function AccountSwitch({
         <div className="acct-opts">
           <span className="acct-opt">
             <Checkbox id="acct-chrome" checked={chrome} onCheckedChange={(v) => setChrome(v === true)} />
-            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <kbd>C</kbd>
+            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <Kbd>C</Kbd>
           </span>
         </div>
       )}
@@ -933,12 +933,12 @@ export function AccountSwitch({
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {tr('pick')}</span>
-          <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> {tr('choose')}</span>
-          <span className="hint-item"><kbd>A</kbd> {tr('add a provider')}</span>
-          {!server && (<><span className="hint-item"><kbd>S</kbd> {tr('sign in again')}</span><span className="hint-item"><kbd>N</kbd> {tr('new account')}</span></>)}
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {!providersOnly && !privateSide && <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>}
+          <span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {tr('pick')}</span>
+          <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd><Kbd>↵</Kbd> {tr('choose')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add a provider')}</span>
+          {!server && (<><span className="hint-item"><Kbd>S</Kbd> {tr('sign in again')}</span><span className="hint-item"><Kbd>N</Kbd> {tr('new account')}</span></>)}
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {!providersOnly && !privateSide && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
         </span>
         <span style={{ flex: 1 }} />
         <CloseButton onClose={() => !busy && onClose()} />
@@ -988,8 +988,8 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
         </div>
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> {tr('choose')}</span>
-            <span className="hint-item"><kbd>↵</kbd> {tr('set')}</span>
+            <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd> {tr('choose')}</span>
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('set')}</span>
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
@@ -1076,7 +1076,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
                         <span key={g} className="pal-keygroup">
                           {g > 0 && <span className="pal-then">{tr('then')}</span>}
                           {group.split(' ').filter(Boolean).map((k, j) => (
-                            <kbd key={j}>{k}</kbd>
+                            <Kbd key={j}>{k}</Kbd>
                           ))}
                         </span>
                       ))}
@@ -1201,8 +1201,8 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
         </div>
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> {tr('choose')}</span>
-            <span className="hint-item"><kbd>↵</kbd> {tr('set')}</span>
+            <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd> {tr('choose')}</span>
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('set')}</span>
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />

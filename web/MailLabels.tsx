@@ -2,6 +2,7 @@
 // it (a combobox: the focus stays in the field); each pick adds or removes the label in Gmail at once (routes/inbox.ts
 // POST …/gmail { op: "labels" }). ↑ ↓ move, ↵ toggles, Esc closes (Radix gives the focus back to the button).
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { SkeletonRows } from './ui.tsx';
 import { api } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
@@ -72,7 +73,7 @@ function LabelList({ threadId, on, onChange }: { threadId: string; on: Set<strin
       {error ? (
         <div className="ib-labels-note muted">{error}</div>
       ) : !all ? (
-        <div className="ib-labels-note muted">{tr("Loading…")}</div>
+        <SkeletonRows rows={3} meta={false} label={tr("Loading…")} className="ib-labels-note" />
       ) : !shown.length ? (
         <div className="ib-labels-note muted">{all.length ? tr("No label matches") : tr("This mailbox has no labels of its own yet. Make them in Gmail.")}</div>
       ) : (

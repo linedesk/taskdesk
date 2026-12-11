@@ -11,7 +11,7 @@ import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, Switch, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, Switch, shortNote, Kbd } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 import { Input } from "./components/ui/input.tsx";
@@ -284,7 +284,7 @@ export function Settings({
                 <I.close />
               </IconButton>
             ) : (
-              <kbd>/</kbd>
+              <Kbd>/</Kbd>
             )}
           </div>
           {q.trim() ? (
@@ -382,7 +382,7 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
       <span className="set-label">
         <span id={`${id}l`}>{tr(label)}</span>
         {tip && <RowInfo tip={tip} />}
-        {keys && <kbd>{keys}</kbd>}
+        {keys && <Kbd>{keys}</Kbd>}
       </span>
       <Switch id={id} aria-labelledby={`${id}l`} checked={on} disabled={disabled} onCheckedChange={onChange} />
     </Label>
