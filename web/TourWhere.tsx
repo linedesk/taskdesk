@@ -9,6 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Dialog } from './ui.tsx';
 import { I } from './icons.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Label } from './components/ui/label.tsx';
 import { Mascot } from './Mascot.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { isTyping } from './typing.ts';
@@ -359,9 +361,10 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
                 joinNow();
               }}
             >
-              <label className="tour-field">
-                <span>{tr('Your server’s join code')}</span>
-                <input
+              <div className="tour-field">
+                <Label htmlFor="tour-join-code">{tr('Your server’s join code')}</Label>
+                <Input
+                  id="tour-join-code"
                   autoFocus
                   value={code}
                   onChange={(e) => {
@@ -373,7 +376,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
                   autoComplete="off"
                   disabled={joining}
                 />
-              </label>
+              </div>
               {joinErr && <p className="tm-note err">{joinErr}</p>}
               <p className="tour-note">{tn('The server’s setup showed it at the end (also in the SSH login message). Lost it? Run {cmd} on the server, or make one in its Settings › Taskdesk network. On a tailnet its https address works too.', { cmd: <code>sudo taskdesk-join</code> })}</p>
             </form>

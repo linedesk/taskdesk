@@ -57,7 +57,7 @@
     "button-raw": 9
   },
   "web/Browser.tsx": {
-    "button-raw": 4,
+    "button-raw": 1,
     "color-raw": 1,
     "svg-inline": 2
   },
@@ -131,9 +131,6 @@
     "btn-class": 11,
     "button-raw": 1
   },
-  "web/Mac.tsx": {
-    "button-raw": 3
-  },
   "web/Memory.tsx": {
     "btn-class": 8,
     "button-raw": 1,
@@ -161,14 +158,10 @@
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
-    "button-raw": 1,
     "svg-inline": 1
   },
   "web/Page.tsx": {
     "button-raw": 1
-  },
-  "web/PairPhone.tsx": {
-    "btn-class": 3
   },
   "web/Panel.tsx": {
     "btn-class": 1,
@@ -207,10 +200,6 @@
   },
   "web/Settings.tsx": {
     "button-raw": 5
-  },
-  "web/SetupChecklist.tsx": {
-    "btn-class": 4,
-    "button-raw": 1
   },
   "web/Side.tsx": {
     "btn-class": 2
@@ -259,10 +248,6 @@
   },
   "web/UpdateProgress.tsx": {
     "btn-class": 1
-  },
-  "web/Usage.tsx": {
-    "btn-class": 2,
-    "button-raw": 1
   },
   "web/Voice.tsx": {
     "btn-class": 2,
@@ -354,11 +339,11 @@
   },
   "web/styles.css": {
     "color-raw": 139,
-    "css-unset": 12,
+    "css-unset": 11,
     "font-size-raw": 23,
-    "radius-raw": 129,
+    "radius-raw": 126,
     "selector-dup": 10,
-    "styles-rule": 2623,
+    "styles-rule": 2620,
     "z-index-raw": 35
   }
 }

@@ -6,6 +6,9 @@ import { pasteCodeDelayMs, tourSignIn, type BrowserProvider } from './tourSignIn
 import { useT } from './i18n.ts';
 import { Button } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
+import { Button as UiButton } from './components/ui/button.tsx';
+import { Input } from './components/ui/input.tsx';
+import { TourMore } from './TourChoice.tsx';
 
 export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
@@ -128,19 +131,20 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
       ) : link ? (
         <>
           <div className="tm-actions">
-            <a className={buttonClass("primary")} href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open sign-in page')}</a>
+            <UiButton asChild variant="default" className={buttonClass("primary")}>
+              <a href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open sign-in page')}</a>
+            </UiButton>
             <CopySignInLink key={link.url} url={link.url} />
             {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
           <p className="tm-note">{link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
           {showPasteCode && (
-            <details className="tm-alternatives">
-              <summary>{tr('Use a sign-in code instead')}</summary>
+            <TourMore summary={tr('Use a sign-in code instead')}>
               <form className="tm-row" onSubmit={submit}>
-                <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+                <Input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
                 <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
               </form>
-            </details>
+            </TourMore>
           )}
         </>
       ) : (
