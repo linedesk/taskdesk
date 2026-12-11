@@ -996,7 +996,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <div className="row ib-sync-row">
         <span className="muted">{tr("Taskdesk reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
         <span className="ib-sp" />
-        <Button size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
+        <Button busy={syncing} size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
         </Button>
       </div>
@@ -1044,7 +1044,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
           <div className="ib-style">
             <div className="ib-style-head">
               <span className={`ib-tag ${s.styleState === "ready" ? "auto" : s.styleState === "failed" ? "urg" : s.styleState === "studying" ? "draft" : "need"}`}>
-                {s.styleState === "ready" ? tr("Style ready") : s.styleState === "studying" ? tr("Studying your style…") : s.styleState === "failed" ? tr("Could not study") : tr("Style not studied")}
+                {s.styleState === "ready" ? tr("Style ready") : s.styleState === "studying" ? <span className="td-shimmer-text">{tr("Studying your style…")}</span> : s.styleState === "failed" ? tr("Could not study") : tr("Style not studied")}
               </span>
               {s.style && (
                 <span className="muted">
@@ -1918,7 +1918,7 @@ export function InboxThreadPane(props: {
             />
           )}
           <div className="ib-draft-acts">
-            <Button variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">
+            <Button busy={fwd ? posting : sending} variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">
               {fwd ? (posting ? tr("Sending…") : tr("Forward##mail")) : sending ? tr("Sending…") : t.draft?.state === "failed" ? tr("Send again") : tr("Send")}</Button>
             {fwd ? (
               <Button variant="ghost" size="sm" onClick={() => (setCompose({ mode: "all" }), setFwdText(""))}>

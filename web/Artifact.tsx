@@ -73,7 +73,7 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
     <span className="preview-signin">
       <span>{tr("Use the sign-in of Chrome profile")}</span>
       <Select value={dir} onChange={setDir} disabled={busy} ariaLabel={tr("Chrome profile")} options={profiles.map((p) => ({ value: p.dir, label: p.lastUsed ? tr("{name} (last used)", { name: p.name }) : p.name }))} />
-      <Button variant="primary" size="sm" onClick={go} disabled={busy || !dir}>
+      <Button busy={busy} variant="primary" size="sm" onClick={go} disabled={busy || !dir}>
         {busy ? tr("Copying…") : tr("Use Chrome sign-in")}
       </Button>
       {busy && <span className="preview-hint">{tr("If macOS asks for Keychain access, click “Allow”, not “Always Allow”.")}</span>}

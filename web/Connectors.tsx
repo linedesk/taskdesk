@@ -100,7 +100,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
               spellCheck={false}
               aria-label={tr('Address the browser ended on')}
             />
-            <Button variant="primary" size="sm" disabled={!url.trim() || busy} onClick={finish}>
+            <Button busy={busy} variant="primary" size="sm" disabled={!url.trim() || busy} onClick={finish}>
               {busy ? tr('Finishing…') : tr('Finish sign-in')}
             </Button>
           </span>

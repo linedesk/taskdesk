@@ -342,7 +342,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
                 data-testid={`ch-key-${k.name}`}
               />
               {i === spec.keys.length - 1 && (
-                <Button variant="primary" size="sm" onClick={() => void connect()} disabled={busy || !filled} data-testid="ch-connect">
+                <Button busy={busy} variant="primary" size="sm" onClick={() => void connect()} disabled={busy || !filled} data-testid="ch-connect">
                   {busy ? tr("Connecting…") : tr("Connect")}
                 </Button>
               )}

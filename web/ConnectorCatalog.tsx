@@ -77,7 +77,7 @@ export function ConnectorCatalog({
         </span>
       );
     return (
-      <Button variant="primary" size="sm" className="cc-connect" disabled={!!busy} onClick={() => onConnect(e)} tip={tr(HOW_TEXT[e.how])}>
+      <Button busy={busy === e.id} variant="primary" size="sm" className="cc-connect" disabled={!!busy} onClick={() => onConnect(e)} tip={tr(HOW_TEXT[e.how])}>
         {busy === e.id ? (e.how === "login" ? tr("Signing in…") : tr("Connecting…")) : tr("Connect")}
       </Button>
     );

@@ -116,7 +116,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   return (
     <>
       <SetTitle title={tr("Memory")}>
-        <Button variant="ghost" size="sm" onClick={importNow} disabled={busy} tip={tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")}>
+        <Button busy={busy} variant="ghost" size="sm" onClick={importNow} disabled={busy} tip={tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")}>
           {busy ? tr("Importing…") : tr("Import from Claude Code")}
         </Button>
         <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("Write a note yourself")}>

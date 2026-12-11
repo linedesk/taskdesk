@@ -284,7 +284,7 @@ export function BugReport({
           <Button variant="ghost" onClick={onClose}>
             {tr("Cancel")}
           </Button>
-          <Button
+          <Button busy={busy}
             variant={onGithub ? "outline" : "primary"}
             disabled={!ready}
             onClick={() => void send()}

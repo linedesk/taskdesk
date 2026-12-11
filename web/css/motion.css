@@ -15,6 +15,8 @@
 .td-pop { animation: td-pop var(--dur) var(--ease) both; }
 /* A busy button (<Button busy>): its label shimmers, it takes no clicks, its size does not change. */
 [data-slot=button][aria-busy=true] { pointer-events: none; }
+/* A busy button may also be disabled (no second submit); it keeps its full colour, the shimmer says it waits. */
+[data-slot=button][aria-busy=true]:disabled { opacity: 1; }
 [data-slot=button][aria-busy=true] > .btn-label { -webkit-text-fill-color: transparent; background: linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: td-shimmer 1.6s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .td-shimmer, .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label, .td-enter, .td-pop { animation: none; }
@@ -26,3 +28,4 @@
 .tour-check-mark [data-slot=skeleton] { width: 12px; height: 12px; }
 /* The preview pane's title bar while its page loads: a short shimmering bar in the spinner's old place. */
 .art-loading { display: inline-block; width: 28px; height: 6px; flex: none; border-radius: 999px; }
+[data-slot=button][aria-busy=true] > .btn-label kbd { -webkit-text-fill-color: currentColor; }

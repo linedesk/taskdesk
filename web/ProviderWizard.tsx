@@ -278,7 +278,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           </Button>
           <span className="mrow-fill" />
           {step === 'provider' && <span className="composer-hint"><span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span><span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {tr('pick')}</span></span>}
-          <Button variant="primary" kbd="↵" disabled={busy || (step === 'provider' && !shown[active])} onClick={() => void forward()}>
+          <Button busy={busy} variant="primary" kbd="↵" disabled={busy || (step === 'provider' && !shown[active])} onClick={() => void forward()}>
             {busy ? tr('Adding…') : entry && step !== 'provider' && nextStep(entry, step) === 'signin' && entry.kind !== 'claude' ? tr('Add, then sign in') : tr('Next')}
           </Button>
         </div>
@@ -476,7 +476,7 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
             {m.kind === 'key' ? (
               <form className="tm-row" onSubmit={(e) => (e.preventDefault(), void saveKey())}>
                 <Input type="password" autoComplete="off" spellCheck={false} autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={tr('Paste the key ({key})', { key: m.keyName ?? '' })} aria-label={tr('Your key for {name}', { name: status?.name ?? '' })} />
-                <Button variant="primary" kbd="↵" type="submit" disabled={!key.trim() || busy}>{busy ? tr('Checking…') : tr('Save key')}</Button>
+                <Button busy={busy} variant="primary" kbd="↵" type="submit" disabled={!key.trim() || busy}>{busy ? tr('Checking…') : tr('Save key')}</Button>
               </form>
             ) : orUrl ? (
               <div className="tm-actions">

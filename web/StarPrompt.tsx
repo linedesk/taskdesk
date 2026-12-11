@@ -177,7 +177,7 @@ export function StarPrompt() {
               {tr('Open GitHub')}
             </Button>
           ) : (
-            <Button variant="primary" size="sm" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} tip={tr('Stars it with the GitHub login of this Taskdesk (gh)')}>
+            <Button busy={state.phase === 'starring'} variant="primary" size="sm" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} tip={tr('Stars it with the GitHub login of this Taskdesk (gh)')}>
               {state.phase === 'starring' ? tr('Starring…') : tr('Star on GitHub')}
             </Button>
           )}

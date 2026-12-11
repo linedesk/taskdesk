@@ -387,7 +387,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
               {tr('Back')}
             </Button>
             {opt === 'join' ? (
-              <Button variant="primary" kbd="↵" disabled={!code.trim() || joining} onClick={joinNow}>
+              <Button busy={joining} variant="primary" kbd="↵" disabled={!code.trim() || joining} onClick={joinNow}>
                 {joining ? tr('Joining…') : tr('Join')}
               </Button>
             ) : (

@@ -194,7 +194,7 @@ export function ImportComputer({
         title={tr("On {name}", { name: computer.name })}
         note={scan && !compact ? tr("Read {when}: names and counts only. Keys go only into this server's key store.", { when: ago(scan.at) }) : undefined}
         actions={
-          <Button size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
+          <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
             {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <Kbd>S</Kbd>
           </Button>
         }
@@ -217,7 +217,7 @@ export function ImportComputer({
                   <Checkbox id={`import-${p.id}`} checked={ticks.has(p.id)} disabled={!!busy} onCheckedChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
                 </span>
               ) : p.look && !results ? (
-                <Button size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
+                <Button busy={busy === "scan" && looking} size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
                   {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")} <Kbd>L</Kbd>
                 </Button>
               ) : p.here ? (
@@ -253,7 +253,7 @@ export function ImportComputer({
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? tr("{n} ticked", { n: ticked.length }) : tr("Tick what to import")}</span>
-          <Button variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
+          <Button busy={busy === "run"} variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
             {busy === "run" ? tr("Importing…") : tr("Import")} <Kbd>⌘↵</Kbd>
           </Button>
         </div>

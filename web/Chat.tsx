@@ -2319,7 +2319,7 @@ export function Chat(props: {
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="muted">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
+            <span className="td-shimmer-text">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
           </div>
         )}
     </>

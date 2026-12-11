@@ -131,7 +131,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
             aria-label={tr("Client ID")}
             data-testid="gh-app-client-id"
           />
-          <Button size="sm" variant="primary" kbd="↵" disabled={busy || unchanged || !typed.slug || !typed.clientId} onClick={() => void save(typed)} tip={tr("Use this app (↵)")}>
+          <Button busy={busy} size="sm" variant="primary" kbd="↵" disabled={busy || unchanged || !typed.slug || !typed.clientId} onClick={() => void save(typed)} tip={tr("Use this app (↵)")}>
             {busy ? tr("Saving…") : tr("Use this app")}
           </Button>
         </SetRow>

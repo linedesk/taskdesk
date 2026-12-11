@@ -162,7 +162,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                 </SetRow>
               )}
               <SetRow label="">
-                <Button variant="primary" size="sm" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
+                <Button busy={busy} variant="primary" size="sm" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
                   {busy ? tr("Starting…") : byCode ? tr("Get the code") : tr("Show the QR code")}
                 </Button>
               </SetRow>

@@ -549,7 +549,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         )}
         <div className="dialog-bar">
           {cloud.hasKey && (
-            <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
+            <Button busy={busy === "remove"} variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
               {busy === "remove" ? tr("Removing…") : tr("Remove key")}
             </Button>
           )}

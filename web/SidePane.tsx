@@ -319,7 +319,7 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
       <div className="sp-bar">
         <Crumbs folder={folder} path={path} onDir={(p) => (p === path ? undefined : onFolder(p))} />
         <span className="sp-fill" />
-        {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
+        {save !== "idle" && <span className={`sp-save ${save}${save === "saving" ? " td-shimmer-text" : ""}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
         {file?.text != null && (
           <Segmented
             className="sp-modes"

@@ -211,7 +211,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
             autoComplete="off"
             aria-label={tr("Email of the Claude account")}
           />
-          <Button variant="primary" size="sm" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
+          <Button busy={busy} variant="primary" size="sm" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
             {busy ? tr('Starting…') : tr('Next##step')} <Kbd>↵</Kbd>
           </Button>
         </div>
@@ -250,7 +250,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
               autoComplete="off"
               aria-label={tr("Code")}
             />
-            <Button variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
+            <Button busy={busy} variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
               {busy ? tr('Checking…') : tr('Finish')} <Kbd>↵</Kbd>
             </Button>
           </div>

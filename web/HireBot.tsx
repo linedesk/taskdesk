@@ -197,7 +197,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         </IconButton>
         <VoiceMic voice={voice} />
         <span style={{ flex: 1 }} />
-        <Button variant="primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()} kbd="↵">
+        <Button busy={busy} variant="primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()} kbd="↵">
           {busy ? tr("Starting…") : tpl ? tr("Create {name}", { name: tr(tpl.name) }) : tr("Create Bot")}</Button>
       </div>
     </div>

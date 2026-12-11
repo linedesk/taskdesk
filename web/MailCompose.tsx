@@ -243,7 +243,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
           </>
         ) : (
           <>
-            <Button variant="primary" size="sm" kbd="⌘↵" disabled={posting || !draft.source} onClick={() => send()}>
+            <Button busy={posting} variant="primary" size="sm" kbd="⌘↵" disabled={posting || !draft.source} onClick={() => send()}>
               {posting ? tr("Sending…") : tr("Send")}
             </Button>
             <span className="mc-note muted">{tr("Esc closes, the draft stays.")}</span>

@@ -776,7 +776,7 @@ function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { 
         <Button variant="ghost" size="sm" onClick={onClose}>
           {tr("Cancel")}
         </Button>
-        <Button variant="primary" size="sm" disabled={!preview || busy} onClick={run} tip="Enter">
+        <Button busy={busy} variant="primary" size="sm" disabled={!preview || busy} onClick={run} tip="Enter">
           {busy ? tr("Importing…") : preview ? tr("Import {n}", { n: preview.logins + preview.cards + preview.notes }) : tr("Import")}
         </Button>
       </div>

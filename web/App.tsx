@@ -6864,7 +6864,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
               {tr("Open")}
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Let an agent find the cause and fix it")}>
+            <Button busy={fixing} variant="ghost" size="sm" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Let an agent find the cause and fix it")}>
               {fixing ? tr("Starting…") : tr("Fix it")}
             </Button>
           )}

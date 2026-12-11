@@ -910,7 +910,7 @@ export function AccountSwitch({
             autoComplete="off"
             aria-label={tr('Your key for {name}', { name: keyFor.name })}
           />
-          <Button variant="primary" size="sm" kbd="↵" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
+          <Button variant="primary" size="sm" kbd="↵" busy={busy === `key:${keyFor.id}`} disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
             {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')}
           </Button>
           <Button variant="ghost" size="sm" kbd="esc" onClick={() => setKeyFor(null)}>

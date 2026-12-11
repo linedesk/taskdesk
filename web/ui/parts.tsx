@@ -24,9 +24,9 @@ type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> &
 const BUTTON_VARIANT = { primary: "default", outline: "outline", ghost: "ghost", danger: "destructive-ghost", "danger-solid": "destructive" } as const;
 const ICON_SIZE = { md: "icon", sm: "icon-sm", xs: "icon-xs" } as const;
 
-export function Button({ variant = "outline", size = "md", icon, kbd, tip, busy = false, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string; /** waiting for the answer of its own click: the label shimmers, no clicks (web/css/motion.css) */ busy?: boolean }) {
+export function Button({ variant = "outline", size = "md", icon, kbd, tip, busy = false, disabled, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string; /** waiting for the answer of its own click: the label shimmers, no clicks (web/css/motion.css) */ busy?: boolean }) {
   return (
-    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} aria-busy={busy || undefined} aria-disabled={busy || undefined} {...rest} onClick={busy ? undefined : rest.onClick}>
+    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={disabled} {...rest} onClick={busy ? undefined : rest.onClick}>
       {icon}
       {busy ? <span className="btn-label">{children}</span> : children}
       {kbd && <Kbd>{kbd}</Kbd>}

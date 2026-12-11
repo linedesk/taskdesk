@@ -1085,7 +1085,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
                 );
               }}
             >
-              {importing ? tr("Importing from Linear…") : tr("Import from Linear")}
+              {importing ? <span className="td-shimmer-text">{tr("Importing from Linear…")}</span> : tr("Import from Linear")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

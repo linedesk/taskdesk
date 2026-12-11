@@ -469,7 +469,7 @@ export function Logins({
       <Button variant="ghost" size="sm" onClick={() => setReplacing(null)}>
         {tr('Cancel')}
       </Button>
-      <Button variant="primary" size="sm" disabled={!value || !!busy} onClick={() => replace(s)}>
+      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)}>
         {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd>↵</Kbd>
       </Button>
     </div>
@@ -493,7 +493,7 @@ export function Logins({
       { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <Button variant="primary" size="sm" disabled={!!busy} onClick={() => void loginAgain(c.name)} tip={tr("Opens the provider's sign-in; it comes back here")}>
+      <Button variant="primary" size="sm" busy={busy === `login:${c.name}`} disabled={!!busy} onClick={() => void loginAgain(c.name)} tip={tr("Opens the provider's sign-in; it comes back here")}>
         {busy === `login:${c.name}` ? tr('Opening…') : signInLabel}
       </Button>
     ) : g.id === 'key' && keys[0] ? (
@@ -509,7 +509,7 @@ export function Logins({
           <span className="mrow-name">{c.name}</span>
           {c.state !== 'ok' && <Badge tone="bad">{tr(STATE_TEXT[c.state])}</Badge>}
           <span className="mrow-usage logins-desc" title={c.error ?? sub}>
-            {busy === `check:${c.name}` ? tr('Checking…') : sub}
+            {busy === `check:${c.name}` ? <span className="td-shimmer-text">{tr('Checking…')}</span> : sub}
           </span>
           {!formFor && fix}
           <RowMenu label={c.name} items={items} />
@@ -553,7 +553,7 @@ export function Logins({
                   <span className="mrow-usage logins-desc" title={h.description}>
                     {h.description}
                   </span>
-                  <Button size="sm" disabled={have || !!busy} onClick={() => void add(h.id)}>
+                  <Button size="sm" busy={busy === `add:${h.id}`} disabled={have || !!busy} onClick={() => void add(h.id)}>
                     {have ? tr('Added') : busy === `add:${h.id}` ? tr('Adding…') : <><I.plus /> {tr('Add')}</>}
                   </Button>
                 </div>
@@ -678,7 +678,7 @@ export function Logins({
                             <Dot tone={failed ? 'bad' : s.check?.ok === true ? 'ok' : 'wait'} />
                             <span className="mrow-name mono">{s.name}</span>
                             <span className="mrow-usage logins-desc" title={s.check?.detail ?? sub}>
-                              {busy === `check:${k}` ? tr('Checking…') : sub}
+                              {busy === `check:${k}` ? <span className="td-shimmer-text">{tr('Checking…')}</span> : sub}
                             </span>
                             {failed && replacing !== k && (
                               <Button variant="primary" size="sm" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
@@ -706,7 +706,7 @@ export function Logins({
                 data-tip={tr('Add a key · Y')}
               />
               <Input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
-              <Button size="sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
+              <Button busy={busy === 'new'} size="sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
                 {busy === 'new' ? tr('Saving…') : tr('Add key')} <Kbd>↵</Kbd>
               </Button>
             </div>
