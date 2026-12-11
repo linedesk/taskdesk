@@ -1202,6 +1202,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         return;
       }
       run.mode = mode;
+      const hadCard = !!(run.outcome.ask || run.outcome.done);
       let note = '';
       if (by !== 'orchestrator') {
         // The person answered (or the commands of a card all ran): that question is answered. A system message
@@ -1223,7 +1224,18 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         // Check the running turn's own engine (not the task's next provider, which may already have been switched).
         const betweenTurns = !can(now?.engineKind ?? engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && (!now.inbox.closed || betweenTurns)) return void now.inbox.push(full, ids);
+        if (now && !now.parked && (!now.inbox.closed || betweenTurns)) {
+          now.inbox.push(full, ids);
+          // A non-Claude engine (Antigravity, Codex, ACP, Loop) already showed a card (`ask_user` / `report_done`)
+          // and is only lingering to finish its post-card turn. When the person answers, end that lingering turn
+          // immediately so the answer starts the next turn right away instead of sitting "Queued" with "Send now".
+          if (betweenTurns && now === run && (hadCard || !!note) && (by === 'person' || !!askId) && !now.sendNow) {
+            now.sendNow = true;
+            for (const id of ids) patchEvent(taskId, id, { queued: false, sendingNow: false });
+            now.abort.abort();
+          }
+          return;
+        }
         return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, ids));
       }
       run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), ids);
@@ -2724,9 +2736,12 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
 }
 
 /** The chat side of an ACP turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
-function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>) {
+function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>, outcome?: TurnOutcome) {
   return new Updates({
-    text: (text) => addEvent(task.id, { kind: 'assistant', text }),
+    text: (text) => {
+      if (outcome && echoesCard(text, [...cardTexts(outcome.ask, outcome.done), ...(outcome.said ?? [])])) return;
+      addEvent(task.id, { kind: 'assistant', text });
+    },
     tool: (id, ev) => {
       const known = toolEvents.get(id);
       if (known) patchEvent(task.id, known, ev);
@@ -2868,7 +2883,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   let child = flavor.process(task, run);
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
-  const updates = acpUpdates(task, names, toolEvents);
+  const updates = acpUpdates(task, names, toolEvents, run.outcome);
   let loading = false;
   let acp = acpClient(child, updates, flavor.name, () => loading);
   let sessionId: string | null = null;
@@ -3001,7 +3016,7 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
     });
     const toolEvents = run.toolEvents ?? new Map<string, string>();
     run.toolEvents = toolEvents;
-    const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents);
+    const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents, run.outcome);
     updates.restore(eng.text);
     const acp = acpClient(child, updates, AGY.name);
     const prompt = acp.adopt<AcpPromptResult>(eng.promptId, eng.nextId);
