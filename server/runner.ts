@@ -99,7 +99,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
@@ -1056,7 +1056,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: { id: string; seconds: number }; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1080,7 +1080,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
       const r = await gate.result;
       text = joinVoice(typed, r.text);
       patchEvent(taskId, ev.id, { text, voice: voiceMeta(opts.voice, r) });
-      forAgent = voiceForAgent(typed, r, opts.voice.id);
+      forAgent = voiceForAgent(typed, r, opts.voice.id, !!opts.voice.asText);
     }
     task = getTask(taskId);
     if (!task) return;
@@ -1116,7 +1116,7 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   const r = await gate.result!;
   const text = joinVoice(ev.text, r.text);
   patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
-  const forAgent = voiceForAgent(ev.text, r, v.id);
+  const forAgent = voiceForAgent(ev.text, r, v.id, !!v.asText);
   const task = getTask(taskId);
   if (!task || !forAgent.trim()) return;
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
