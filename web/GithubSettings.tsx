@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type GithubAppState } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Button, Notice } from "./ui.tsx";
+import { Button, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
@@ -17,7 +17,7 @@ export const GITHUB_APP_DOCS = "https://github.com/taskdeskdev/taskdesk/blob/mas
 export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flash: (m: string) => void }) {
   const tr = useT();
   const [app, setApp] = useState<GithubAppState | null>(null);
-  const [login, setLogin] = useState<string | null>(null);
+  const [login, setLogin] = useState<string | null | undefined>(undefined);
   const [slug, setSlug] = useState("");
   const [clientId, setClientId] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -78,7 +78,9 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
       )}
       <SetGroup>
         <SetRow label={tr("Signed in")}>
-          {login ? (
+          {login === undefined ? (
+            <Skeleton className="set-skel-val" />
+          ) : login ? (
             <span className="muted">{tr("Signed in as {login}", { login })}</span>
           ) : (
             <Button size="sm" onClick={onSignIn}>
@@ -87,7 +89,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           )}
         </SetRow>
         <SetRow label={tr("GitHub App")} tip={tr("The app your GitHub sign-in goes through. Its token reaches only the repositories you install it on.")}>
-          <span className="muted">{app ? (app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents") : <span className="td-shimmer-text">{tr("Checking…")}</span>}</span>{/* i18n-ignore: the app's name */}
+          {app ? <span className="muted">{app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents"}</span> : <Skeleton className="set-skel-val" />}{/* i18n-ignore: the app's name */}
         </SetRow>
         <SetRow label={tr("Repositories")} tip={tr("Pick the repositories agents may code in, on GitHub")}>
           <Button size="sm" disabled={!app} onClick={() => app && window.open(app.installUrl, "_blank", "noopener")}>

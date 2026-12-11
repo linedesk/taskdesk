@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Button, Badge } from "./ui.tsx";
+import { Notice, Button, Badge, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, tNodes, useT, useTN } from "./i18n.ts";
 
@@ -295,7 +295,13 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     return (
       <>
         <SetTitle title={name} />
-        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
+        {error ? (
+          <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>
+        ) : (
+          <SetGroup>
+            <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+          </SetGroup>
+        )}
       </>
     );
   }

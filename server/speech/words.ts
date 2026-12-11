@@ -21,7 +21,7 @@ const UNIVERSAL_FILLER_WORDS = [
 
 const LANGUAGE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
   en: ["um", "ah", "eh"],
-  de: ["äh", "ähm"],
+  de: ["äh", "ähm", "öhm", "ähem"],
   fr: ["euh"],
 };
 

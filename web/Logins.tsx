@@ -14,7 +14,7 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Dot, Badge, Button, IconButton, Kbd } from "./ui.tsx";
+import { Notice, Dot, Badge, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
@@ -619,8 +619,8 @@ export function Logins({
         <>
           {!data && !error && (
             <div className="mgroup">
-              <div className="mrow skel">
-                <span className="skel-line w40" />
+              <div className="mrow">
+                <SkeletonRows rows={4} label={tr('Loading…')} />
               </div>
             </div>
           )}
@@ -642,6 +642,11 @@ export function Logins({
             <div className="mgroup-head" data-tip={tr("Keys your agents use in scripts and deploys, not through a connector. They read one from Taskdesk's key store on the server by its name. Only names show; a new value goes straight into that key store")}>
               {tr('Other keys')}
             </div>
+            {!data && !error && (
+              <div className="mrow">
+                <SkeletonRows rows={2} meta={false} label={tr('Loading…')} />
+              </div>
+            )}
             {data && otherKeys.length === 0 && <div className="mrow muted">{tr('No other keys stored.')}</div>}
             {services.map((svc) => {
               const rows = otherKeys.filter((s) => s.service === svc);
