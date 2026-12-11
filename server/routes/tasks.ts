@@ -20,7 +20,8 @@ import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
+import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
+import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -1126,6 +1127,12 @@ export function register(router: Router) {
           if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
           const p = getProvider(want);
           if (task.incognito && p.kind !== 'claude') return json(res, 400, { error: INCOGNITO_ONLY_HERE });
+          if (task.place && task.place !== 'mac') {
+            const place = getPlace(task.place, task.owner ?? currentPerson());
+            const placeName = place.id === task.place ? place.name : task.place;
+            const elsewhere = elsewhereProblem(p, placeName, isServer() ? hubName() : 'This Mac');
+            if (elsewhere) return json(res, 400, { error: elsewhere });
+          }
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
           // A move off Claude (or off a flat-rate fallback of Claude) at a usage limit is for the limit only: the task comes back when an account has room.

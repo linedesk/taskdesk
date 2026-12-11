@@ -673,3 +673,26 @@ test('uploads are copied to the owner for Codex and Antigravity turns too', asyn
     else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
   }
 });
+
+test('resumeLimited skips remote/Mac and incognito tasks when moving to a server-only provider (#1551)', async () => {
+  const { resumeLimited } = await import('./runner.ts');
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'agy-lim', kind: 'antigravity', name: 'Google Antigravity', models: ['default'] },
+  ]));
+  const away = store.createTask({ prompt: 'p', cwd: work, model: 'opus', place: 'my-mac', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(away.id, { status: 'input', pending: 'limit' });
+  const incog = store.createTask({ prompt: 'p', cwd: work, model: 'opus', incognito: true, owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(incog.id, { status: 'input', pending: 'limit' });
+  try {
+    const resumed = resumeLimited({ provider: 'agy-lim', model: 'default' }, true);
+    assert.equal(resumed, 0);
+    assert.equal(store.getTask(away.id)!.provider, undefined);
+    assert.equal(store.getTask(away.id)!.pending, 'limit');
+    assert.equal(store.getTask(incog.id)!.provider, undefined);
+    assert.equal(store.getTask(incog.id)!.pending, 'limit');
+  } finally {
+    store.deleteTask(away.id);
+    store.deleteTask(incog.id);
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+  }
+});
