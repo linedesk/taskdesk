@@ -121,6 +121,8 @@ export function register(router: Router) {
           }
           return json(res, 200, saveSettings({ macTasks: n }));
         }
+        // Retry server-browser captchas on the person's paired computer first (prompts.ts): each person's own.
+        if (typeof body.captchaOnComputer === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ captchaOnComputer: body.captchaOnComputer }));
         // Which memory the agents use (memory.ts) is each person's own too; their agents may change it.
         if (typeof body.memory === 'string' && Object.keys(body).length === 1) {
           if (!['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });
