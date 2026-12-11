@@ -16,7 +16,8 @@ import { can, capsOf, foreignSession, unsupported, type Engine } from './engines
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { loadRows, observeUsage } from './usagelog.ts';
+import { loadRows, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
+import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
@@ -64,7 +65,7 @@ import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from '
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
-import { kitHome, kitText } from './kit.ts';
+import { kitHome, kitJson, kitText } from './kit.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -2089,13 +2090,14 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   const account = accountOf(p);
   if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
   else Object.assign(env, codexAccountEnv(account));
-  return new Codex({
+  const client = new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
     ...(key ? { apiKey: key } : {}),
     ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}),
     env,
     config: extra as never,
   });
+  return { client, metered: !!key };
 }
 
 /** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
@@ -2138,7 +2140,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     if (reasoning?.type === 'select') reasoningEffort = pick(reasoning.options.find(o => o.isDefault)?.id);
   }
   const serviceTier = pick(task.traits?.serviceTier);
-  const codex = codexClient(task, provider, {
+  const { client: codex, metered } = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
     mcp_servers: {
@@ -2166,7 +2168,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // the start and skips them.
     let lines = 0;
     // Before its first event the CLI may not run yet (nothing to let go): such a turn drains the old way.
-    if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines } : null) };
+    if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines, metered } : null) };
     try {
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
@@ -2176,7 +2178,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         lines++;
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
       }
-      return;
+      return metered;
     } catch (e) {
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
@@ -2226,6 +2228,26 @@ async function refreshCodexContext(task: Task, provider: Provider) {
   }
 }
 
+// Codex exec ends with totals for the whole thread. Each response in the completed turn has its own
+// token counts and actual model in the rollout. On a shared server only the owner's kit reads that file.
+async function completedCodexTurn(task: Task, provider: Provider, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
+  const child = codexAppServer(task, provider, 'completed');
+  const turn = child && await lastCodexTurn(child, threadId);
+  if (!turn || turn.id === opts.previous) return;
+  if (turn.rollout) {
+    try {
+      const owner = isMultiplayer() ? taskOwner(task) : null;
+      const rows = owner
+        ? await kitJson(owner, ['codex-usage', turn.rollout, threadId, turn.id], { timeoutMs: 5000 }) as CodexUsageRow[]
+        : await codexUsageRows(turn.rollout, threadId, turn.id);
+      recordCodexUsage({ task: task.id, person: task.owner, kind }, threadId, turn.id, rows, opts);
+    } catch {
+      // An older kit or missing history must not turn a successful reply into a failed task.
+    }
+  }
+  return turn.id;
+}
+
 async function compactCodex(task: Task, run: Run, provider: Provider, instructions: string) {
   run.inbox.close();
   const current = getTask(task.id);
@@ -2261,20 +2283,19 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     let parentId: string | undefined;
     if (task.sessionId && eventId) {
       const child = codexAppServer(task, provider, 'boundary');
-      parentId = child && await lastCodexTurn(child, task.sessionId);
+      parentId = child && (await lastCodexTurn(child, task.sessionId))?.id;
       if (parentId && !run.abort.signal.aborted) {
         patchEvent(task.id, eventId, { codexPosition: { threadId: task.sessionId, parentId } });
       }
     }
     if (run.abort.signal.aborted) return;
-    await codexTurn(task, run, provider, message);
+    const metered = await codexTurn(task, run, provider, message);
     if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
       await refreshCodexContext(task, provider);
       const threadId = getTask(task.id)?.sessionId;
-      if (eventId && threadId) {
-        const child = codexAppServer(task, provider, 'completed');
-        const turnId = child && await lastCodexTurn(child, threadId);
-        if (turnId && turnId !== parentId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
+      if (threadId && !task.incognito) {
+        const turnId = await completedCodexTurn(task, provider, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
+        if (eventId && turnId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
       }
     }
   } finally {
@@ -2302,7 +2323,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
     const toolEvents = run.toolEvents ?? new Map<string, string>();
     run.toolEvents = toolEvents;
     let lines = 0;
-    run.engine = { snap: () => ({ kind: 'codex', lines }) };
+    run.engine = { snap: () => ({ ...eng, lines }) };
     const onAbort = () => child.kill('SIGTERM');
     run.abort.signal.addEventListener('abort', onAbort, { once: true });
     try {
@@ -2327,7 +2348,10 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         if (CODEX_SIGNED_OUT.test(stderr) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
         throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
       }
-      if (!run.outcome.error && !run.outcome.limit) await refreshCodexContext(task, provider);
+      if (!run.outcome.error && !run.outcome.limit) {
+        await refreshCodexContext(task, provider);
+        if (task.sessionId && !task.incognito) await completedCodexTurn(task, provider, task.sessionId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
+      }
     } finally {
       run.abort.signal.removeEventListener('abort', onAbort);
     }
@@ -3754,7 +3778,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   }
   if (engineOf(p) === 'loop') return loopOneShot(task, p, o);
   if (engineOf(p) === 'codex') {
-    const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
+    const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).client.startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
     return r.finalResponse;
   }
@@ -4674,7 +4698,7 @@ type RunSnap = {
 /** A Codex or agy turn under the relay, for the reattach: Codex's lines the service handled; agy's session, the id of
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
 type EngineSnap =
-  | { kind: 'codex'; lines: number }
+  | { kind: 'codex'; lines: number; metered?: boolean }
   | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[]; compactBefore?: number };
 type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
