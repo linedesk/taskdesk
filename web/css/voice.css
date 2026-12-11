@@ -100,3 +100,8 @@
 .voice-head.dictated { gap: 6px; margin: 0 0 2px; }
 .voice-head.dictated .voice-icon { width: auto; height: auto; background: none; color: var(--ink-faint); }
 .voice-head.dictated .voice-state { margin-left: 0; padding-left: 0; }
+
+/* Live grey preview text in the reply box / new-task box while recording or transcribing. */
+.voice-live { font-size: var(--fs-md); line-height: 22px; color: var(--ink-faint); padding: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 132px; overflow-y: auto; cursor: text; }
+.composer.big .voice-live { min-height: 66px; }
+.composer textarea.has-live { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; pointer-events: none; }

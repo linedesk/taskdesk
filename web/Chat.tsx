@@ -3,7 +3,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
-import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, insertAt, showBox, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -2061,6 +2061,7 @@ export function Chat(props: {
   };
   const voice = useVoice(toBox);
   const dictation = useDictation(task.id);
+  const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // A text that is ready goes in where the cursor is (else at the end); with the box closed or another task open it
   // goes into this task's saved draft (voicetext.ts).
   useEffect(
@@ -2910,6 +2911,7 @@ export function Chat(props: {
             <Textarea
               bare
               ref={composerRef}
+              className={liveText && !draft ? "has-live" : undefined}
               // On a phone the box is always there: no keyboard until it is tapped.
               autoFocus={!props.onBack}
               // A reopened draft continues at its end, not before the old text.
@@ -2994,6 +2996,7 @@ export function Chat(props: {
                 }
               }}
             />
+            <VoiceLive text={liveText} onFocus={() => composerRef.current?.focus()} />
             <RefChips
               target={composerRef}
               text={draft}

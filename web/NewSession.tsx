@@ -10,7 +10,7 @@ import { ModelPicker, optionsOf } from './ModelPicker.tsx';
 import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
 import { stickyTraits } from './modelpicker.ts';
 import { I } from './icons.tsx';
-import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceMic, isVoiceKey } from './Voice.tsx';
+import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic, isVoiceKey } from './Voice.tsx';
 import { around, dictate, insertAt, joinSaid, showBox, takeWorking } from './voicetext.ts';
 import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
@@ -292,6 +292,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     if (rec) dictate('new', rec, around(textRef.current, document.activeElement === textRef.current));
   });
   const dictation = useDictation('new');
+  const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(' ');
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   useEffect(
@@ -586,6 +587,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
               <Textarea
                 bare
                 ref={textRef}
+                className={liveText && !prompt ? 'has-live' : undefined}
                 onPaste={files.onPaste}
                 autoFocus
                 value={prompt}
@@ -605,6 +607,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   }
                 }}
               />
+              <VoiceLive text={liveText} onFocus={() => textRef.current?.focus()} />
               <RefChips
                 target={textRef}
                 text={prompt}
