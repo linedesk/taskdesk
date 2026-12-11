@@ -69,7 +69,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
 }
 
 /** The file a fresh run keeps its memory between runs in (in the home of the user the session runs as). */
-export const statePath = (taskId: string, jobId: string) => `~/.claude/workflow-state/${taskId}-${jobId}.md`;
+export const statePath = (taskId: string, jobId: string) => `~/.taskdesk/workflow-state/${taskId}-${jobId}.md`;
 
 /** The start of the one line a scheduled run ends with when it found nothing for the person. */
 export const QUIET_PREFIX = 'Quiet:';
