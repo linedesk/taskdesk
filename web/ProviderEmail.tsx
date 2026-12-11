@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type ProviderStatus } from './api.ts';
 import { useT } from './i18n.ts';
+import { record } from './undo.ts';
 import { Button } from './ui.tsx';
 
 export function ProviderEmailForm({ provider, onSaved, onClose }: { provider: ProviderStatus; onSaved: () => void; onClose: () => void }) {
@@ -14,6 +15,10 @@ export function ProviderEmailForm({ provider, onSaved, onClose }: { provider: Pr
     setBusy(true);
     try {
       await api.providerEmail(provider.id, email.trim());
+      record(tr('Account email'), async () => {
+        await api.providerEmail(provider.id, provider.email ?? '');
+        onSaved();
+      });
       onSaved();
       onClose();
     } catch (e) {
