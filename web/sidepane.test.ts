@@ -61,5 +61,9 @@ new file mode 100644
 test('statusWord', () => {
   assert.equal(statusWord('??'), 'New');
   assert.equal(statusWord('M'), 'Changed');
+  assert.equal(statusWord('A'), 'Added');
   assert.equal(statusWord('D'), 'Deleted');
+  assert.equal(statusWord('R'), 'Renamed');
+  // Every unmerged state is a conflict, also AA and DD, which hold no U.
+  for (const s of ['AA', 'DD', 'AU', 'UA', 'DU', 'UD', 'UU']) assert.equal(statusWord(s), 'Conflict', s);
 });
