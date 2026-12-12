@@ -2,6 +2,11 @@ package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -234,5 +239,70 @@ fun RemindAtDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
             confirmButton = { TextButton(onClick = { onPick(at) }, enabled = !past) { Text(tr("Set reminder")) } },
             dismissButton = { TextButton(onClick = { day = null }) { Text(tr("Back")) } },
         )
+    }
+}
+
+/** The Working line at the end of the chat (web/Chat.tsx `.working`, iPhone `workingLine`): three live dots, what the
+ *  agent does right now (Task.now) and Stop. It shows from the moment a reply leaves this phone until the turn ends, so
+ *  the person sees the agent took the message and thinks. A task waiting for room shows its reason and Start now. */
+@Composable
+fun WorkingLine(
+    task: dev.taskdesk.mobile.api.TaskItem,
+    enabled: Boolean,
+    onStop: () -> Unit,
+    onStartNow: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val wait = task.placeWait?.takeIf { !task.busy }
+    val now = task.now?.takeIf { task.busy && it.text.isNotBlank() }
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WorkDots()
+        val step = now?.step
+        val of = now?.of
+        Text(
+            when {
+                wait != null -> if (wait.reason.isBlank()) tr("Waiting for room") else tr("Waiting for room: {reason}", "reason" to wait.reason)
+                now != null && step != null && of != null && of > 0 -> now.text + " · " + tr("step {step} of {of}", "step" to step, "of" to of)
+                now != null -> now.text
+                else -> tr("Working…")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = p.inkMuted,
+            maxLines = if (wait != null) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (wait != null) TextButton(onClick = onStartNow, enabled = enabled) { Text(tr("Start now"), style = MaterialTheme.typography.labelMedium) }
+        else if (task.busy) TextButton(onClick = onStop, enabled = enabled) { Text(tr("Stop"), style = MaterialTheme.typography.labelMedium) }
+    }
+}
+
+/** Three dots that pulse one after the other in the live colour (the web's `.work-dots`). */
+@Composable
+private fun WorkDots() {
+    val p = LocalPalette.current
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "work-dots")
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            val a by pulse.animateFloat(
+                initialValue = 0.3f,
+                targetValue = 0.3f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    androidx.compose.animation.core.keyframes {
+                        durationMillis = 1200
+                        0.3f at 0
+                        1f at 300
+                        0.3f at 600
+                    },
+                    initialStartOffset = androidx.compose.animation.core.StartOffset(i * 150),
+                ),
+                label = "dot$i",
+            )
+            Box(Modifier.size(6.dp).graphicsLayer { alpha = a }.background(p.live, CircleShape))
+        }
     }
 }
