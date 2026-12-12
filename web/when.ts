@@ -64,6 +64,7 @@ function parseTime(t: string): [number, number] | null {
   let h = Number(m[1]);
   const min = Number(m[2] ?? 0);
   const ap = m[3]?.[0];
+  if ((ap === 'a' || ap === 'p') && (h < 1 || h > 12)) return null;
   if (ap === 'p' && h < 12) h += 12;
   if (ap === 'a' && h === 12) h = 0;
   return h < 24 && min < 60 ? [h, min] : null;

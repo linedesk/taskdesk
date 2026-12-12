@@ -111,6 +111,18 @@ test('times and dates', () => {
   assert.equal(parseWhen('', NOW), null);
 });
 
+test('clock times with AM or PM require an hour from 1 through 12', () => {
+  for (const s of ['0pm', 'tomorrow 0am', 'tomorrow 13pm', 'tomorrow 15:30 AM', 'tomorrow 17p']) {
+    assert.equal(parseWhen(s, NOW), null, s);
+    assert.deepEqual(suggestWhen(s, NOW), [], s);
+  }
+  assert.equal(parseWhen('tomorrow 12 AM', NOW), d(2026, 11, 21, 0));
+  assert.equal(parseWhen('tomorrow 12 PM', NOW), d(2026, 11, 21, 12));
+  assert.equal(parseWhen('tomorrow 1p', NOW), d(2026, 11, 21, 13));
+  assert.equal(parseWhen('tomorrow 0:00', NOW), d(2026, 11, 21, 0));
+  assert.equal(parseWhen('morgen 15 uhr', NOW), d(2026, 11, 21, 15));
+});
+
 test('autocomplete: short forms complete, unclear input lists every reading', () => {
   const labels = (q: string) => suggestWhen(q, NOW).map((s) => s.label);
   assert.deepEqual(suggestWhen('2d', NOW), [{ label: 'In 2 days', at: NOW + 48 * H }]);
