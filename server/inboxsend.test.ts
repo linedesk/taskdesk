@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-inboxsend-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
@@ -241,10 +242,7 @@ test('undo window off: Send returns at once and sends in the background; only th
     const r = await api('POST', '/api/inbox/outbox', { key: 'now-00009', kind: 'reply', thread: id, body: { text: 'Right away.' } });
     assert.equal(r.body.item.state, 'sending', 'returns immediately while sending in the background');
     assert.equal(inbox.findThread(null, id)!.state, 'done', 'leaves the Inbox immediately');
-    // Wait for the background send to complete.
-    for (let i = 0; i < 50 && out.readOut(null).items.find((x) => x.id === 'now-00009')?.state === 'sending'; i++) {
-      await new Promise((res) => setTimeout(res, 5));
-    }
+    await until('the background send finished', () => out.readOut(null).items.find((x) => x.id === 'now-00009')?.state !== 'sending', 2000, { poll: 5 });
     assert.equal(out.readOut(null).items.find((x) => x.id === 'now-00009')!.state, 'sent');
     assert.equal(sent.length, before + 1);
   } finally {
