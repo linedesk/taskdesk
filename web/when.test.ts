@@ -81,6 +81,13 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('tomorrow', NOW), d(2026, 11, 21));
   assert.equal(parseWhen('tomorrow morning', NOW), d(2026, 11, 21));
   assert.equal(parseWhen('tomorrow evening', NOW), d(2026, 11, 21, 18));
+  // A part of the day before a clock time: the clock wins, a bare hour takes the part's half.
+  assert.equal(parseWhen('tomorrow evening at 8pm', NOW), d(2026, 11, 21, 20));
+  assert.equal(parseWhen('tomorrow evening at 8', NOW), d(2026, 11, 21, 20));
+  assert.equal(parseWhen('tomorrow morning at 7', NOW), d(2026, 11, 21, 7));
+  assert.equal(parseWhen('tomorrow night at 9', NOW), d(2026, 11, 21, 21));
+  assert.equal(parseWhen('evening at 8', NOW), d(2026, 11, 20, 20));
+  assert.equal(parseWhen('tomorrow evening at 25:00', NOW), null);
   assert.equal(parseWhen('tonight', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('this evening', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('evening', NOW), d(2026, 11, 20, 18));

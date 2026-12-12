@@ -55,10 +55,19 @@ const PARTS: Record<string, [number, number]> = {
 
 const lookup = (table: [RegExp, number][], word: string) => table.find(([re]) => re.test(word))?.[1];
 
-/** "9", "9:30", "9.30", "9am", "3 pm", "15:00", "15 uhr", "morning", "noon". Null when it is not a time. */
+/** "9", "9:30", "9.30", "9am", "3 pm", "15:00", "15 uhr", "morning", "noon", "evening at 8pm". Null when it is not a time. */
 function parseTime(t: string): [number, number] | null {
   t = t.replace(/^(at|um|in the) /, '').trim();
   if (PARTS[t]) return PARTS[t];
+  // A part of the day before a clock time: "evening at 8pm", "morning 7". The clock time wins,
+  // and a bare hour takes the part's half of the day ("evening at 8" is 20:00, not 08:00).
+  const part = t.match(/^(\S+) (?:at |um )?(.+)$/);
+  if (part && PARTS[part[1]]) {
+    const clock = parseTime(part[2]);
+    if (!clock) return null;
+    const [h, min] = clock;
+    return [h < 12 && PARTS[part[1]][0] >= 12 ? h + 12 : h, min];
+  }
   const m = t.match(/^(\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a|p|uhr|h)?$/);
   if (!m) return null;
   let h = Number(m[1]);
