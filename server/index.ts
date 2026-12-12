@@ -48,7 +48,7 @@ import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
-import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
+import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
@@ -347,7 +347,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.end('Forbidden');
       return;
     }
-    api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    api(ctx, req, res, url).catch((err) => failed(res, err));
     return;
   }
   // The Chrome extension's confirm page trades a one-time connect code for the bridge token (chromebridge.ts). It
@@ -367,7 +367,7 @@ const onRequest: http.RequestListener = (req, res) => {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
-    api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    api(ctx, req, res, url).catch((err) => failed(res, err));
     return;
   }
   // Server mode: the UI too only under a known name (the Mac serves it to any Host, as before).
