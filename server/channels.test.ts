@@ -94,3 +94,31 @@ test('cardAsk: callouts read as signs, fields as lines to fill in', () => {
   assert.match(text, /> ⚠️\n> This cannot be undone\./);
   assert.match(text, /VAT ID: \(e\.g\. DE123456789\)\nCode: …/);
 });
+
+test('cards: the hints follow the person’s language, the agent’s words stay as they are', () => {
+  const ask = (more: object, buttons = false, lang: 'en' | 'de' = 'de') =>
+    ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Welche Routinen?', options: [{ label: 'Morgenbriefing' }, { label: 'Abendcheck' }], links: [], commands: [], ...more } as never, buttons, lang);
+  // The footer of a multi-pick card: German, the choices as the agent wrote them (issue #1435).
+  const multi = ask({ multi: true });
+  assert.match(multi, /1\. Morgenbriefing\n2\. Abendcheck/);
+  assert.match(multi, /_Antworte mit einer oder mehreren Zahlen \(z\. B\. 1, 3\) oder schreib\._$/);
+  assert.doesNotMatch(multi, /Answer with/);
+  assert.match(ask({ multi: true }, true), /_Tippe auf eine, oder schreib mehrere Zahlen \(z\. B\. 1, 3\)\._$/);
+  assert.match(ask({}), /_Antworte mit einer Zahl oder schreib\._$/);
+  assert.match(ask({ input: true }, true), /_Tippe auf eine Auswahl oder antworte in eigenen Worten\._$/);
+  const fields = ask({ options: [], fields: [{ label: 'USt-IdNr.', placeholder: 'DE123456789' }] });
+  assert.match(fields, /✏️ Antworte mit je einer Zeile:\nUSt-IdNr\.: \(z\. B\. DE123456789\)/);
+  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Taskdesk-App\./);
+  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Taskdesk-App\./);
+  const done = ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Gebucht.', links: [], nextSteps: [{ label: 'Alice Bescheid geben' }] } as never, false, 'de');
+  assert.match(done, /\*\*Weiter:\*\*\n1\. Alice Bescheid geben\n\n_Antworte mit einer Zahl \(oder mehreren\), um weiterzumachen\._/);
+  // English (the default) stays word for word as before.
+  assert.match(ask({ multi: true }, false, 'en'), /_Answer with one or more numbers \(e\.g\. 1, 3\), or write\._$/);
+  assert.match(ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Booked.', links: [], nextSteps: [{ label: 'Tell Alice' }] } as never, true), /\*\*Next:\*\*\n1\. Tell Alice\n\n_Tap a step to go on\._/);
+});
+
+test('outgoingMd: a card goes out in the language it is given', () => {
+  const ev = { id: 'm', at: 1, kind: 'ask', question: 'Welche?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [], multi: true } as never;
+  assert.match(ch.outgoingMd(ev, false, 'de')!.text, /Antworte mit einer oder mehreren Zahlen/);
+  assert.match(ch.outgoingMd(ev)!.text, /Answer with one or more numbers/);
+});
