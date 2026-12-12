@@ -142,6 +142,49 @@ describe('authz rules', () => {
     assert.equal(insideHome({ linuxUser: 'td-bob' }, '/home/td-bob/../td-ann'), false);
     delete process.env.TASKDESK_PEOPLE_HOME;
   });
+
+  test('home folders follow symlinks to their real place', () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-homes-')));
+    const data = path.join(root, 'srv-data');
+    for (const d of ['td-ann/Source/app', 'td-bob/secret', 'srv-data']) fs.mkdirSync(path.join(root, d), { recursive: true });
+    const ann = { linuxUser: 'td-ann' };
+    const home = path.join(root, 'td-ann');
+    fs.symlinkSync(path.join(root, 'td-bob'), path.join(home, 'bob'));
+    fs.symlinkSync(data, path.join(home, 'data'));
+    fs.symlinkSync(path.join(home, 'Source', 'app'), path.join(home, 'app'));
+    fs.symlinkSync(path.join(root, 'nowhere'), path.join(home, 'dangling'));
+    process.env.TASKDESK_PEOPLE_HOME = root;
+    try {
+      // plain paths, as before
+      assert.equal(insideHome(ann, home), true);
+      assert.equal(insideHome(ann, path.join(home, 'Source', 'app')), true);
+      assert.equal(insideHome(ann, path.join(home, 'Source', 'new', 'deeper')), true, 'a folder not made yet');
+      // a symlink out of the home: refused, also below it and for a child that does not exist yet
+      assert.equal(insideHome(ann, path.join(home, 'bob')), false);
+      assert.equal(insideHome(ann, path.join(home, 'bob', 'secret')), false);
+      assert.equal(insideHome(ann, path.join(home, 'data')), false);
+      assert.equal(insideHome(ann, path.join(home, 'data', 'not-yet')), false);
+      // `..` after a link goes to the link target's parent (as the kernel reads it)
+      assert.equal(insideHome(ann, `${home}/bob/../td-bob`), false);
+      assert.equal(insideHome(ann, `${home}/app/../app`), true);
+      // a link whose target does not exist (could be made later): refused
+      assert.equal(insideHome(ann, path.join(home, 'dangling')), false);
+      assert.equal(insideHome(ann, path.join(home, 'dangling', 'x')), false);
+      // a symlink that stays inside the home: fine
+      assert.equal(insideHome(ann, path.join(home, 'app')), true);
+      assert.equal(insideHome(ann, path.join(home, 'app', 'src')), true);
+      // a home that is itself reached through a link (e.g. /home -> /data/home) still counts as the home
+      const linked = path.join(root, 'homes-link');
+      fs.symlinkSync(root, linked);
+      process.env.TASKDESK_PEOPLE_HOME = linked;
+      assert.equal(insideHome(ann, path.join(home, 'Source')), true);
+      assert.equal(insideHome(ann, path.join(linked, 'td-ann', 'Source')), true);
+      assert.equal(insideHome(ann, path.join(linked, 'td-ann', 'bob')), false);
+    } finally {
+      delete process.env.TASKDESK_PEOPLE_HOME;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('phone tokens (mobile.ts)', () => {
