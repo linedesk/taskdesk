@@ -403,6 +403,8 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var online: Bool
     var lastSeen: String?
 }
+/// POST /api/mesh/shares: the share made for a port of the server (only its id is needed here).
+struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
 
@@ -956,6 +958,32 @@ struct API {
         let (data, resp) = try await API.session.data(for: r, delegate: NoRedirects.shared)
         guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, http)
+    }
+
+    /// A request of a shared page (`/s/<id>/…`, server/meshshare.ts) for the preview's web view (ShareScheme): through
+    /// the app's own connection like `previewFile`, with the page's method and body. Only `/s/…` paths; the phone's own
+    /// cookie store stays out of it (ShareScheme keeps each share's cookies itself), redirects are not followed.
+    func shareFile(_ path: String, method: String, body: Data?, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
+        guard path.hasPrefix("/s/") else { throw URLError(.unsupportedURL) }
+        if method != "GET", method != "HEAD", API.viewOnly, !direct { throw APIError.viewOnly }
+        try await ready()
+        guard var r = request(path, method: method) else { throw APIError.notPaired }
+        r = fresh(r)
+        r.timeoutInterval = 30
+        r.httpShouldHandleCookies = false
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.httpBody = body
+        let (data, resp) = try await API.session.data(for: r, delegate: NoRedirects.shared)
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
+    }
+
+    /// Taskdesk network: shares a port of the server for the phone (`POST /api/mesh/shares`, server/meshshare.ts);
+    /// the share's id.
+    func shareMeshPort(_ port: Int) async throws -> String {
+        let data = try await send("/api/mesh/shares", method: "POST", body: ["port": port, "label": "Port \(port)"]) // i18n-ignore: the share's name on the server
+        return try JSONDecoder().decode(MeshShareMade.self, from: data).share.id
     }
 
     /// A request's path for the error log (ErrorLog, bug reports): without its query.

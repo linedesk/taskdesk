@@ -300,11 +300,13 @@ struct TaskDetailView: View {
 
     /// A tapped link in the chat or on a card: a server path opens the task's preview of it, or says it is on the
     /// server (#1413); anything else as before (Settings › Behavior › Open links).
+    /// A share link, a task's files elsewhere or (on the Taskdesk network) a page of the server open in the app's
+    /// preview (NetLinks, `LinkOpening.handle` → `NetOpen`), never in a browser.
     private func openLink(_ url: URL) -> OpenURLAction.Result {
         switch PreviewTap.of(url.absoluteString, previews: task?.previews ?? []) {
         case let .open(p): openPreview(p.url); return .handled
-        case .serverFile: serverFileNote = true; return .handled
-        case .other: return LinkOpening.handle(url)
+        case .serverFile where NetOpen.kind(url.absoluteString) == .web: serverFileNote = true; return .handled
+        case .serverFile, .other: return LinkOpening.handle(url)
         }
     }
 

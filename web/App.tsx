@@ -56,6 +56,7 @@ import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIs
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
+import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
@@ -3802,7 +3803,7 @@ export function App() {
         label: tr("Pick an element in the preview"),
         group: "This task",
         keys: "P",
-        when: !!task && showPreview && (inElectron || !!(preview && isFilePreview(preview.url))),
+        when: !!task && showPreview && (inElectron || !!(preview && (isFilePreview(preview.url) || routeLink(preview.url, { mesh: false, hosts: [location.hostname] }).kind === "share"))),
         run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
       },
       {
@@ -4740,6 +4741,14 @@ export function App() {
       u = new URL(href, location.origin);
     } catch {
       return false;
+    }
+    // A share link of the server (taskdesk://netshare/<id>, /s/<id>/, <id>.share.localhost): the preview in every
+    // client, kept in its deep-link form; the pane opens it at this client's own address (web/netlinks.ts).
+    const shared = routeLink(href, { mesh: false, hosts: [location.hostname] });
+    if (shared.kind === "share") {
+      setBrowserOpen(null);
+      setPreviewFor(task.id, { label, url: `${shareLink(shared.id)}${shared.path === "/" ? "" : shared.path}` });
+      return true;
     }
     if (u.origin === location.origin && isFilePreview(u.pathname)) {
       setBrowserOpen(null);

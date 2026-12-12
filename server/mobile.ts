@@ -23,6 +23,7 @@ import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
+import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
 import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
@@ -266,7 +267,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'places') return parts.length === 2 ? method === 'GET' || method === 'POST' : method === 'POST' && ((parts.length === 3 && parts[2] === 'default') || (parts.length === 4 && parts[3] === 'remove'));
   // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time join code for a new one, and removing one.
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
-  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'join' && method === 'POST') || (parts.length === 4 && parts[2] === 'devices' && method === 'DELETE');
+  // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
+  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && parts[2] === 'devices' && method === 'DELETE');
   // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   // POST: add a provider from the phone (below).
@@ -587,6 +589,9 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (Number(req.headers['content-length'] ?? 0) > limit) return json(res, 413, { error: 'Too large' });
         const method = req.method ?? 'GET';
         const parts = url.pathname.split('/').filter(Boolean);
+        // A network-only share link in the phone app's preview (meshshare.ts `servePhoneShare`): only with the bearer
+        // token, which the app's own loader adds, so the page shows on an origin of the app's own, never here.
+        if (url.pathname.startsWith(SHARE_PREFIX)) return void servePhoneShare(req, res, url, ctx.person, isMultiplayer());
         if (url.pathname === '/media' && method === 'GET') return void media(req, res, url, ctx);
         // A person's profile picture (avatars.ts): with the phone's bearer token, for the people of a shared server.
         if (url.pathname.startsWith(AVATAR_PATH) && method === 'GET') {

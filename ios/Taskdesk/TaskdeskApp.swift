@@ -41,6 +41,12 @@ struct TaskdeskApp: App {
                     if store.pairing != nil { code = CodeLink(url: url.absoluteString) }
                     return
                 }
+                // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`; NetLinks): the shared
+                // page in the preview. The share extension's `taskdesk://share?id=…` has no id in its path: below.
+                if url.scheme?.lowercased() == "taskdesk", case .share = NetLinks.route(url.absoluteString, .none) {
+                    if store.pairing != nil { NetOpen.open(url.absoluteString) }
+                    return
+                }
                 // The share sheet's Taskdesk (TaskdeskShare): New task with what was shared.
                 if url.scheme?.lowercased() == "taskdesk", url.host == "share" {
                     store.takeShared(id: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value)
