@@ -45,7 +45,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     try {
       child = owner
         ? runAs(owner, 'pty', ['-c', cmd], { cwd: dir, env: { TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } })
-        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
+        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
     } catch (e) {
       resolve({ code: null, out: '', err: e instanceof Error ? e.message : String(e), timedOut: false });
       return;
@@ -58,7 +58,13 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     child.stderr?.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-8_000)));
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      // The whole gate ends: the children of a pipeline or a list keep the output open (runAs ends its unit itself).
+      try {
+        if (!owner && child.pid) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
     }, timeout);
     child.on('error', (e: Error) => (err += e.message));
     child.on('close', (code: number | null) => {

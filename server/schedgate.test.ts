@@ -45,6 +45,20 @@ test('runGate runs the command in a shell with its exit code and output', async 
   assert.equal((await runGate('pwd', path.join(dir, 'gone'), null, 't1')).out.trim(), os.homedir());
 });
 
+test('a gate that times out ends at the timeout with every process it started, also a pipeline or a list', async () => {
+  // bash runs a lone command in its own process; a pipeline or a list has children that hold the output pipes open.
+  for (const cmd of ['sleep 20 | cat', 'sleep 20; true']) {
+    const start = Date.now();
+    assert.equal((await runGate(cmd, dir, null, 't1', 200)).timedOut, true);
+    assert.ok(Date.now() - start < 5_000, `${cmd}: ended after ${Date.now() - start} ms`);
+  }
+  // Nothing of the gate goes on after it timed out.
+  const late = path.join(dir, 'late');
+  await runGate(`sleep 1; touch ${late}`, dir, null, 't1', 200);
+  await new Promise((res) => setTimeout(res, 1_500));
+  assert.equal(fs.existsSync(late), false);
+});
+
 test('a due run whose gate says skip starts no turn and shows nothing', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Security watch' });
   store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'j', cron: '0 * * * *', prompt: 'check', nextRunAt: Date.now() - 1000, gate: 'exit 1', fresh: true }] } });
