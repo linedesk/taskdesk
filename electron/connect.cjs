@@ -270,6 +270,29 @@ function mayRetry({ loading, waiting, changing }) {
   return !loading && (waiting || changing);
 }
 
+/** Poll a starting service without overlapping probes. A pending probe from a stopped watcher
+ * must not reload the window after a manual Retry starts a different one. */
+function watchLocalStart({ probe, onReady, timers = { setInterval, clearInterval } }) {
+  let stopped = false;
+  let probing = false;
+  const timer = timers.setInterval(async () => {
+    if (stopped || probing) return;
+    probing = true;
+    try {
+      const up = await Promise.resolve().then(probe).catch(() => false);
+      if (up && !stopped && onReady()) stop();
+    } finally {
+      probing = false;
+    }
+  }, START_WATCH_MS);
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    timers.clearInterval(timer);
+  }
+  return stop;
+}
+
 // A blank window at start (no internet yet, a network that is still coming up): three ways the window could stay an
 // empty page instead of saying what is wrong. Each one now ends on the start page above, which retries by itself.
 /** The Taskdesk network's helper waits up to a minute for its control server; the window waits this long for it. */
@@ -306,4 +329,4 @@ function wantsNetCheck(reason, mesh = false) {
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
 }
 
-module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, watchLocalStart, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

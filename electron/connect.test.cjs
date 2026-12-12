@@ -267,3 +267,57 @@ test('the app\'s own starting service is looked at every second, a server never 
   assert.equal(c.watchesStart({ kind: 'error', status: 502 }), false);
   assert.equal(c.watchesStart(null), false);
 });
+
+test('the start watcher waits through an outage and reloads once the local service returns (#1423)', async () => {
+  let tick;
+  let stops = 0;
+  let reloads = 0;
+  let response = 'down';
+  c.watchLocalStart({
+    probe: async () => {
+      if (response === 'down') throw new Error('connection refused');
+      return response === 'ready';
+    },
+    onReady: () => { reloads += 1; return true; },
+    timers: { setInterval(fn, ms) { assert.equal(ms, c.START_WATCH_MS); tick = fn; return 1; }, clearInterval(id) { assert.equal(id, 1); stops += 1; } },
+  });
+  await tick();
+  response = 'starting';
+  await tick();
+  assert.equal(reloads, 0);
+  assert.equal(stops, 0);
+  response = 'ready';
+  await tick();
+  await tick();
+  assert.equal(reloads, 1);
+  assert.equal(stops, 1);
+});
+
+test('Retry replaces the start watcher; a stale probe cannot trigger a second load (#1423)', async () => {
+  const ticks = new Map();
+  let next = 0;
+  const timers = {
+    setInterval(fn) { const id = ++next; ticks.set(id, fn); return id; },
+    clearInterval(id) { ticks.delete(id); },
+  };
+  let release;
+  let probes = 0;
+  let reloads = 0;
+  const onReady = () => { reloads += 1; return true; };
+  const stop = c.watchLocalStart({
+    probe: () => { probes += 1; return new Promise((resolve) => { release = resolve; }); },
+    onReady, timers,
+  });
+  const firstTick = ticks.get(1);
+  const old = firstTick();
+  await firstTick();
+  assert.equal(probes, 1, 'ticks do not overlap a slow probe');
+  stop(); // The person clicked Retry while the first probe was still pending.
+  c.watchLocalStart({ probe: async () => true, onReady, timers });
+  release(true);
+  await old;
+  assert.equal(reloads, 0, 'old probe must not navigate after Retry');
+  await ticks.get(2)();
+  assert.equal(reloads, 1);
+  assert.equal(ticks.size, 0);
+});

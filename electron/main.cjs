@@ -763,15 +763,15 @@ function scheduleRetry(reason) {
   // second whether it answers, so the window opens as soon as it does, not at the end of a backoff wait (up to 15 s).
   stopWatchStart();
   if (connect.watchesStart(reason)) {
-    startWatch = setInterval(async () => {
-      const up = verifyLocalOwner() && (await fetch(`${URL}/api/version`, { headers: { 'x-taskdesk': '1' }, cache: 'no-store', signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false));
-      if (up && retryTimer) {
-        stopWatchStart();
-        // Not a fresh start (that is for the person's Retry, network back, wake): the attempts keep counting, so a
-        // window whose loads keep failing while the service answers leaves the calm start page and shows Retry (#1422).
+    startWatch = connect.watchLocalStart({
+      probe: async () => verifyLocalOwner() && (await fetch(`${URL}/api/version`, { headers: { 'x-taskdesk': '1' }, cache: 'no-store', signal: AbortSignal.timeout(1000) })).ok,
+      onReady: () => {
+        if (!retryTimer || loading) return false;
+        // Keep counting attempts so a page whose load keeps failing still shows Retry (#1422).
         retryNow({ keepAttempts: true });
-      }
-    }, connect.START_WATCH_MS);
+        return true;
+      },
+    });
   }
   // The app's own service ran as a child and ended (a crash): start it again (localservice.cjs waits between starts).
   if (reason.kind === 'starting') local?.retry();
@@ -784,7 +784,7 @@ function scheduleRetry(reason) {
 }
 
 function stopWatchStart() {
-  clearInterval(startWatch);
+  startWatch?.();
   startWatch = null;
 }
 
