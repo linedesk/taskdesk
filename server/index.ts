@@ -47,7 +47,7 @@ import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
-import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
+import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -320,6 +320,13 @@ const onRequest: http.RequestListener = (req, res) => {
     const isolated = shareOriginUrl(share.id, forwardedHost(req), meshName());
     if (isolated) {
       res.writeHead(302, { location: `${isolated}${parsed.rest}${url.search}`, 'cache-control': 'no-store' }).end();
+      return;
+    }
+    // A device on Tailscale (a *.ts.net host has no per-share origins): the page's own tailnet address, when the
+    // server put it there too (a dev server, devservers.ts), so pages that load from `/` work; else the sandbox below.
+    const tailnetTo = shareTailnetRedirect(share, forwardedHost(req), parsed.rest, url.search);
+    if (tailnetTo) {
+      res.writeHead(302, { location: tailnetTo, 'cache-control': 'no-store' }).end();
       return;
     }
     proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
