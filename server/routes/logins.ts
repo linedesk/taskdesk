@@ -17,10 +17,11 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { KitError, checkConnector, checkSecretItem, loginFinish, loginStart, setSecretItem } from '../kit.ts';
-import { gatewayRedirect, loopbackCallback, takeSignin } from '../oauthcallback.ts';
+import { loopbackCallback, takeSignin } from '../oauthcallback.ts';
 import { lastLogins, markAppLogin, refreshLogins } from '../logins.ts';
 import { forgetPersonServers } from '../mcp.ts';
-import { NO_SIGNIN_HOST, publicHost, signinRedirect } from './connectors.ts';
+import { noSigninHost, noteWebReturn, publicHost, signinRedirect } from './connectors.ts';
+import { signinReturnBase, signinReturnOrigin } from '../signinreturn.ts';
 import { googleTicket } from '../googlesignin.ts';
 import { setVaultClient, vaultClientsState } from '../vault.ts';
 
@@ -46,12 +47,11 @@ export function register(router: Router) {
         return json(res, 200, { broken: l.broken.length, at: l.at });
       }
       // GET /api/logins/redirect?name=: where a sign-in of this connector comes back to (an OAuth app of the person's
-      // own must name it). The same host the sign-in itself uses (publicHost), so both always match.
+      // own must name it). The same choice the sign-in itself makes (signinRedirect), so both always match.
       if (what === 'redirect' && method === 'GET') {
-        const host = publicHost(req);
-        const redirect = host ? gatewayRedirect(host, p.id, url.searchParams.get('name') ?? '') : null;
-        if (!redirect) return json(res, 400, { error: host ? 'No such connector name.' : NO_SIGNIN_HOST });
-        return json(res, 200, { redirect });
+        const r = signinRedirect(req, p.id, url.searchParams.get('name') ?? '', null);
+        if ('error' in r) return json(res, 400, { error: r.error === 'No such connector.' ? 'No such connector name.' : r.error });
+        return json(res, 200, { redirect: r.redirect });
       }
       if (what === 'login' && method === 'POST') {
         const body = await readBody(req);
@@ -60,16 +60,20 @@ export function register(router: Router) {
         // sign-in's own redirect (localhost) is out of reach for a phone.
         const row = (lastLogins(p.id) ?? (await refreshLogins(p, { notify: false }))).connectors.find((c) => c.name === name);
         if (row?.group === 'account' && row.canLogin && row.email) {
-          const host = publicHost(req);
-          if (!host) return json(res, 400, { error: NO_SIGNIN_HOST });
+          // The server's own sign-in address first (every device opens it), like signinRedirect.
+          const host = signinReturnBase() ? null : publicHost(req);
+          const base = signinReturnOrigin() ?? (host ? `https://${host}` : null);
+          if (!base) return json(res, 400, { error: noSigninHost() });
           const t = googleTicket(p.id, name, row.email);
           if (body.app === true) markAppLogin(p.id, name);
-          return json(res, 200, { url: `https://${host}/oauth/google/${encodeURIComponent(name)}?t=${t}`, ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
+          noteWebReturn(req, p.id, name, body.app === true);
+          return json(res, 200, { url: `${base}/oauth/google/${encodeURIComponent(name)}?t=${t}`, ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
         }
         const to = signinRedirect(req, p.id, name, body.redirect);
         if ('error' in to) return json(res, 400, to);
         const r = await loginStart(p, name, to.redirect);
         if (body.app === true) markAppLogin(p.id, name);
+        noteWebReturn(req, p.id, name, body.app === true);
         return json(res, 200, { ...r, ...(to.loopback ? { loopback: true } : {}), ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
       }
       // The desktop app's loopback listener got the provider's answer: only for a sign-in started for this person and

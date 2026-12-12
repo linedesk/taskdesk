@@ -316,8 +316,17 @@ export function Logins({
       if (local) void app?.oauthCallbackCancel?.().catch(() => {});
       throw e;
     }
-    // The server took its public name (or a Google account's own page): no answer comes to the listener, the old way.
-    if (local && !r.loopback) void app?.oauthCallbackCancel?.().catch(() => {});
+    // The server took its own sign-in address or its public name (or a Google account's own page): no answer comes to
+    // the listener. The sign-in ends in the browser; this page reads the connectors again when the window gets focus.
+    if (local && !r.loopback) {
+      void app?.oauthCallbackCancel?.().catch(() => {});
+      popup?.close();
+      const text = tr('Sign in in your browser, then come back here: the list updates by itself.');
+      if (entry) setRowNote({ entry, ok: true, text });
+      else setNote({ ok: true, text: `${name}: ${text}` });
+      window.open(r.url, '_blank', 'noopener');
+      return;
+    }
     if (local && r.loopback) {
       await app?.oauthCallbackExpect?.(r.url);
       popup?.close();
@@ -377,6 +386,12 @@ export function Logins({
       ch?.close();
       off?.();
     };
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A sign-in that ended in another browser (the server's own sign-in address): the new state shows on coming back.
+  useEffect(() => {
+    const again = () => load();
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
   }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   // A real check, not only "the connector answers": the gateway's MCP handshake (for a browser login it reaches the
   // service with the token), then one request to the service with each key the connector uses, where a check is known.
