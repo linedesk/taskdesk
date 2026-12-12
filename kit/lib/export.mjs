@@ -399,7 +399,7 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   say(`  Google logins: ${Object.keys(bundle.google).map(f => f.replace(/\.json$/, '')).join(', ') || '(none)'}`)
   say(`  connector logins: ${dryRun ? '(dry run: not read)' : Object.keys(bundle.logins).sort().join(', ') || '(none)'}`)
   say(`  skills: ${allSkills.join(', ') || '(none)'}${Object.keys(kitSkills).length ? ` (from the kit, linked: ${Object.keys(kitSkills).join(', ')})` : ''}; memory: ${memDir ? memDir.replace(HOME, '~') : '(none)'} ⇄ ${SERVER_MEMORY} (merged, the server's is the main copy)`)
-  say(`  gateway: service taskdesk-gateway@${user} on 127.0.0.1 and the Tailscale address, port ${askedPort ?? 'its own (or the first free from 7391)'}, /u/${person}/${switchMac ? '; then this Mac switches to it' : ''}`)
+  say(`  gateway: service taskdesk-gateway@${user} on 127.0.0.1 and the Tailscale address if any (the Taskdesk network reaches it through Taskdesk), port ${askedPort ?? 'its own (or the first free from 7391)'}, /u/${person}/${switchMac ? '; then this Mac switches to it' : ''}`)
   if (dryRun) return say('Dry run: no key, login or file content read, nothing sent.')
 
   const r = spawnSync('ssh', ['-o', 'ConnectTimeout=15', ...dest, asUser(user, REMOTE.ports)], { encoding: 'utf8' })
