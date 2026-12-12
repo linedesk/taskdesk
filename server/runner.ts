@@ -169,6 +169,19 @@ const orElse = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
   });
 
 /**
+ * May Taskdesk put this task on `p` by itself (a limit fallback, the return after one)? On this machine any provider;
+ * on another place (an SSH machine, the person's computer) only one that runs there with this machine's own setup
+ * (`runsElsewhere`: Claude Code); another agent may not be installed or signed in there. The place is read for the
+ * task's owner, as the timer runs with no person in scope; a place that is gone does not fit (#1682).
+ */
+export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boolean {
+  if (privateMode() || !task.place || task.place === MAC.id) return true;
+  const place = getPlace(task.place, task.owner ?? null);
+  if (place.id !== task.place) return false;
+  return !(isRemote(place) || isMacPlace(place)) || runsElsewhere(p);
+}
+
+/**
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
@@ -178,13 +191,9 @@ const orElse = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
 async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
-  const place = placeOf(task);
-  const away = isRemote(place) || isMacPlace(place);
   const ok = (p: Provider) => {
     if (p.id === except || providerLimits.limited(person, p.id)) return false;
-    // Another place: only a provider that runs there with this machine's own setup (Claude Code); another agent may
-    // not be installed or signed in there.
-    if (away && !runsElsewhere(p)) return false;
+    if (!fitsPlace(p, task)) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -5371,6 +5380,9 @@ export function returnFromLimit(): number {
       updateTask(t.id, { limitFrom: null });
       continue;
     }
+    // Moved to another place since (the person's computer, an SSH machine) where its own provider does not run by
+    // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
+    if (!fitsPlace(back, t)) continue;
     // The Mac goes back to Claude after the reset it was told (`until`); a move by hand there (no `until`) stays.
     const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(owner, back.id) && looksReady(back, owner);
     if (!room) continue;
