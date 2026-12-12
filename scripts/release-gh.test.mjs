@@ -21,8 +21,59 @@ process.env.PATH = `${dir}:${process.env.PATH}`
 process.env.FAKE_GH_FIXTURE = fixture
 process.env.GITHUB_REPOSITORY = 'acme/app'
 process.env.RELEASE_BRANCH = 'master'
-const { planBeta, planNightly, planStable } = await import('./release-gh.mjs')
+const { planBeta, planNightly, planStable, planText } = await import('./release-gh.mjs')
 test.after(() => rmSync(dir, { recursive: true, force: true }))
+
+const textPlan = (overrides = {}) => ({
+  to: 'beta', sha: '12345678abcdef', subject: 'release candidate', ci: 'green', tag: 'v0.4.1-beta.2',
+  prerelease: true, beta: 'v0.4.1-beta.1', nightly: false,
+  ios: { build: 42, tag: 'ios-b42' },
+  android: { versionName: '0.4.1', versionCode: 100, tag: 'android-b100' },
+  desktop: { tag: 'desktop-v0.4.1' },
+  since: 'v0.4.0', commits: [{}], notes: '- release note', warnings: [], version: '0.4.1',
+  ...overrides,
+})
+
+test('planText: dry run and promotion headers, beta source and beta release lines', () => {
+  const p = textPlan()
+  const dryRun = planText(p, true)
+  const promotion = planText(p, false)
+
+  assert.match(dryRun, /^Dry run: nothing changes\. to beta: v0\.4\.1-beta\.2 on 12345678 "release candidate" \(checks: green\)/)
+  assert.match(promotion, /^Promotion to beta: v0\.4\.1-beta\.2 on 12345678 "release candidate" \(checks: green\)/)
+  for (const output of [dryRun, promotion]) {
+    assert.match(output, /From the beta v0\.4\.1-beta\.1\./)
+    assert.match(output, /Service installs on the beta channel: tag v0\.4\.1-beta\.2 \(GitHub pre-release\)\./)
+    assert.match(output, /iPhone: build 42 \(ios-b42\) → TestFlight group "Public Beta" \+ beta review/)
+    assert.match(output, /Android: 0\.4\.1 \(build 100\) \(android-b100\) → Play track beta \(open testing\)/)
+  }
+})
+
+test('planText: stable release lines name the App Store, production track, and stable checks', () => {
+  const output = planText(textPlan({ to: 'stable', tag: 'v0.4.1', prerelease: false }), false)
+
+  assert.match(output, /^Promotion to stable: v0\.4\.1 on 12345678/m)
+  assert.match(output, /Service installs on the stable channel: tag v0\.4\.1 \(GitHub release, Latest\)\./)
+  assert.match(output, /iPhone: build 42 \(ios-b42\) → the App Store \(skipped while the app is not on the App Store yet\)/)
+  assert.match(output, /Android: 0\.4\.1 \(build 100\) \(android-b100\) → Play track production/)
+  assert.match(output, /Check first .* the iPhone build passed Apple's beta review .* Android build is live on open testing\./)
+  assert.match(output, /Then a branch with CHANGELOG "Unreleased" → "0\.4\.1"/)
+})
+
+test('planText: release with no phone builds says both are skipped', () => {
+  const output = planText(textPlan({ to: 'stable', tag: 'v0.4.1', prerelease: false, ios: null, android: null, desktop: null }), false)
+
+  assert.match(output, /iPhone: no build on this commit, skipped\./)
+  assert.match(output, /Android: no build on this commit, skipped\./)
+  assert.match(output, /Desktop app: no build on this commit, skipped\./)
+})
+
+test('planText: warnings are included with a Warning prefix', () => {
+  const output = planText(textPlan({ warnings: ['older_desktop: the desktop build is from an earlier commit.', 'the phone build is old'] }), true)
+
+  assert.match(output, /Warning: older_desktop: the desktop build is from an earlier commit\./)
+  assert.match(output, /Warning: the phone build is old/)
+})
 
 const R = 'repos/acme/app'
 const sha = (c) => c.repeat(40)
