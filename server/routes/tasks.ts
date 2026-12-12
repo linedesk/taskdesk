@@ -7,7 +7,7 @@ import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, relatedIssues, startedByAgent } from '../issues.ts';
-import { busyIssuesNote, todoTaskPrompt } from '../prompts.ts';
+import { busyIssuesNote, claimWorkOn, todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -873,7 +873,7 @@ export function register(router: Router) {
           try {
             issueForTask(ctx.person, task);
             // Claim before work (docs/todos.md): a close open issue someone works on in another task is told at once.
-            const busy = prompt ? relatedIssues(ctx.person, task.id).related.filter((r) => r.busy && r.score >= BUSY_SCORE) : [];
+            const busy = prompt && claimWorkOn() ? relatedIssues(ctx.person, task.id).related.filter((r) => r.busy && r.score >= BUSY_SCORE) : [];
             if (busy.length) updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), busyIssuesNote(userName(task.owner ?? currentPerson()), busy.slice(0, 3))] });
           } catch (e) {
             console.error(`[issues] ${(e as Error).message}`);
