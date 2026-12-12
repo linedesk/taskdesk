@@ -14,12 +14,14 @@ const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24, 2)]);
 const GOOGLE = 'https://lh3.googleusercontent.com/a/abc=s96-c';
 
-/** A fake fetch that answers with these bytes and counts its calls. */
-function fakeFetch(body: Buffer, opts: { status?: number; url?: string } = {}) {
+/** A fake fetch: answers with these bytes (or a redirect per address) and counts its calls. */
+function fakeFetch(body: Buffer, opts: { status?: number; redirects?: Record<string, string> } = {}) {
   const calls: string[] = [];
   const f = (async (url: string) => {
     calls.push(String(url));
-    return { ok: (opts.status ?? 200) < 300, url: opts.url ?? String(url), arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length) } as unknown as Response;
+    const to = opts.redirects?.[String(url)];
+    if (to) return new Response(null, { status: 302, headers: { location: to } });
+    return new Response(new Uint8Array(body), { status: opts.status ?? 200 });
   }) as typeof fetch;
   return { f, calls };
 }
@@ -56,7 +58,7 @@ test('the sign-in picture is kept once, then shown', async () => {
   assert.equal(await av.noteSsoPicture('ana', GOOGLE, f), false, 'the same address is not fetched again');
   assert.equal(calls.length, 1);
   const url = av.avatarUrl('ana')!;
-  assert.match(url, /^\/avatar\/ana\?v=\d+$/);
+  assert.match(url, /^\/avatar\/ana\?v=\d+-[0-9a-f]{8}$/);
   assert.deepEqual(av.avatarFile('ana'), { type: 'image/jpeg', data: jpeg });
   assert.equal(av.avatarState('ana').mode, 'sso');
   assert.equal(av.withAvatars([{ id: 'ana' }])[0].avatar, url);
@@ -64,7 +66,9 @@ test('the sign-in picture is kept once, then shown', async () => {
 
 test('a picture from elsewhere, a redirect away or no image is not kept', async () => {
   assert.equal(await av.noteSsoPicture('bo', 'https://evil.example.com/a.png', fakeFetch(png).f), false);
-  assert.equal(await av.noteSsoPicture('bo', GOOGLE, fakeFetch(png, { url: 'https://evil.example.com/x' }).f), false);
+  const away = fakeFetch(png, { redirects: { [GOOGLE]: 'http://100.64.0.1/internal' } });
+  assert.equal(await av.noteSsoPicture('bo', GOOGLE, away.f), false);
+  assert.deepEqual(away.calls, [GOOGLE], 'a redirect to an address inside the network is never requested');
   assert.equal(await av.noteSsoPicture('cy', GOOGLE, fakeFetch(Buffer.from('<html>not a picture</html>')).f), false);
   assert.equal(await av.noteSsoPicture('dee', GOOGLE, fakeFetch(png, { status: 404 }).f), false);
   for (const id of ['bo', 'cy', 'dee']) assert.equal(av.avatarUrl(id), undefined);
@@ -92,4 +96,36 @@ test('the account picture comes back after an upload on request', async () => {
   assert.equal(av.avatarState('ana').mode, 'sso');
   assert.equal(av.avatarFile('ana')!.type, 'image/jpeg');
   await assert.rejects(av.useSsoPicture('nobody'), /No picture of your sign-in account/);
+});
+
+test('a redirect between allowed hosts is followed', async () => {
+  const other = 'https://lh4.googleusercontent.com/b';
+  const { f, calls } = fakeFetch(png, { redirects: { [GOOGLE + 'r']: other } });
+  assert.equal(await av.noteSsoPicture('eve', GOOGLE + 'r', f), true);
+  assert.deepEqual(calls, [GOOGLE + 'r', other]);
+});
+
+test('a picture bigger than the limit is not read to the end', async () => {
+  assert.equal(await av.download(GOOGLE, fakeFetch(Buffer.concat([png, Buffer.alloc(av.MAX_BYTES)])).f), null);
+});
+
+test('an upload made while the sign-in picture loads is kept', async () => {
+  let release!: () => void;
+  const slow = (async () => {
+    await new Promise<void>((r) => (release = r));
+    return new Response(new Uint8Array(jpeg));
+  }) as typeof fetch;
+  const pending = av.noteSsoPicture('fay', GOOGLE, slow);
+  av.setUpload('fay', png);
+  release();
+  assert.equal(await pending, false);
+  assert.equal(av.avatarFile('fay')!.type, 'image/png');
+});
+
+test('a failed switch back to the account picture keeps the upload', async () => {
+  av.setUpload('gus', png);
+  await av.noteSsoPicture('gus', GOOGLE, fakeFetch(jpeg).f);
+  await assert.rejects(av.useSsoPicture('gus', fakeFetch(jpeg, { status: 500 }).f), /Could not load/);
+  assert.equal(av.avatarState('gus').mode, 'upload');
+  assert.equal(av.avatarFile('gus')!.type, 'image/png');
 });

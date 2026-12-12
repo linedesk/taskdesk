@@ -6,6 +6,7 @@
 //   - none: the apps draw the initial in the person's colour (the default while neither picture is known).
 // Files in <data>/avatars/: <id>.img (the picture) and index.json (what each person picked, the source URL, a version
 // for the apps' cache). Single-user Taskdesk never uses this.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
@@ -34,6 +35,8 @@ type Entry = {
   /** The sign-in picture's address the last request named, and when it was fetched or last tried. */
   sso?: string;
   ssoAt?: number;
+  /** The first hex digits of the picture's SHA-256. */
+  h?: string;
   v: number;
 };
 type Index = Record<string, Entry>;
@@ -84,7 +87,7 @@ export function shown(e: Entry | undefined): 'sso' | 'upload' | null {
 /** The address the apps load a person's picture from, or undefined (draw the initials). */
 export function avatarUrl(id: string): string | undefined {
   const e = readIndex()[id];
-  return shown(e) ? `${AVATAR_PATH}${id}?v=${e.v}` : undefined;
+  return shown(e) ? `${AVATAR_PATH}${id}?v=${e.v}${e.h ? `-${e.h}` : ''}` : undefined;
 }
 
 /** The people list of /api/me and /api/people with each one's picture. */
@@ -92,7 +95,7 @@ export function withAvatars<T extends { id: string }>(people: T[]): (T & { avata
   const ix = readIndex();
   return people.map((p) => {
     const e = ix[p.id];
-    return shown(e) ? { ...p, avatar: `${AVATAR_PATH}${p.id}?v=${e!.v}` } : p;
+    return shown(e) ? { ...p, avatar: `${AVATAR_PATH}${p.id}?v=${e!.v}${e!.h ? `-${e!.h}` : ''}` } : p;
   });
 }
 
@@ -121,7 +124,9 @@ function store(id: string, data: Buffer, type: string, has: 'sso' | 'upload', pa
   const tmp = `${fileOf(id)}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, data, { mode: 0o600 });
   fs.renameSync(tmp, fileOf(id));
-  ix[id] = { ...prev, ...patch, type, has, v: (prev?.v ?? 0) + 1 };
+  // The version also carries a hash of the picture, so a lost index.json never reuses an address a browser cached.
+  const h = createHash('sha256').update(data).digest('hex').slice(0, 8);
+  ix[id] = { ...prev, ...patch, type, has, h, v: (prev?.v ?? 0) + 1 };
   writeIndex(ix);
 }
 
@@ -134,36 +139,75 @@ export function setUpload(id: string, data: Buffer) {
   store(id, data, type, 'upload', { mode: 'upload' });
 }
 
-/** Back to the sign-in picture after an upload (fetched again when it is not kept). */
+/** Back to the sign-in picture after an upload (fetched again when it is not kept). Nothing changes when the fetch fails,
+ *  so the upload stays and the person can try again. */
 export async function useSsoPicture(id: string, fetcher: typeof fetch = fetch): Promise<void> {
   if (!ID.test(id)) throw new Error('Unknown person.');
-  const ix = readIndex();
-  const e: Entry = ix[id] ?? { v: 0 };
-  if (!e.sso) throw new Error('No picture of your sign-in account is known yet.');
-  ix[id] = { ...e, mode: 'sso', v: e.v + 1 };
-  writeIndex(ix);
-  if (e.has !== 'sso' && !(await fetchSso(id, e.sso, fetcher, true))) throw new Error('Could not load the picture of your sign-in account. Try again later.');
+  const e = readIndex()[id];
+  if (!e?.sso) throw new Error('No picture of your sign-in account is known yet.');
+  if (e.has === 'sso') {
+    const ix = readIndex();
+    ix[id] = { ...ix[id], mode: 'sso', v: ix[id].v + 1 };
+    return writeIndex(ix);
+  }
+  const pic = await download(e.sso, fetcher);
+  if (!pic) throw new Error('Could not load the picture of your sign-in account. Try again later.');
+  store(id, pic.data, pic.type, 'sso', { mode: 'sso', ssoAt: Date.now() });
 }
 
-async function fetchSso(id: string, url: string, fetcher: typeof fetch, force = false): Promise<boolean> {
+const MAX_HOPS = 3;
+
+/** The picture at an allowed address: every redirect hop is checked before it is requested (never an address inside
+ *  the network), and the body is read only up to MAX_BYTES. Null on anything else. */
+export async function download(url: string, fetcher: typeof fetch = fetch): Promise<{ data: Buffer; type: string } | null> {
+  let at = url;
+  try {
+    for (let hop = 0; hop <= MAX_HOPS; hop++) {
+      if (!ssoUrlAllowed(at)) return null;
+      const res = await fetcher(at, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
+      if (res.status >= 300 && res.status < 400) {
+        const next = res.headers.get('location');
+        await res.body?.cancel().catch(() => {});
+        if (!next) return null;
+        at = new URL(next, at).toString();
+        continue;
+      }
+      if (!res.ok || !res.body) return null;
+      if (Number(res.headers.get('content-length') ?? 0) > MAX_BYTES) {
+        await res.body.cancel().catch(() => {});
+        return null;
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        size += chunk.length;
+        if (size > MAX_BYTES) return null;
+        chunks.push(Buffer.from(chunk));
+      }
+      const data = Buffer.concat(chunks);
+      const type = imageType(data);
+      return type ? { data, type } : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function fetchSso(id: string, url: string, fetcher: typeof fetch): Promise<boolean> {
   const ix = readIndex();
   const e: Entry = ix[id] ?? { v: 0 };
-  if (!force && e.sso === url && (e.has === 'sso' || (e.ssoAt ?? 0) > Date.now() - RETRY_MS)) return false;
+  if (e.sso === url && (e.has === 'sso' || (e.ssoAt ?? 0) > Date.now() - RETRY_MS)) return false;
   ix[id] = { ...e, sso: url, ssoAt: Date.now() };
   writeIndex(ix);
-  // An upload stays the picture: the sign-in picture is only remembered for "Use sign-in picture".
-  if (e.has === 'upload' && e.mode !== 'sso') return false;
-  try {
-    const res = await fetcher(url, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
-    if (!res.ok || !ssoUrlAllowed(res.url || url)) return false;
-    const data = Buffer.from(await res.arrayBuffer());
-    const type = data.length <= MAX_BYTES ? imageType(data) : null;
-    if (!type) return false;
-    store(id, data, type, 'sso');
-    return true;
-  } catch {
-    return false;
-  }
+  // An upload stays the picture: the sign-in picture is only remembered for "Use account picture".
+  const keepsUpload = (x: Entry | undefined) => x?.has === 'upload' && x.mode !== 'sso';
+  if (keepsUpload(e)) return false;
+  const pic = await download(url, fetcher);
+  // Read again: the person may have uploaded a picture while this fetch ran.
+  if (!pic || keepsUpload(readIndex()[id])) return false;
+  store(id, pic.data, pic.type, 'sso');
+  return true;
 }
 
 /** A request of the person named their sign-in picture (the header `tailscale serve` sets): keep a copy when it is
