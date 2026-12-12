@@ -17,7 +17,7 @@ import { modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
-import { PIC_HEADER, avatarState, avatarUrl, noteSsoPicture, setMode, setUpload, withAvatars } from '../avatars.ts';
+import { PIC_HEADER, avatarState, avatarUrl, noteSsoPicture, setUpload, useSsoPicture, withAvatars } from '../avatars.ts';
 import { viaUnixSocket } from '../identity.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
@@ -349,8 +349,8 @@ export function register(router: Router) {
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? withAvatars(listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) }))) : []);
     }
-    // The person's own profile picture: GET what is set, POST {data: base64 image} to upload, {mode: 'initials' | 'sso'}
-    // to use the initials or the sign-in account's picture. Like the name, never an agent's: it is how people see each other.
+    // The person's own profile picture: GET what is set, POST {data: base64 image} to upload, {mode: 'sso'} to
+    // go back to the sign-in account's picture. Without either picture the apps draw the initial. Like the name, never an agent's: it is how people see each other.
     if (parts[1] === 'profile-picture' && parts.length === 2) {
       if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
       const me = ctxPerson(ctx);
@@ -361,8 +361,8 @@ export function register(router: Router) {
       const body = await readBody(req, 2 * 1024 * 1024);
       try {
         if (typeof body.data === 'string') setUpload(me.id, Buffer.from(body.data.replace(/^data:[^,]*,/, ''), 'base64'));
-        else if (body.mode === 'initials' || body.mode === 'sso') await setMode(me.id, body.mode);
-        else return json(res, 400, { error: 'data or mode (initials, sso) is needed.' });
+        else if (body.mode === 'sso') await useSsoPicture(me.id);
+        else return json(res, 400, { error: 'data or mode sso is needed.' });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }

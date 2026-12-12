@@ -619,11 +619,6 @@ export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void 
           {tr("Use account picture")}
         </Button>
       )}
-      {pic && pic.mode !== "initials" && (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save({ mode: "initials" }, tr("Showing your initial"))}>
-          {tr("Use initials")}
-        </Button>
-      )}
     </SetRow>
   );
 }

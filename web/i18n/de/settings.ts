@@ -302,8 +302,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "Use account picture": "Kontobild verwenden",
   "The picture of the account you sign in with (Google or GitHub)": "Das Bild des Kontos, mit dem du dich anmeldest (Google oder GitHub)",
   "Using the picture of your sign-in account": "Das Bild deines Anmeldekontos wird verwendet",
-  "Use initials": "Initialen verwenden",
-  "Showing your initial": "Dein Anfangsbuchstabe wird gezeigt",
   "Profile picture saved": "Profilbild gespeichert",
   "Not a picture": "Kein Bild",
   "This browser cannot read the picture.": "Dieser Browser kann das Bild nicht lesen.",

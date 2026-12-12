@@ -3,7 +3,7 @@
 //     Tailscale-User-Profile-Pic header of their own requests. Taskdesk fetches it once and keeps a copy, so the
 //     apps load it from Taskdesk itself (no request to Google from every client, works on every network).
 //   - "upload": a picture the person chose in Settings › General (the app makes it small first).
-//   - "initials": none; the apps draw the initial in the person's colour (the default, also when nothing is known).
+//   - none: the apps draw the initial in the person's colour (the default while neither picture is known).
 // Files in <data>/avatars/: <id>.img (the picture) and index.json (what each person picked, the source URL, a version
 // for the apps' cache). Single-user Taskdesk never uses this.
 import fs from 'node:fs';
@@ -24,6 +24,7 @@ const SSO_HOSTS = [/^[a-z0-9-]+\.googleusercontent\.com$/, /^avatars\.githubuser
 const RETRY_MS = 60 * 60 * 1000;
 
 export type AvatarMode = 'sso' | 'upload' | 'initials';
+// 'initials' is only what avatarState reports while no picture is known; nobody picks it.
 type Entry = {
   /** What the person picked; unset: the sign-in picture when there is one. */
   mode?: AvatarMode;
@@ -133,15 +134,11 @@ export function setUpload(id: string, data: Buffer) {
   store(id, data, type, 'upload', { mode: 'upload' });
 }
 
-/** Switch to the initials, or back to the sign-in picture (fetched again when it is not kept). */
-export async function setMode(id: string, mode: 'initials' | 'sso', fetcher: typeof fetch = fetch): Promise<void> {
+/** Back to the sign-in picture after an upload (fetched again when it is not kept). */
+export async function useSsoPicture(id: string, fetcher: typeof fetch = fetch): Promise<void> {
   if (!ID.test(id)) throw new Error('Unknown person.');
   const ix = readIndex();
   const e: Entry = ix[id] ?? { v: 0 };
-  if (mode === 'initials') {
-    ix[id] = { ...e, mode, v: e.v + 1 };
-    return writeIndex(ix);
-  }
   if (!e.sso) throw new Error('No picture of your sign-in account is known yet.');
   ix[id] = { ...e, mode: 'sso', v: e.v + 1 };
   writeIndex(ix);

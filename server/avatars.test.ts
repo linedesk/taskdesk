@@ -86,13 +86,10 @@ test('uploads must be small pictures', () => {
   assert.throws(() => av.setUpload('../x', png), /Unknown person/);
 });
 
-test('initials hide the picture; the account picture comes back on request', async () => {
-  await av.setMode('ana', 'initials');
-  assert.equal(av.avatarUrl('ana'), undefined);
-  assert.equal(av.avatarFile('ana'), null);
+test('the account picture comes back after an upload on request', async () => {
   const { f } = fakeFetch(jpeg);
-  await av.setMode('ana', 'sso', f);
+  await av.useSsoPicture('ana', f);
   assert.equal(av.avatarState('ana').mode, 'sso');
   assert.equal(av.avatarFile('ana')!.type, 'image/jpeg');
-  await assert.rejects(av.setMode('nobody', 'sso'), /No picture of your sign-in account/);
+  await assert.rejects(av.useSsoPicture('nobody'), /No picture of your sign-in account/);
 });
