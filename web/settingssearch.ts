@@ -28,6 +28,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   general: "version update about name account help",
   behavior: "preferences options how taskdesk acts",
   features: "modules side products turn on off inbox assistant messengers passwords vaults",
+  people: "people team members users add person invite colleague teammate join admin login",
   care: "health repair failures nightly updates server updates self heal maintenance bug report issue feedback idea github problem",
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
@@ -214,6 +215,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "import", label: "Which file, into which vault", group: "Import from your computer", words: "password export file vault csv 1pux import", only: ["server"] }, // i18n-ignore
   // Phone app
   { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan testflight install", find: "Phone app" }, // i18n-ignore
+  // People (People.tsx, admins of a shared server)
+  { section: "people", label: "People", words: "people team members users list", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Tailscale login", words: "login email sign in new person", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Admin", words: "admin new person may manage people accounts", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Add a person", words: "invite new user teammate colleague member join code login tailscale", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "People on this server", words: "users members team admins list", only: ["mp"] }, // i18n-ignore
   // Taskdesk network
   { section: "places", label: "Add a device", group: "Taskdesk network", words: "join code add computer add phone", find: "Taskdesk network" }, // i18n-ignore
   { section: "places", label: "My devices", words: "devices network remove" }, // i18n-ignore

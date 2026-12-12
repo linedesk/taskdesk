@@ -281,6 +281,8 @@ export const NO_STEP = [
   "speechLearn",
   // Bring in sessions (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
   "importSessions",
+  // Add a person (Settings › People): makes a Linux user on the server; a person is removed by an admin on the server, not by Undo.
+  "addPerson",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */
