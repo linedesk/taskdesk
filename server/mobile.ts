@@ -23,7 +23,7 @@ import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
-import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
+import { failed, jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
@@ -624,7 +624,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           return api(ctx, req, res, url);
         });
       })
-      .catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+      .catch((err) => failed(res, err));
   };
 }
 
