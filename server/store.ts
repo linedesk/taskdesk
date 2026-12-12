@@ -393,7 +393,8 @@ function writeAtomic(file: string, text: string | Buffer) {
   fs.renameSync(tmp, file);
 }
 const unwritten = new Map<string, string>();
-const broken = new Set<string>();
+/** Tasks whose events file this process has left ending at a line break: the next line needs no newline before it. */
+const tailClean = new Set<string>();
 let retryTimer: NodeJS.Timeout | null = null;
 let lastWriteError = '';
 
@@ -410,16 +411,38 @@ function writeFailed(e: unknown) {
 /** Why the last write failed, while it still fails (disk.ts shows it). */
 export const writeProblem = () => lastWriteError || null;
 
+/** Whether the events file ends at a line break (or does not exist yet). A write that stopped mid-line leaves a
+ *  partial record there, and a line appended onto it would be read as one unparseable line: the loader drops both. */
+function endsAtLineBreak(file: string): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw e;
+  }
+  try {
+    const { size } = fs.fstatSync(fd);
+    if (size === 0) return true;
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    return last[0] === 0x0a;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** Writes what is still unsaved; true when everything is on disk. `withTasks: false`: only the event lines (an event
  *  append), tasks.json waits for save()'s timer, so a busy turn does not rewrite the whole task list per event. */
 function flush(withTasks = true): boolean {
   try {
     for (const [taskId, lines] of unwritten) {
-      // A failed append may have left half a line: start on a new line, the loader skips the broken one.
-      const text = broken.has(taskId) ? `\n${lines}` : lines;
-      broken.add(taskId);
+      // A failed append may have left half a line, and so may a write that stopped when an earlier process died: the
+      // file's last byte says which. Keeping that in memory only (a flag per this run) lost the first event after a
+      // restart, because the record ran on from the broken line and the loader dropped the pair.
+      const text = tailClean.has(taskId) || endsAtLineBreak(eventsFile(taskId)) ? lines : `\n${lines}`;
       fs.appendFileSync(eventsFile(taskId), text);
-      broken.delete(taskId);
+      tailClean.add(taskId);
       unwritten.delete(taskId);
     }
     if (tasksDirty && withTasks) {
