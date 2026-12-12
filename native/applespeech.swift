@@ -67,8 +67,12 @@ final class LivePicker: @unchecked Sendable {
     private var lastEmitted = ""
 
     init(locales: [Locale]) {
-        self.languages = locales.map {
-            let code = $0.language.languageCode?.identifier ?? $0.identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? "en"
+        self.languages = locales.map { locale in
+            // Locale.language is macOS 13+; the helper builds for older macOS too (the iOS CI compiles it), so older
+            // systems read the language from the identifier ("de-DE" → "de").
+            let fallback = locale.identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? "en"
+            let code: String
+            if #available(macOS 13, iOS 16, *) { code = locale.language.languageCode?.identifier ?? fallback } else { code = fallback }
             return NLLanguage(rawValue: code.lowercased())
         }
         self.texts = Array(repeating: "", count: locales.count)
