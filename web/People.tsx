@@ -85,15 +85,19 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
       {shown && (
         <SetGroup
           title={tr("{name} is on this server", { name: shown.name })}
-          note={shown.code ? tr("Send this code to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.", { name: shown.name }) : tr("{name} can sign in now.", { name: shown.name })}
         >
           {shown.code ? (
+            <>
+            <div className="mrow set-row muted">
+              {tr("Send this code to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.", { name: shown.name })}
+            </div>
             <div className="mrow join-code">
-              <code className="mono">{shown.code}</code>
+              <code className="mono" title={shown.code}>{shown.code}</code>
               <Button size="sm" onClick={() => void copy(shown.code!)}>
                 {tr("Copy")}
               </Button>
             </div>
+            </>
           ) : (
             <div className="mrow set-row muted">{tr("They open this server with their Tailscale login and see their own Taskdesk.")}</div>
           )}
