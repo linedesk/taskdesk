@@ -125,7 +125,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Taskdesk Chrome and the server': 'Taskdesk-Chrome und der Server',
   'A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.':
     'Ein eigenes Chrome-Profil, nie dein persönliches. Melde dich dort bei Seiten an, bei denen sich der Server-Browser nicht anmelden kann (Passkeys, Fingerabdruck), und sende dann den Login dieser einen Seite an den Server.',
-  'Server (Taskdesk over Tailscale)': 'Server (Taskdesk über Tailscale)',
+  Server: 'Server',
+  'The server the desktop app shows': 'Der Server, den die Desktop-App zeigt',
   'Show the Taskdesk Chrome': 'Taskdesk-Chrome zeigen',
   'Open the Taskdesk Chrome': 'Taskdesk-Chrome öffnen',
   'Not running': 'Läuft nicht',

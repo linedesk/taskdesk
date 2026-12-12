@@ -32,6 +32,7 @@ const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
+const chromeRelay = require('./chromerelay.cjs');
 const oauthListen = require('./oauthcallback.cjs');
 const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
@@ -113,14 +114,15 @@ const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.
 const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
 const verifyLocalOwner = () => !LINUX || !SELF_SERVICE || localService.ownsListener(localService.portOf(URL), process.getuid());
 let local = null;
-// The live proxy for the Mac's own service (its computer channel goes through it, server/macagent.ts).
+// The live network on this computer (mesh.writeLive): the Mac's own service (its computer channel, server/macagent.ts)
+// and the kit's commands on every platform (kit/lib/meshlive.mjs) read it.
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
 // Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
 // Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
-// event) must not make this computer's service look for a proxy that is gone.
-if (MAC && !MESH) mesh.removeLive(MESH_LIVE);
+// event) must not make this computer's service or the kit look for a proxy that is gone.
+if (!MESH) mesh.removeLive(MESH_LIVE);
 // App preferences of this Mac.
 const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
 function readPrefs() {
@@ -859,17 +861,19 @@ function ensureMesh() {
       node.child.on('exit', (code) => {
         console.log('[mesh] helper stopped', code ?? '');
         if (meshNode === node) meshNode = null;
-        if (MAC) mesh.removeLive(MESH_LIVE);
+        mesh.removeLive(MESH_LIVE);
       });
       // Up only after the quit began: it ends with the app.
       if (quitting()) return void node.stop();
       meshNode = node;
       console.log(`[mesh] up: ${mesh.serverName(MESH.target)} as ${node.ip || '?'} on ${node.listen}${node.ssh ? ` (ssh ${node.ssh})` : ''}`);
-      if (MAC) mesh.writeLive(MESH_LIVE, { url: URL, secret: node.secret });
+      writeMeshLive();
+      void ensureChromeRelay();
+      void fetchHostKeys();
       if (!meshHooked) {
         meshHooked = true;
         session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*', 'ws://127.0.0.1/*'] }, (d, cb) =>
-          cb({ requestHeaders: mesh.withSecret(d.requestHeaders, d.url, ORIGIN, meshNode?.secret) }),
+          cb({ requestHeaders: chromeRelay.withRelay(mesh.withSecret(d.requestHeaders, d.url, ORIGIN, meshNode?.secret), d.url, ORIGIN, relayPort) }),
         );
       }
       computer?.retryNow();
@@ -881,10 +885,59 @@ function ensureMesh() {
   })();
   return meshStarting;
 }
+// The server's SSH host keys (GET /api/mesh/hostkeys over the network), for the kit to pin (kit/lib/meshlive.mjs).
+let hostKeys = [];
+async function fetchHostKeys() {
+  if (!meshNode) return;
+  try {
+    const r = await fetch(`${URL}/api/mesh/hostkeys`, { headers: { 'x-taskdesk': '1', ...meshHeaders() }, signal: AbortSignal.timeout(15_000) });
+    const j = r.ok ? await r.json() : null;
+    if (Array.isArray(j?.keys)) {
+      hostKeys = j.keys.filter((k) => typeof k === 'string' && /^[a-z0-9-]+ [A-Za-z0-9+/]+={0,3}$/.test(k)).slice(0, 5);
+      writeMeshLive();
+    }
+  } catch (err) {
+    console.log('[mesh] host keys', err.message);
+  }
+}
+function writeMeshLive() {
+  if (!MESH || !meshNode) return;
+  try {
+    mesh.writeLive(MESH_LIVE, { url: URL, secret: meshNode.secret, ssh: meshNode.ssh || '', name: mesh.serverName(MESH.target), chromePort: relayPort, hostKeys });
+  } catch (err) {
+    console.log('[mesh] live file', err.message);
+  }
+}
+
+// The Chrome extension's way in over the Taskdesk network (chromerelay.cjs): only the bridge, on a loopback port of
+// its own that stays the same per server (server.json `chromePort`, the extension keeps its address). Every platform.
+let relay = null;
+let relayPort = 0;
+async function ensureChromeRelay() {
+  if (!MESH || relay || quitting()) return;
+  relay = chromeRelay.createRelay({ upstream: () => (meshNode ? { port: MESH.port, secret: meshNode.secret } : null), log: (l) => console.log('[chrome relay]', l) });
+  try {
+    const want = MESH.chromePort || 0;
+    const port = await mesh.freePort(want);
+    relayPort = await relay.listen(port);
+    if (relayPort !== MESH.chromePort) {
+      // A new port: the extension connected before must be connected again (Settings › Your computer › Chrome).
+      if (MESH.chromePort) console.log('[chrome relay] port', MESH.chromePort, 'taken, now', relayPort);
+      MESH.chromePort = relayPort;
+      server.writeMesh(SERVER_FILE, { ...MESH, chromePort: relayPort });
+    }
+    writeMeshLive();
+  } catch (err) {
+    console.log('[chrome relay]', err.message);
+    relay = null;
+    relayPort = 0;
+  }
+}
+
 function stopMesh() {
   meshNode?.stop();
   meshNode = null;
-  if (MAC && MESH) mesh.removeLive(MESH_LIVE);
+  if (MESH) mesh.removeLive(MESH_LIVE);
 }
 /** stopMesh, and wait (up to 5 s) until the helper is gone and lets go of its state folder. */
 async function stopMeshAndWait() {

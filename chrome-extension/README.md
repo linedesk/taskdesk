@@ -42,7 +42,14 @@ For a local build or a fork, without the store:
    - Switch on **Developer mode** (top right) and drag `chrome-extension` onto the page (or click **Load unpacked**).
    - Without a paired computer online (or on Windows/Linux), use **Download extension (.zip, developer install)**.
 2. Every agent session gets `browser_mac` automatically over Taskdesk's existing HTTPS/WSS endpoint (`/chromebridge`,
-   behind `tailscale serve`; no extra port or daemon).
+   behind `tailscale serve`; no extra port or daemon). On a server on the Taskdesk network (no Tailscale) Chrome cannot
+   resolve the server's name: the desktop app relays only `/chromebridge/v2` and `/chromebridge/v2/pair` on a loopback
+   port of its own (`electron/chromerelay.cjs`, only for Origin `chrome-extension://…`), and the extension's server is
+   `ws://127.0.0.1:<port>/chromebridge/v2`. There the token never goes on the wire: the server sends a challenge and the
+   extension answers with an HMAC of it, the token and the relay's port (`bridgeProof` in `shared.js`). This needs
+   extension 1.2.0 or later (older ones refuse the address); Tailscale keeps the token address, so older extensions
+   keep working there. Connect Chrome from the desktop app on the computer with that Chrome; it works while the app
+   runs.
 3. Updates: **Update & reload extension** (or `scripts/install.sh`), with no clicks in Chrome.
 
 A stored connection (from Connect) wins over `config.js`; after Disconnect the extension ignores `config.js` until you

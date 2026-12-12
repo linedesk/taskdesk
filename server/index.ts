@@ -16,6 +16,7 @@ import { startOpenModelRefresh } from './openmodels.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
+import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -359,6 +360,13 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     void handleChromeBridgePair(req, res, ctx).catch(() => res.headersSent || res.writeHead(500).end());
+    return;
+  }
+  // The person's own connector gateway for their computer (gatewayroute.ts): over the Taskdesk network the desktop
+  // app's proxy reaches only this port. Bearer key, no x-taskdesk header (Claude Code calls it); the Host check stops
+  // DNS rebinding, and only the caller's own gateway.
+  if (url.pathname.startsWith('/gateway/') && isServer()) {
+    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, singlePort: singleGatewayPort() });
     return;
   }
   if (url.pathname.startsWith('/api/')) {
