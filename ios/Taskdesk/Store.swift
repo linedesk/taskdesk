@@ -163,8 +163,26 @@ final class Store: ObservableObject {
 
     private var timer: Timer?
     private var network: NSObjectProtocol?
+    private var reportedTimeZone: (pairing: Pairing, id: String)?
+    private var reportingTimeZone = false
 
     var api: API? { pairing.map { API(pairing: $0) } }
+
+    /// The foreground list poll reports once per connection and zone, and tries again if a send fails.
+    private func reportTimeZone(_ api: API) {
+        let p = api.pairing
+        guard timer != nil, pairing == p, !p.isDemo, !reportingTimeZone else { return }
+        let id = TimeZone.autoupdatingCurrent.identifier
+        if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { return }
+        reportedTimeZone = (p, id)
+        reportingTimeZone = true
+        Task {
+            defer { reportingTimeZone = false }
+            do { try await api.setTimeZone(id) }
+            catch APIError.http(404, _) { /* Older servers do not have the route. */ }
+            catch { if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { reportedTimeZone = nil } }
+        }
+    }
 
     func loadPlaces() async {
         guard let api, let p = try? await api.places() else { return }
@@ -241,6 +259,14 @@ final class Store: ObservableObject {
         return people[o] ?? PersonItem(id: o, name: personName(o) ?? o)
     }
 
+    /// Whose badge a task row shows: every owner's while Everyone is picked (Bots have their own glyph), else a
+    /// teammate's task only (as before). The web's rule: App.tsx, the row's `srow-own`.
+    func rowOwner(_ t: TaskItem) -> PersonItem? {
+        guard multiplayer, let o = t.owner else { return nil }
+        if who == .all, t.bot == nil { return people[o] ?? PersonItem(id: o, name: personName(o) ?? o) }
+        return teammate(t)
+    }
+
     /// The task belongs to someone else (multiplayer only).
     func isTeammates(_ t: TaskItem) -> Bool { multiplayer && t.owner != nil && t.owner != me?.person }
 
@@ -253,6 +279,7 @@ final class Store: ObservableObject {
     }
 
     func start() {
+        reportedTimeZone = nil
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -348,6 +375,7 @@ final class Store: ObservableObject {
             if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
             error = nil
             if offline { offline = false }
+            reportTimeZone(api)
             withAnimation(.snappy) { updating = false }
             listAt = Date()
             if let p = pairing, !p.isDemo { ListCache.touch() }
@@ -501,6 +529,14 @@ final class Store: ObservableObject {
     }
 
     func task(_ id: String) -> TaskItem? { tasks.first { $0.id == id } }
+
+    /// What a view lists, as the task list shows it: my Pinned group on top (not in Archive), then the view's tasks
+    /// without the pinned ones; Active is Needs you, then Working (unless Working is its own chip). Also "Share to…".
+    func listed(_ v: Section4) -> [TaskItem] {
+        let pins = v == .archived || v == .todos ? [] : pinnedTasks
+        let rest = v == .input && me?.workingChip != true ? needsInput + working : list(v)
+        return pins + (pins.isEmpty ? rest : rest.filter { !isPinned($0) })
+    }
 
     func list(_ v: Section4) -> [TaskItem] {
         switch v {
