@@ -72,7 +72,8 @@ A code is good for one device for 30 minutes. Every SSH login shows a fresh one 
 `sudo taskdesk-join` makes one any time. Your next devices: Settings › Places › Taskdesk network in the app (C a computer, P a
 phone). Someone else joins as their own person:
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
-([SETUP.md](../SETUP.md), "Several people").
+([SETUP.md](../SETUP.md), "Several people"). An admin can also do this in the app: Settings › People (name, and on a
+Tailscale server their login) shows the join code at the end.
 
 Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 

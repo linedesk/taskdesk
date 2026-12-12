@@ -21,6 +21,14 @@ import type { CareReports, CareStatus } from './care.ts';
 export type ProfilePicture = { mode: 'sso' | 'upload' | 'initials'; sso: boolean; url?: string };
 export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
 
+/** Settings › People: who is on this server, how they sign in and how far adding the last person got. */
+export type PeopleAdmin = {
+  people: { id: string; name: string; admin: boolean; login: string }[];
+  /** A Taskdesk network server: no login to type, the new person joins with a code. */
+  mesh: boolean;
+  status: { installed: boolean; rid?: string; state?: 'running' | 'done' | 'failed'; id?: string; name?: string; code?: string; message?: string; at?: number };
+};
+
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
 /** A network-only share link for a local port on the server (server/meshshare.ts, #1240). */
@@ -1030,6 +1038,9 @@ const rawApi = {
   // The Taskdesk network (server/mesh.ts): my devices, and a one-time join code for a new one (the person only).
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
   meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string }>('POST', '/api/mesh/join', { kind }),
+  // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
+  peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
+  addPerson: (body: { name: string; login?: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
   meshShares: () => call<{ shares: MeshShare[] }>('GET', '/api/mesh/shares'),
   createMeshShare: (body: { port: number; label?: string; people?: string[] }) => call<{ share: MeshShare; path: string; link: string }>('POST', '/api/mesh/shares', body),

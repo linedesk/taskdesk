@@ -90,6 +90,7 @@ import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
+import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
@@ -4416,6 +4417,15 @@ export function App() {
         run: () => setPairOpen(true),
       },
       {
+        id: "add-person",
+        label: tr("Add a person to this server…"),
+        group: "Taskdesk",
+        keys: undefined,
+        when: mp && !!me?.admin,
+        hint: tr("Settings › People: a new person gets their own tasks, keys and connectors"),
+        run: () => setSettings("people"),
+      },
+      {
         id: "mesh",
         label: tr("Add a device to the Taskdesk network…"),
         group: "Taskdesk",
@@ -5210,6 +5220,7 @@ export function App() {
     { id: "general", label: tr("General"), group: "App" },
     { id: "behavior", label: tr("Behavior"), group: "App" },
     { id: "care", label: tr("Care"), group: "App" },
+    ...(mp && me?.admin ? [{ id: "people" as const, label: tr("People"), group: "App" }] : []),
     { id: "features", label: tr("Features"), group: "App" },
     { id: "accounts", label: mp || !devOn ? tr("AI models") : tr("AI models and providers"), group: "AI", keys: "⇧A" },
     { id: "usage", label: tr("Usage"), group: "AI", keys: "⇧Y" },
@@ -5419,6 +5430,8 @@ export function App() {
             </SetGroup>
           </>
         );
+      case "people":
+        return <PeoplePage flash={flash} />;
       case "voice":
         return <VoicePage flash={(t) => flash(t)} server={server} />;
       case "care": {

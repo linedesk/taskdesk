@@ -48,6 +48,7 @@ export type SettingsId =
   | "browser"
   | "reports"
   | "care"
+  | "people"
   | "general"
   | "features";
 
