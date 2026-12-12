@@ -259,6 +259,11 @@ describe('phone tokens (mobile.ts)', () => {
       assert.ok(ids.includes(shared.id) && !ids.includes(chat.id));
       const annEvents = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } });
       assert.equal(annEvents.status, 200);
+      // The open chat's poll: an unchanged chat answers 304 without a body (the phone keeps its copy).
+      const etag = annEvents.headers.get('etag');
+      assert.ok(etag);
+      const again = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}`, 'if-none-match': etag } });
+      assert.equal(again.status, 304);
       // The phone apps read the chat from /api/bots (the Personal Assistant), never in the task list, also its owner.
       const annIds = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } })).json()).map((t: { id: string }) => t.id);
       assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id));
