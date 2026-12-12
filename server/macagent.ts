@@ -89,6 +89,12 @@ export function askServer(m: { t: string } & Record<string, unknown>, ms = 8_000
   });
 }
 
+/** An MCP message of a task's agent that runs here for the server (index.ts /servermcp/): passed to the server, which
+ *  checks the task's owner and token. Null without a connection or an answer (2 min: a tool call can take a while). */
+export function serverMcp(task: string, connector: string, token: string, body: unknown): Promise<Record<string, unknown> | null> {
+  return askServer({ t: 'mcp', task, connector, token, body }, 120_000);
+}
+
 /** Tells the server something on the channel, without an answer; false without a connection. */
 export function tellServer(m: { t: string } & Record<string, unknown>): boolean {
   if (status.state !== 'connected' || ws?.readyState !== WebSocket.OPEN) return false;
@@ -253,7 +259,7 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine() }));
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });

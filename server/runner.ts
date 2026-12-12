@@ -46,7 +46,7 @@ import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { cardTexts, echoesCard } from './cardecho.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady, spawnOnMac } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
@@ -54,6 +54,7 @@ import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
+import { openMcpForward } from './mcpforward.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, hasClaudeAccount, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
@@ -81,7 +82,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -181,7 +182,9 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   const away = isRemote(place) || isMacPlace(place);
   const ok = (p: Provider) => {
     if (p.id === except || providerLimits.limited(person, p.id)) return false;
-    if (away && elsewhereProblem(p, place.name, '', isRemote(place))) return false;
+    // Another place: only a provider that runs there with this machine's own setup (Claude Code); another agent may
+    // not be installed or signed in there.
+    if (away && !runsElsewhere(p)) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -427,7 +430,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
   const folder = await placementDeps.folder(person, task.cwd);
-  const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
+  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
   if (d.where !== 'mac') return d;
   // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
@@ -1016,8 +1019,15 @@ Your folder ${cwd} is this machine's copy of ${localCwd} on the Mac: a separate 
 
 /** The same for an agent of another engine (Antigravity, an ACP agent) on an SSH place: it has that machine's own
  *  sign-in and git login there, only its Taskdesk tools and connectors come from here. */
-function agentPlaceNote(place: Place, localCwd: string, cwd: string, agent: string) {
+function agentPlaceNote(place: Place, localCwd: string, cwd: string, agent: string, n: string) {
   const hub = isServer() ? hubName() : 'the computer Taskdesk runs on';
+  if (isMacPlace(place))
+    return `
+## This place: ${n}'s computer
+This task runs on ${n}'s computer ${place.name}, not on ${hub}: ${n} put it here. Taskdesk there started you and passes this session to the server; the cards and tools stay the same. This overrides what the text above says about the server: here you have that computer's apps, files and localhost, and ${agent}'s own sign-in and setup there; \`run_on_mac\` is not needed here. \`git\` and \`gh\` use that computer's own logins.
+Your folder ${cwd} is that computer's copy of ${localCwd} on ${hub}: a separate checkout, so share work through git (commit, push, PR). Paths you put into \`media\` are copied to ${hub} for the card.
+${n} may be using the computer right now: do not quit apps, close windows, switch accounts or change system settings unless the task asks for it.
+`;
   return `
 ## This place
 You run on ${place.name} (\`ssh ${place.ssh}\`), not on ${hub}. Your Taskdesk tools and connectors are the same (they run on ${hub}). ${agent} here uses this machine's own sign-in, and \`git\` and \`gh\` use this machine's own logins.
@@ -2510,7 +2520,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       // The same provider ran on Claude Code before (the setting changed): the new session hears the conversation.
       if (task.sessionId) message = `[Taskdesk: this task now runs on Taskdesk's own agent loop. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
       if (run.fresh) saveSession(task.id, { sessionId });
-      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: task.place, reportedContext: undefined });
+      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
     }
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
@@ -2598,7 +2608,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       return;
     }
     const newSession = getTask(taskId)?.sessionId !== e.thread_id;
-    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, sessionPlace: getTask(taskId)?.place, ...(newSession && { reportedContext: undefined }) });
+    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(getTask(taskId) ? { sessionPlace: placeOf(getTask(taskId)!).id } : {}), ...(newSession && { reportedContext: undefined }) });
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
@@ -2764,10 +2774,40 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
 async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
   const log = (text: string) => addEvent(task.id, { kind: 'status', text });
   const [cwd, sock] = await Promise.all([prepareFolder(place, task.cwd, log), agentSocket(place, task.id)]);
+  const cmd = agentCommand(task, flavor, provider);
+  const fwd = await openMcpForward(task.id);
+  return { cwd, sock, node: 'node', url: undefined as ((n?: string) => string) | undefined, close: fwd.close, spawn: () => remoteAgent(place, { cwd, sock, local: fwd.path, ...cmd }) as unknown as AcpProc };
+}
+
+/** How an ACP agent starts on another machine: agy, or the agent's own command (its `bin`), with the provider's key. */
+function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
   const key = agentKeyEnv(provider, task.owner ?? null) ?? {};
   const spec = flavor.spec;
-  const cmd = spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
-  return { cwd, sock, spawn: () => remoteAgent(place, { cwd, sock, port: PORT, ...cmd }) as unknown as AcpProc };
+  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
+}
+
+/**
+ * An ACP turn on the person's own computer (the "my computer" place, macplace.ts): its folder there (prepareMacFolder),
+ * the agent started through the channel in the person's login shell (its own install and sign-in there), and its
+ * Taskdesk tools through that computer's service, which passes them over the channel (/servermcp/, cap `mcp-relay`).
+ */
+async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
+  const person = task.owner ?? null;
+  const info = macStatus(person).info;
+  if (!info) throw new Error(`${place.name} is not connected.`);
+  if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass ${flavor.name}'s Taskdesk tools to the server yet.`);
+  const log = (text: string) => addEvent(task.id, { kind: 'status', text });
+  const cwd = await prepareMacFolder(person, task.id, task.cwd, log);
+  const cmd = agentCommand(task, flavor, provider);
+  const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
+  return {
+    cwd,
+    sock: undefined as string | undefined,
+    close: () => {},
+    node: info.node ?? 'node',
+    url: (n?: string) => (n ? `${base}/${encodeURIComponent(n)}` : base),
+    spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: cmd.env, taskId: task.id, label: `${flavor.name} session` }) as unknown as AcpProc,
+  };
 }
 
 /** The chat side of an ACP turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
@@ -2899,7 +2939,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     run.outcome.error = 'Send a message to Antigravity before compacting this conversation.';
     return;
   }
-  if (compact) {
+  // On another place agy is that machine's own install: its version is not known here, so /compact goes as it is.
+  if (compact && !isRemote(placeOf(task)) && !isMacPlace(placeOf(task))) {
     // Resumed ACP sessions only advertise commands after a prompt. Check the installed version before
     // sending /compact, so older versions don't process it as an ordinary model prompt.
     const version = await agyRun(['--version'], task.owner, 5000);
@@ -2917,7 +2958,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   const names = await engineServers(task, run);
   // Another place (an SSH machine): the agent runs there in the task's folder, its tools come back through SSH.
   const place = placeOf(task);
-  const away = isRemote(place) ? await remoteAcp(task, place, flavor, provider) : null;
+  const away = isRemote(place) ? await remoteAcp(task, place, flavor, provider) : isMacPlace(place) ? await computerAcp(task, place, flavor, provider) : null;
   const cwd = away?.cwd ?? task.cwd;
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
   let child = start();
@@ -2930,7 +2971,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
   if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: flavor.spec ? 'acp' : 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore, ...(flavor.spec ? { agent: flavor.spec.id } : {}) }) };
-  await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
+  try {
+    await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     let initRes: unknown;
     try {
@@ -2947,11 +2989,12 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     // On another place: `node` there, and the address goes through its socket (always with the task's token).
-    const node = away ? 'node' : process.execPath;
+    const node = away?.node ?? process.execPath;
     const tok = away ? mcpTokenFor(task.id) : token;
-    const bridge = (n: string) => bridgeServer(node, engineUrl(task.id, n), tok, n, away?.sock);
-    const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, `http://127.0.0.1:${PORT}/mcp/${task.id}`, tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
+    const url = (n?: string) => (away?.url ? away.url(n) : n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`);
+    const bridge = (n: string) => bridgeServer(node, url(n), tok, n, away?.sock);
+    const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, url(), tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
+    const append = agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
     // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session.
     const meta = spec ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
     let sess: AcpSession = {};
@@ -2979,7 +3022,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       sessionId = sess.sessionId ?? null;
       if (!sessionId) throw new Error(`${flavor.name} started no session.`);
       if (run.fresh) saveSession(task.id, { sessionId });
-      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: task.place, reportedContext: undefined });
+      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
       if (spec) message = withInstructions(append, message);
     }
     const sid = sessionId!;
@@ -3015,12 +3058,17 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     // The person's picks of the model's options: only values this live session lists.
     for (const c of traitCalls(sess, sid, traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
     // What this session offers for its model: the picker shows it next time (acpprobe.ts).
-    if (spec) remember(spec, sess, task.model ?? '', task.owner);
+    // Only what this machine's install offers: another machine's sign-in may offer other models.
+    if (spec && !away) remember(spec, sess, task.model ?? '', task.owner);
     if (run.abort.signal.aborted) throw new Error('stopped');
     const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: message }] });
     promptId = acp.lastId;
     return prompt;
   });
+  } finally {
+    // The SSH place's forward lives as long as the turn (its agent is gone by now).
+    away?.close();
+  }
 }
 
 /** Antigravity engine: an ACP turn of agy. */

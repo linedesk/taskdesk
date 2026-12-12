@@ -1,7 +1,8 @@
 // An ACP agent (provider kind `acp`, here Kiro) on an SSH place (places.ts remoteAgent): the agent runs there in the
-// task's folder, and its Taskdesk tools come back through SSH's reverse forward to a unix socket there. A fake `ssh`
-// on the PATH runs the script with bash and makes the forward (the socket proxies to the service's port), so the whole
-// path runs: the agent's bridge (node there) calls Taskdesk's MCP endpoint with the task's token.
+// task's folder, and its Taskdesk tools come back through SSH's reverse forward from a unix socket there to the turn's
+// own socket here (mcpforward.ts), never the service's port. A fake `ssh` on the PATH runs the script with bash and
+// makes the forward (the socket there proxies to the one here), so the whole path runs: the agent's bridge (node
+// there) calls the task's MCP endpoint with its token.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,22 +23,17 @@ process.env.HOME = dir;
 process.env.TASKDESK_ACCOUNT_USAGE = 'off';
 delete process.env.TASKDESK_MODE;
 
-// A small stand-in for Taskdesk's MCP endpoint: it notes each call with its token, as the service's handler checks it.
-const seen: { url: string; token: string | undefined; body: string }[] = [];
-const mcp = http.createServer((req, res) => {
-  let body = '';
-  req.on('data', (c) => (body += c));
-  req.on('end', () => {
-    seen.push({ url: req.url ?? '', token: req.headers['x-taskdesk-token'] as string | undefined, body });
-    const id = (JSON.parse(body) as { id: number }).id;
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result: { tools: [{ name: 'ask_user' }] } }));
-  });
+// The service's port: nothing may reach it from the place (the forward goes to the turn's own socket).
+const hits: string[] = [];
+const port = http.createServer((req, res) => {
+  hits.push(req.url ?? '');
+  res.writeHead(500).end();
 });
-await new Promise<void>((r) => mcp.listen(0, '127.0.0.1', () => r()));
-process.env.TASKDESK_PORT = String((mcp.address() as { port: number }).port);
+await new Promise<void>((r) => port.listen(0, '127.0.0.1', () => r()));
+process.env.TASKDESK_PORT = String((port.address() as { port: number }).port);
 
-// The fake ssh: options up to the host, then the script. `-R <socket>:127.0.0.1:<port>` becomes a unix socket that
-// proxies to that port (like sshd's streamlocal forward). The script runs with bash, stdio passed through.
+// The fake ssh: options up to the host, then the script. `-R <socket there>:<socket here>` becomes a unix socket that
+// proxies to the one here (like sshd's streamlocal forward). The script runs with bash, stdio passed through.
 fs.writeFileSync(
   path.join(bin, 'ssh'),
   `#!${process.execPath}
@@ -54,8 +50,9 @@ const host = a[i], script = a[i + 1];
 fs.appendFileSync(${JSON.stringify(path.join(log, 'ssh'))}, host + ' ' + (fwd ? 'R ' : '') + script.slice(0, 60) + '\\n');
 let srv = null;
 if (fwd) {
-  const m = /^(.*):127\\.0\\.0\\.1:(\\d+)$/.exec(fwd);
-  srv = net.createServer((c) => { const u = net.connect(Number(m[2]), '127.0.0.1'); c.pipe(u); u.pipe(c); c.on('error', () => {}); u.on('error', () => {}); });
+  const m = /^(.*):(\\/.*)$/.exec(fwd);
+  if (!m) { console.error('ssh: only a socket-to-socket forward here: ' + fwd); process.exit(255); }
+  srv = net.createServer((c) => { const u = net.connect(m[2]); c.pipe(u); u.pipe(c); c.on('error', () => {}); u.on('error', () => {}); });
   srv.listen(m[1]);
 }
 const go = () => {
@@ -111,7 +108,16 @@ fs.writeFileSync(path.join(data, 'places.json'), JSON.stringify([{ id: 'box', na
 
 const store = await import('./store.ts');
 const { send } = await import('./runner.ts');
-const { issuedMcpToken } = await import('./authz.ts');
+const { issuedMcpToken, mcpTokenFor } = await import('./authz.ts');
+const { setMcpDispatch } = await import('./mcpdispatch.ts');
+const { openMcpForward } = await import('./mcpforward.ts');
+
+// The service's answer to a task's MCP message (index.ts dispatchMcp), noting what reached it.
+const seen: { task: string; connector: string; body: unknown }[] = [];
+setMcpDispatch(async (task, connector, body) => {
+  seen.push({ task, connector, body });
+  return { jsonrpc: '2.0', id: (body as { id: number }).id, result: { tools: [{ name: 'ask_user' }] } };
+});
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 test('an ACP agent on an SSH place runs there, in the folder there, with its Taskdesk tools through the forwarded socket', async () => {
@@ -128,9 +134,42 @@ test('an ACP agent on an SSH place runs there, in the folder there, with its Tas
   // The bridge is `node` there and goes through the socket, always with the task's token.
   const tk = sess.mcpServers.find((s) => s.env.some((e) => e.name === 'TASKDESK_MCP_SOCKET'));
   assert.equal(tk?.command, 'node');
-  assert.equal(seen[0]?.url, `/mcp/${t.id}`);
-  assert.equal(seen[0]?.token, issuedMcpToken(t.id));
-  assert.ok(seen[0]?.token);
+  assert.equal(seen[0]?.task, t.id);
+  assert.equal(seen[0]?.connector, '');
+  assert.ok(issuedMcpToken(t.id));
+  assert.deepEqual(hits, [], "nothing reached the service's port");
+  // The turn's socket here is closed with the turn.
+  await until('forward closed', () => !fs.readdirSync(path.join(data, 'fwd')).length, 5000);
   // The socket is gone when the turn's SSH ended.
   await until('socket removed', () => !fs.readdirSync(path.join(dir, '.taskdesk-mirror', 'sock')).length, 5000);
+});
+
+test("the turn's socket serves only that task's MCP endpoints, each call with its token", async () => {
+  const fwd = await openMcpForward('t1', path.join(dir, 'fwd-test'));
+  const call = (url: string, headers: Record<string, string> = {}, method = 'POST') =>
+    new Promise<number>((resolve, reject) => {
+      const r = http.request({ socketPath: fwd.path, path: url, method, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      r.on('error', reject);
+      r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+    });
+  const token = { 'x-taskdesk-token': mcpTokenFor('t1') };
+  const before = seen.length;
+  try {
+    assert.equal((fs.statSync(fwd.path).mode & 0o777).toString(8), '600');
+    assert.equal(await call('/mcp/t1'), 403, 'no token');
+    assert.equal(await call('/mcp/t1', { 'x-taskdesk-token': 'wrong' }), 403, 'wrong token');
+    assert.equal(await call('/mcp/t2', { 'x-taskdesk-token': mcpTokenFor('t2') }), 404, 'another task');
+    assert.equal(await call('/api/terminal', { ...token, 'x-taskdesk': '1', host: '127.0.0.1' }), 404, 'the API');
+    assert.equal(await call('/mcp/t1', token, 'GET'), 405);
+    assert.equal(seen.length, before);
+    assert.equal(await call('/mcp/t1', token), 200);
+    assert.equal(await call('/mcp/t1/github', token), 200);
+    assert.deepEqual(seen.slice(before).map((x) => [x.task, x.connector]), [['t1', ''], ['t1', 'github']]);
+  } finally {
+    fwd.close();
+  }
+  assert.ok(!fs.existsSync(fwd.path));
 });

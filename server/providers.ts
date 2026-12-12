@@ -998,8 +998,8 @@ export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test
 /**
  * Why a task on this provider cannot run on another place (an SSH machine or the person's Mac), or null when it can.
  * Claude and the Claude Code providers with an address on the internet run there (portableSession); Antigravity and
- * the ACP agents run on SSH machines with that machine's own sign-in (`ssh`: the place is one); Codex and the own loop
- * only here, a local server only where it listens.
+ * the ACP agents run there with that machine's own install and sign-in (`ssh`: the place is an SSH machine, else the
+ * person's computer); Codex and the own loop only here, a local server only where it listens.
  */
 export function elsewhereProblem(p: Provider, placeName: string, here: string, ssh = false): string | null {
   if (p.kind === 'claude') return null;
@@ -1010,7 +1010,7 @@ export function elsewhereProblem(p: Provider, placeName: string, here: string, s
 
 /** May "Auto" pick another place for a task on this provider? Only for the engines that run there with this machine's
  *  own setup (Claude Code); an ACP agent runs there only when the person moves it (that machine has its own sign-in). */
-export const runsElsewhere = (p: Provider) => !elsewhereProblem(p, '', '');
+export const runsElsewhere = (p: Provider) => engineOf(p) === 'claude' && !elsewhereProblem(p, '', '');
 
 // ---- Models and status ----
 

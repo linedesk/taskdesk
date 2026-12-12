@@ -261,13 +261,13 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 /**
  * An ACP agent (Antigravity, Kiro, OpenCode, …) on the place over SSH: `bin args` in the task's folder there, its
- * stdin/stdout carry ACP. Its Taskdesk tools come back through SSH: the place's unix socket `sock` is forwarded to this
- * service's port, so the tools' bridges there (node) reach the same endpoints as here. Only the person's own user on the
- * place can open the socket (SSH makes it 0600), and every call carries the task's token besides. `env`: the agent's
+ * stdin/stdout carry ACP. Its Taskdesk tools come back through SSH: the place's unix socket `sock` is forwarded to the
+ * turn's own socket here (`local`, mcpforward.ts), which serves only this task's MCP endpoints and requires its token,
+ * never the service's port. Only the person's own user on the place can open `sock` (SSH makes it 0600). `env`: the agent's
  * key and settings, sent on stdin (never in a command line or in `ps` there). Like remoteSpawner, the agent runs in its
  * own process group that ends when SSH closes.
  */
-export function remoteAgent(p: Place, o: { cwd: string; bin: string; args: string[]; env?: Record<string, string>; sock: string; port: number }) {
+export function remoteAgent(p: Place, o: { cwd: string; bin: string; args: string[]; env?: Record<string, string>; sock: string; local: string }) {
   const env = Object.entries(o.env ?? {}).filter(([k]) => ENV_NAME.test(k));
   const reads = env.map(([k]) => `IFS= read -r ${k}; export ${k}; `).join('');
   const script =
@@ -277,7 +277,7 @@ export function remoteAgent(p: Place, o: { cwd: string; bin: string; args: strin
     `exec 3<&0; setsid ${sq(o.bin)} ${o.args.map(sq).join(' ')} <&3 & c=$!; exec 3<&-; ` +
     `( while kill -0 $PPID 2>/dev/null; do sleep 2; done; kill -TERM -- -$c 2>/dev/null; sleep 5; kill -KILL -- -$c 2>/dev/null ) </dev/null >/dev/null 2>&1 & ` +
     `wait $c; s=$?; rm -f ${sq(o.sock)}; exit $s`;
-  const fwd = ['-o', 'ExitOnForwardFailure=yes', '-R', `${o.sock}:127.0.0.1:${o.port}`];
+  const fwd = ['-o', 'ExitOnForwardFailure=yes', '-R', `${o.sock}:${o.local}`];
   const child = spawn('ssh', [...SSH_OPTS, ...fwd, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
   child.stdin.on('error', () => {}); // EPIPE when it exited first: never crash the service
   for (const [, v] of env) child.stdin.write(`${v.replace(/\n/g, '')}\n`);

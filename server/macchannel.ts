@@ -29,6 +29,8 @@ import type { Ctx } from './ctx.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 import { viaSocket as viaServe } from './routes/router.ts';
 import { DATA_DIR, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
+import { mcpTokenOk } from './authz.ts';
+import { mcpDispatch } from './mcpdispatch.ts';
 import { afterCardCommand } from './asks.ts';
 import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
@@ -369,7 +371,7 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number };
+export type MacInfo = { caps: string[]; home: string | null; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
 /** Live connections per person (person key → mac node id → Conn). */
 const conns = new Map<string, Map<string, Conn>>();
@@ -765,6 +767,21 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
           if (l) given.add(l.account);
           send({ t: 'answer', id, ...(l ?? {}) });
         });
+      return;
+    }
+    // An agent of a task that runs on this computer (runner.ts acpTurn, the "my computer" place) calls its Taskdesk
+    // tools: only for a task of this connection's person, with that task's token (authz.ts).
+    if (m.t === 'mcp' && typeof m.id === 'string' && conn.ready) {
+      const r = m as { id: string; task?: unknown; connector?: unknown; token?: unknown; body?: unknown };
+      const task = typeof r.task === 'string' ? getTask(r.task) : undefined;
+      const channelMcp = mcpDispatch();
+      if (!task || (task.owner ?? null) !== conn.person || !channelMcp || !mcpTokenOk(task.id, r.token)) {
+        send({ t: 'answer', id: r.id, error: 'Forbidden: not a task of this person, or a wrong token.' });
+        return;
+      }
+      void channelMcp(task.id, typeof r.connector === 'string' ? r.connector : '', r.body)
+        .then((body) => send({ t: 'answer', id: r.id, body }))
+        .catch((e) => send({ t: 'answer', id: r.id, error: (e as Error).message }));
       return;
     }
     if (m.t === 'claude-accounts' && typeof m.id === 'string' && conn.ready) {
@@ -1551,6 +1568,8 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
     if (typeof g.phone === 'string' && /^[A-Za-z0-9+/=]{80,100}$/.test(g.phone)) out.guard.phone = g.phone;
     if (Array.isArray(g.grants)) out.guard.grants = g.grants.filter((x): x is string => typeof x === 'string').slice(0, 200);
   }
+  if (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536) out.port = m.port as number;
+  if (typeof m.node === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.node) && m.node.length < 300 && !/[\n\r]/.test(m.node)) out.node = m.node;
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);
   return out;
 }
