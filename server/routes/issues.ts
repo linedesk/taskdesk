@@ -43,6 +43,8 @@ export function register(router: Router) {
           const body = await readBody(req);
           const tidy = body.tidy === true && !agent;
           delete body.tidy;
+          // An agent's own task by name (`agentTask: "self"`): a task another agent started has no issue yet (claim before work).
+          if ((body.agentTask === 'self' || body.agentTask === 'this') && ctx.via) body.agentTask = ctx.via;
           const i = addIssue(actor, body);
           // Quick add: a small model names, files and labels it in the background (issuetidy.ts).
           if (tidy) tidyLater(person, i);

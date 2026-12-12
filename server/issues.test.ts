@@ -412,6 +412,11 @@ test('claim before work: closeness of words, the related issues with who works o
   // Bob's task is archived: his issue is done, nobody works on it any more.
   store.updateTask(bobTask.id, { status: 'archived' });
   assert.equal(issues.relatedIssues('ann', annTask.id).related.some((x) => x.key === bobIssue.key), false, 'a done issue is not open');
+  // A task another agent started has no issue: its agent makes one for itself with agentTask "self".
+  const spawned = store.createTask({ prompt: 'Spawned by an agent', cwd, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const sctx = { person: 'ann', actor: { kind: 'agent' as const, taskId: spawned.id, person: 'ann' }, via: spawned.id };
+  const made = await callApi(sctx, 'POST', '/api/issues', { title: 'Spawned work', group: 'Taskdesk', assignee: 'agent', agentTask: 'self' });
+  assert.deepEqual([(made.body as { status: string }).status, (made.body as { agentTask: string }).agentTask], ['progress', spawned.id]);
   // Another person's task cannot claim for Ann's.
   const bobCtx = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
   assert.equal((await callApi(bobCtx as never, 'POST', `/api/issues/${free.key}/claim?task=${annTask.id}`)).status, 404);
