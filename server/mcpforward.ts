@@ -15,6 +15,9 @@ const MAX_BODY = 8 << 20;
 
 export type McpForward = { path: string; close: () => void };
 
+// No turn on an SSH place outlives the service (never under the relay): sockets a crash left behind go at startup.
+fs.rmSync(path.join(DATA_DIR, 'fwd'), { recursive: true, force: true });
+
 /** Opens the socket for `taskId`. `dir`: where (tests); else `<data>/fwd`, 0700. */
 export async function openMcpForward(
   taskId: string,

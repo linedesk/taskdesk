@@ -2806,7 +2806,7 @@ async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider
     close: () => {},
     node: info.node ?? 'node',
     url: (n?: string) => (n ? `${base}/${encodeURIComponent(n)}` : base),
-    spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: cmd.env, taskId: task.id, label: `${flavor.name} session` }) as unknown as AcpProc,
+    spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: cmd.env, taskId: task.id, label: `${flavor.name} session`, kind: 'agent' }) as unknown as AcpProc,
   };
 }
 
@@ -2961,7 +2961,13 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   const away = isRemote(place) ? await remoteAcp(task, place, flavor, provider) : isMacPlace(place) ? await computerAcp(task, place, flavor, provider) : null;
   const cwd = away?.cwd ?? task.cwd;
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
-  let child = start();
+  let child: AcpProc;
+  try {
+    child = start();
+  } catch (e) {
+    away?.close();
+    throw e;
+  }
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);

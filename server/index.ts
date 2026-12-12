@@ -418,8 +418,11 @@ function handleServerMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
   readBody(req)
     .then(async (body) => {
       const r = await serverMcp(taskId, connector, String(req.headers[MCP_TOKEN_HEADER]), body);
-      if (!r) return json(res, 502, { error: 'The Taskdesk server did not answer (the channel is down).' });
-      if (typeof r.error === 'string') return json(res, 403, { error: r.error });
+      // 504, not 502: the bridge repeats a 502, and the server may have run the call before the channel went down.
+      if (!r) return json(res, 504, { error: 'The connection to the Taskdesk server dropped during this call; it may have run.' });
+      if (r.busy === true) return json(res, 429, { error: r.error });
+      if (r.forbidden === true) return json(res, 403, { error: r.error });
+      if (typeof r.error === 'string') return json(res, 500, { error: r.error });
       if (r.body === null || r.body === undefined) res.writeHead(202).end();
       else json(res, 200, r.body);
     })

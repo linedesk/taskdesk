@@ -775,12 +775,20 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       const r = m as { id: string; task?: unknown; connector?: unknown; token?: unknown; body?: unknown };
       const task = typeof r.task === 'string' ? getTask(r.task) : undefined;
       const channelMcp = mcpDispatch();
-      if (!task || (task.owner ?? null) !== conn.person || !channelMcp || !mcpTokenOk(task.id, r.token)) {
-        send({ t: 'answer', id: r.id, error: 'Forbidden: not a task of this person, or a wrong token.' });
+      // Only while the task runs on this computer (its place, a turn going): an old token found there later is no key.
+      if (!task || (task.owner ?? null) !== conn.person || task.place !== 'my-mac' || !task.busy || !channelMcp || !mcpTokenOk(task.id, r.token)) {
+        send({ t: 'answer', id: r.id, error: 'Forbidden: not a running task of this person on this computer, or a wrong token.', forbidden: true });
         return;
       }
+      const id = r.body && typeof r.body === 'object' && !Array.isArray(r.body) ? (r.body as { id?: unknown }).id : undefined;
       void channelMcp(task.id, typeof r.connector === 'string' ? r.connector : '', r.body)
-        .then((body) => send({ t: 'answer', id: r.id, body }))
+        .then((body) => {
+          // A message over the channel's limit (4 MB) would close the channel and end every session there: this one
+          // call gets an error instead.
+          const out = JSON.stringify({ t: 'answer', id: r.id, body });
+          if (out.length <= MCP_ANSWER_MAX) return conn.ws.send(out);
+          send({ t: 'answer', id: r.id, body: { jsonrpc: '2.0', id: id ?? null, error: { code: -32000, message: `Taskdesk: the tool's answer (${Math.round(out.length / 2 ** 20)} MB) is too large for the connection to this computer. Ask for less at once.` } } });
+        })
         .catch((e) => send({ t: 'answer', id: r.id, error: (e as Error).message }));
       return;
     }
@@ -1681,11 +1689,15 @@ export type MacSpawn = {
   label: string;
   /** Which paired Mac node id to run on (default: the person's default Mac). */
   mac?: string;
-  /** 'tool': an MCP server (Cua Driver, …): keeps the Mac awake only while used (awakelease.ts). */
-  kind?: 'session' | 'tool';
+  /** 'tool': an MCP server (Cua Driver, …): keeps the Mac awake only while used (awakelease.ts). 'agent': another
+   *  agent's session (Antigravity, an ACP agent), which gets its own key and settings (macagent.ts agentEnvOk). */
+  kind?: 'session' | 'tool' | 'agent';
 };
 
 /** Starts a process on the person's Mac. Never throws: when it cannot start, the process ends with an error. */
+/** The largest tool answer sent to a computer at once (its socket takes 4 MB per message). */
+const MCP_ANSWER_MAX = 3.5 * 2 ** 20;
+
 export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   const conn = o.mac ? connFor(person, o.mac, false) : connFor(person, null, false);
   const id = randomUUID();

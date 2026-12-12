@@ -269,3 +269,18 @@ test("the channel refuses a wrong token and another person's task", async () => 
   assert.match(String(notMine?.error), /Forbidden/);
   assert.equal(calls.length, before);
 });
+
+test('after the turn, the same token no longer reaches the tools through the computer', async () => {
+  const t = store.listTasks().find((x) => x.place === 'my-mac' && x.provider === 'kiro')!;
+  assert.equal(store.getTask(t.id)?.busy, false);
+  const { mcpTokenFor } = await import('./authz.ts');
+  const before = calls.length;
+  const r = await agent.serverMcp(t.id, '', mcpTokenFor(t.id), { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.match(String(r?.error), /Forbidden/);
+  assert.equal(calls.length, before);
+});
+
+test("an agent's own key and settings reach it on the computer, never what decides which programs run", () => {
+  for (const k of ['GEMINI_API_KEY', 'KIRO_API_KEY', 'GOOSE_MODE', 'PI_SKIP_VERSION_CHECK', 'MUSE_EXPERIMENTAL_ACP']) assert.equal(agent.agentEnvOk(k), true, k);
+  for (const k of ['PATH', 'HOME', 'SHELL', 'NODE_OPTIONS', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'BASH_ENV', 'CLAUDE_CONFIG_DIR', 'TASKDESK_DATA', 'lower_case']) assert.equal(agent.agentEnvOk(k), false, k);
+});
