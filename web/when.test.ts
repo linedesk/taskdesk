@@ -95,6 +95,15 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('übermorgen 10', NOW), d(2026, 11, 22, 10));
 });
 
+test('a yearless February 29 reminder uses the next leap day', () => {
+  assert.equal(parseWhen('Feb 29', d(2027, 3, 1)), d(2028, 2, 29));
+  assert.equal(parseWhen('29.2. 10:30', d(2028, 2, 29, 10)), d(2028, 2, 29, 10, 30));
+  assert.equal(suggestWhen('Feb 29', d(2028, 2, 29, 9))[0]?.at, d(2032, 2, 29));
+  assert.equal(parseWhen('Feb 29', d(2096, 3, 1)), d(2104, 2, 29));
+  assert.equal(parseWhen('2027-02-29', NOW), null);
+  assert.equal(parseWhen('Feb 30', NOW), null);
+});
+
 test('times and dates', () => {
   assert.equal(parseWhen('14:00', NOW), d(2026, 11, 20, 14));
   assert.equal(parseWhen('3pm', NOW), d(2026, 11, 20, 15));
