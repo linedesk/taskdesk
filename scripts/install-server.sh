@@ -819,7 +819,7 @@ step "Adding people from the app"
 if ! systemd_up; then
   info "no systemd: add people by hand with scripts/add-person.sh"
 elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DROPIN" ]; }; then
-  install -d -m 0755 -o root -g root /var/lib/taskdesk-people
+  install -d -m 0750 -o root -g taskdesk /var/lib/taskdesk-people
   user_dir 0750 "$DATA/people"
   sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.service" >/etc/systemd/system/taskdesk-people.service
   sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.path" >/etc/systemd/system/taskdesk-people.path

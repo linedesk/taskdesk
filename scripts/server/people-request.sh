@@ -36,9 +36,14 @@ RESERVED=" company agent all me owner nobody system taskdesk admin "
 
 # The service owns $DATA/people: never through a link (a link in its place could point root anywhere).
 { [ ! -L "$DATA" ] && [ -d "$DATA/people" ] && [ ! -L "$DATA/people" ]; } || die "$DATA/people is missing or a link: refused"
-install -d -m 0755 "$STATE"
+# The status holds a join code: only root and the service's group may read it (never the people's own Linux users).
+if [ -n "$TEST" ]; then GRP=""; else GRP="taskdesk"; fi
+install -d -m 0750 ${GRP:+-o root -g "$GRP"} "$STATE"
 exec 9>"$STATE/lock"
 flock -w 3600 9 || die "another run did not end within an hour"
+# The wait above can be long: look at the folder again now, and work inside the real one (a swapped-in link ends here).
+[ ! -L "$DATA/people" ] && cd -P -- "$DATA/people" 2>/dev/null && [ "$(pwd -P)" = "$(cd -P -- "$DATA" && pwd -P)/people" ] || die "$DATA/people changed while waiting: refused"
+REQ="$PWD/request.json"
 
 [ -f "$REQ" ] && [ ! -L "$REQ" ] || { rm -f -- "$REQ"; exit 0; }
 # One small file, read without following a link and without blocking on a fifo; then it is gone.
@@ -56,7 +61,8 @@ status() {
     '{rid: $rid, state: $state, id: $id, name: $name, at: $at}
      + (if $message == "" then {} else {message: $message} end)
      + (if $code == "" then {} else {code: $code} end)' >"$tmp"
-  chmod 0644 "$tmp"
+  chmod 0640 "$tmp"
+  [ -z "$GRP" ] || chgrp "$GRP" "$tmp"
   mv -f "$tmp" "$STATUS"
 }
 ID="" NAME=""
@@ -93,7 +99,7 @@ if [ -f "$PEOPLE" ]; then
 fi
 
 : >"$LOG"
-chmod 0644 "$LOG"
+chmod 0640 "$LOG"
 ARGS=("$ID" --login "$LOGIN" --name "$NAME")
 [ "$ADMIN" = true ] && ARGS+=(--admin)
 
