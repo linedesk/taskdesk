@@ -809,7 +809,9 @@ export function register(router: Router) {
             const again = asked ? getTask(asked) : undefined;
             if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
             const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: p.id, model, traits, incognito: true, ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
-            addEvent(task.id, { kind: 'status', text: 'Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.' });
+            // Antigravity signs in with the person's Google account: the box gets a copy of that sign-in (incognito.ts).
+            const google = engineOf(p) === 'antigravity' ? ` Only your Google sign-in for ${p.name} goes in with it, so it can work.` : '';
+            addEvent(task.id, { kind: 'status', text: `Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.${google}` });
             if (voice) claimVoice(voice.id, task.id);
             void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
             void (voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve()).then(() => summarize(task.id));
