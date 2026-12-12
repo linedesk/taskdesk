@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ago, enginesFound, folderName, picksOf, recentKeys, rowsOf } from './sessionpick.ts';
+import { setLang, uiLocale } from './i18n.ts';
 import type { SessionSource } from './api.ts';
 
 const now = Date.parse('2026-12-12T12:00:00Z');
@@ -27,6 +28,41 @@ test('words', () => {
   assert.equal(ago(now - 864e5, now), 'yesterday');
   assert.equal(folderName('/Users/a/web/'), 'web');
   assert.equal(folderName(null), '');
+  assert.equal(enginesFound(rowsOf(sources)), 'Claude Code, Codex and Antigravity');
+});
+
+test('session pick relative times follow the German UI language', () => {
+  const localNow = new Date(2026, 11, 12, 12).getTime();
+  setLang('de');
+  try {
+    assert.equal(ago(localNow - 5 * 60_000, localNow), 'vor 5 Min.');
+    assert.equal(ago(localNow - 3 * 3600_000, localNow), 'vor 3 h');
+    assert.equal(ago(localNow - 864e5, localNow), 'gestern');
+    assert.equal(ago(localNow - 3 * 864e5, localNow), 'vor 3 Tagen');
+  } finally {
+    setLang('en');
+  }
+});
+
+test('session pick old dates use the German UI locale', () => {
+  const localNow = new Date(2026, 11, 12, 12).getTime();
+  const old = new Date(2026, 10, 22, 12).getTime();
+  setLang('de');
+  try {
+    assert.equal(ago(old, localNow), new Date(old).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' }));
+    assert.equal(ago(old, localNow), '22. Nov.');
+  } finally {
+    setLang('en');
+  }
+});
+
+test('session pick engine lists localize their conjunction', () => {
+  setLang('de');
+  try {
+    assert.equal(enginesFound(rowsOf(sources)), 'Claude Code, Codex und Antigravity');
+  } finally {
+    setLang('en');
+  }
   assert.equal(enginesFound(rowsOf(sources)), 'Claude Code, Codex and Antigravity');
 });
 

@@ -266,6 +266,7 @@ export const DE_CORE: Record<string, string> = {
   'Last': 'Letzter',
   'paused': 'pausiert',
   'just now': 'gerade eben',
+  'yesterday': 'gestern',
   '{t} ago': 'vor {t}',
   'failed': 'fehlgeschlagen',
   'nothing new': 'nichts Neues',
