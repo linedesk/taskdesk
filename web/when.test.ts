@@ -95,6 +95,18 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('übermorgen 10', NOW), d(2026, 11, 22, 10));
 });
 
+test('explicit times override the default for this part of the day', () => {
+  for (const [query, time] of [
+    ['this evening at 8pm', d(2026, 11, 20, 20)],
+    ['this afternoon at 3:30pm', d(2026, 11, 20, 15, 30)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time);
+  }
+  assert.equal(parseWhen('this evening at 25:00', NOW), null);
+  assert.deepEqual(suggestWhen('this evening at 25:00', NOW), []);
+});
+
 test('times and dates', () => {
   assert.equal(parseWhen('14:00', NOW), d(2026, 11, 20, 14));
   assert.equal(parseWhen('3pm', NOW), d(2026, 11, 20, 15));
