@@ -345,3 +345,15 @@ test('the confirm page refuses inside a frame or without a tab, and asks twice b
   const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/manifest.json'), 'utf8'));
   assert.match(manifest.content_security_policy.extension_pages, /frame-ancestors 'none'/);
 });
+
+test('bridgeHost: the mesh name gives way to the public name, other hosts stay', () => {
+  const pub = ['td.example.ts.net'];
+  assert.equal(cb.bridgeHost('taskdesk.mesh.internal', 'taskdesk.mesh.internal', pub), 'td.example.ts.net');
+  assert.equal(cb.bridgeWsUrl(cb.bridgeHost('Taskdesk.Mesh.Internal', 'taskdesk.mesh.internal', pub)), 'wss://td.example.ts.net/chromebridge');
+  assert.equal(cb.bridgeHost('td.example.ts.net', 'taskdesk.mesh.internal', pub), 'td.example.ts.net');
+  assert.equal(cb.bridgeHost('other.example.com', 'taskdesk.mesh.internal', pub), 'other.example.com');
+  assert.equal(cb.bridgeHost('', 'taskdesk.mesh.internal', pub), 'td.example.ts.net');
+  // No public name to offer: keep the request's host (nothing better to hand Chrome).
+  assert.equal(cb.bridgeHost('taskdesk.mesh.internal', 'taskdesk.mesh.internal', []), 'taskdesk.mesh.internal');
+  assert.equal(cb.bridgeHost('localhost', null, []), 'localhost');
+});

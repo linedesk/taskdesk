@@ -1,10 +1,10 @@
 // The server browser (server mode), the Chrome extension bridge, and the Taskdesk Chrome profile on the Mac.
 import type { Router } from './router.ts';
-import { json, readBody, requestHost, route } from './router.ts';
+import { json, meshName, readBody, requestHost, route } from './router.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { bridgeHost, bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
 import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
 import { installChromeOnMac, macStatus } from '../macchannel.ts';
@@ -59,8 +59,9 @@ export function register(router: Router) {
     // token rotation, and preconfigured ZIP download for manual setup.
     if (parts[1] === 'chromebridge' && isServer()) {
       const agent = ctx.actor.kind === 'agent' || !!ctx.via;
-      // A request without a Host (an agent's in-process call) still gets the server's public name, not wss:///.
-      const host = requestHost(req) || publicHosts()[0] || '';
+      // A request without a Host (an agent's in-process call) still gets the server's public name, not wss:///; one
+      // through the Taskdesk network too (its mesh name is out of Chrome's reach).
+      const host = bridgeHost(requestHost(req), meshName(), publicHosts());
       const wssUrl = bridgeWsUrl(host);
       if (method === 'GET' && parts.length === 2) {
         return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl() });

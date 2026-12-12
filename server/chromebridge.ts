@@ -996,6 +996,17 @@ export function chromeBridgeStatus(person: string | null | undefined): BridgeSta
   };
 }
 
+/**
+ * The host Chrome connects to. A request through the Taskdesk network (the desktop app's proxy, docs/mesh.md) carries
+ * the server's mesh name, which only the app's helper can reach, never Chrome: use the server's public name then.
+ */
+export function bridgeHost(host: string, mesh: string | null, publics: string[]): string {
+  const h = host.trim().toLowerCase();
+  if (!h) return publics[0] || '';
+  if (mesh && h === mesh.toLowerCase() && publics[0]) return publics[0];
+  return host;
+}
+
 /** Derives the extension's wss://.../chromebridge URL from the incoming request host (or TASKDESK_PUBLIC_HOSTS). */
 export function bridgeWsUrl(host: string): string {
   const clean = host.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
