@@ -96,3 +96,15 @@ test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(slackQuery('price "next week" -spam from:jane is:unread'), 'price "next week" -spam');
   assert.equal(slackQuery("is:unread"), "");
 });
+
+test("Inbox search marks original characters after emoji and across normalization", () => {
+  assert.deepEqual(highlight("📎 Résumé", ["resume"]), [
+    { text: "📎 ", hit: false }, { text: "Résumé", hit: true },
+  ]);
+  assert.deepEqual(highlight("📎 Cafe\u0301!", ["cafe"]), [
+    { text: "📎 ", hit: false }, { text: "Cafe\u0301", hit: true }, { text: "!", hit: false },
+  ]);
+  assert.deepEqual(highlight("Maßband", ["mas"]), [
+    { text: "Maß", hit: true }, { text: "band", hit: false },
+  ]);
+});

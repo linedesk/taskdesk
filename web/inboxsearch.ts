@@ -128,16 +128,15 @@ export const marksOf = (s: InboxSearch) => [...new Set([...s.terms, ...s.from, .
 /** `text` in parts, the found words marked (`hit`), matched without case and accents. Pure. */
 export function highlight(text: string, words: string[]): { text: string; hit: boolean }[] {
   if (!text || !words.length) return [{ text, hit: false }];
-  // The normalized text and, for each of its characters, where it came from in `text`.
+  // The normalized text and, for each UTF-16 code unit, where it came from in `text`.
   let flat = "";
   const from: number[] = [];
   for (let i = 0; i < text.length; ) {
     const cp = text.codePointAt(i)!;
     const ch = String.fromCodePoint(cp);
-    for (const c of norm(ch)) {
-      flat += c;
-      from.push(i);
-    }
+    const normalized = norm(ch);
+    flat += normalized;
+    for (let j = 0; j < normalized.length; j++) from.push(i);
     i += ch.length;
   }
   from.push(text.length);
@@ -145,7 +144,10 @@ export function highlight(text: string, words: string[]): { text: string; hit: b
   for (const w of words) {
     for (let at = flat.indexOf(w); at >= 0; at = flat.indexOf(w, at + w.length)) {
       const a = from[at];
-      const b = from[at + w.length];
+      let end = at + w.length;
+      // A match ending inside an expansion (ß → ss) still marks the whole source character.
+      while (end < flat.length && from[end] === from[end - 1]) end++;
+      const b = from[end];
       for (let i = a; i < b; i++) hit[i] = true;
     }
   }
