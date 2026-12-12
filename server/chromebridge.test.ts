@@ -345,3 +345,16 @@ test('the confirm page refuses inside a frame or without a tab, and asks twice b
   const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/manifest.json'), 'utf8'));
   assert.match(manifest.content_security_policy.extension_pages, /frame-ancestors 'none'/);
 });
+
+test('over the Taskdesk network the extension connects through the desktop app\'s relay, never to the network name', () => {
+  const mesh = 'taskdesk.mesh.internal';
+  assert.equal(cb.bridgeUrlFor('td.example.com', undefined, mesh), 'wss://td.example.com/chromebridge');
+  assert.equal(cb.bridgeUrlFor('myserver.tailxxxx.ts.net', 'ws://127.0.0.1:41000/chromebridge', mesh), 'wss://myserver.tailxxxx.ts.net/chromebridge', 'Tailscale: as before');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:41000/chromebridge', mesh), 'ws://127.0.0.1:41000/chromebridge');
+  assert.equal(cb.bridgeUrlFor(`${mesh}:80`, ['ws://127.0.0.1:41000/chromebridge'], mesh), 'ws://127.0.0.1:41000/chromebridge');
+  assert.equal(cb.bridgeUrlFor(mesh, undefined, mesh), '', 'a browser or an older app: no address');
+  assert.equal(cb.bridgeUrlFor(mesh, 'wss://evil.example/chromebridge', mesh), '');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:80/chromebridge', mesh), '', 'a low port is no relay');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:41000/ws', mesh), '');
+  assert.equal(cb.bridgeUrlFor('127.0.0.1:5270', undefined, null), 'ws://127.0.0.1:5270/chromebridge');
+});

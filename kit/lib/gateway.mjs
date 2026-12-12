@@ -648,11 +648,20 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
   }
 }
 
-/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. */
-export async function serveWhenReady({ port = gatewayPort() } = {}) {
-  if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
-  for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
-  if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+/** Whether this machine has Tailscale at all (its command in a system folder). A server only on the Taskdesk network
+ * has none: its people reach the gateway through Taskdesk (server/gatewayroute.ts), on loopback. */
+export function hasTailscale(exists = fs.existsSync) {
+  return ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale'].some(f => exists(f))
+}
+
+/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. Without Tailscale
+ * (a server only on the Taskdesk network) at once on loopback. */
+export async function serveWhenReady({ port = gatewayPort(), tailscale = hasTailscale() } = {}) {
+  if (tailscale) {
+    if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
+    for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
+    if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+  }
   const me = ownPerson()
   if (!me) throw new Error(`gateway: no person in ${GATEWAY_FILE} (export-to --user td-<person> writes it)`)
   const g = serve({ port, single: { name: me, dir: CONFIG_DIR } })

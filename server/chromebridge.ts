@@ -1003,11 +1003,35 @@ export function bridgeWsUrl(host: string): string {
   return `${local ? 'ws' : 'wss'}://${clean}/chromebridge`;
 }
 
+/** The header the desktop app adds to its own /api/chromebridge calls over the Taskdesk network: its Chrome relay. */
+export const RELAY_HEADER = 'x-taskdesk-chrome-relay';
+const RELAY_URL = /^ws:\/\/127\.0\.0\.1:(\d{4,5})\/chromebridge$/;
+
+/**
+ * The address the extension connects to, for a request on `host`. On the server's Taskdesk network name (`mesh`) Chrome
+ * cannot resolve that name and the app's proxy wants a secret Chrome never gets, so the desktop app relays exactly the
+ * bridge on a loopback port of its own (electron/chromerelay.cjs) and names it in RELAY_HEADER; without it (a browser,
+ * an older app) there is no address: ''. Any other host: wss://<host>/chromebridge as before.
+ */
+export function bridgeUrlFor(host: string, relay: string | string[] | undefined, mesh: string | null): string {
+  const name = host.trim().replace(/^https?:\/\//i, '').replace(/[:/].*$/, '').toLowerCase();
+  if (mesh && name === mesh.toLowerCase()) {
+    const r = (Array.isArray(relay) ? relay[0] : relay ?? '').trim();
+    const m = RELAY_URL.exec(r);
+    return m && Number(m[1]) >= 1024 && Number(m[1]) <= 65535 ? r : '';
+  }
+  return bridgeWsUrl(host);
+}
+
+/** What the person reads when there is no address for the extension (Taskdesk network, not from the desktop app). */
+export const NO_RELAY_TEXT =
+  'Over the Taskdesk network, Chrome reaches Taskdesk through the desktop app. Connect Chrome from the desktop app on the computer with that Chrome (update the app if this stays).';
+
 // ---------------------------------------------------------------------------------------------------------------
 // Pairing the Chrome Web Store extension (one build for every server): the person's Settings click makes a one-time
 // code; the extension's own confirm page (connect.html) trades it for the person's bridge token at /chromebridge/pair.
 // The code never gives access by itself: it is single use, lives 10 minutes, and the trade must come from a Chrome
-// extension origin with the same person (Tailscale login) as the one who made it.
+// extension origin with the same person (Tailscale or Taskdesk network login) as the one who made it.
 
 /** The published extension's id (Chrome Web Store); empty until it is published. TASKDESK_CHROME_EXTENSION_ID overrides. */
 export const CHROME_STORE_ID = 'jpkmdhkhpgpjgnnbnnfinhlchanjhpho';
