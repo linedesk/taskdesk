@@ -1673,9 +1673,6 @@ label.set-row { cursor: pointer; }
 .set-value .seg { margin: 0; background: var(--surface-strong); }
 .set-value .seg button.on { box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.08); }
 .set-input { width: 220px; height: var(--control-h-sm); padding: 0 8px; border: 0; border-radius: var(--radius-xs); background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
-.row-person { display: inline-flex; align-items: center; gap: 8px; }
-.row-person .avatar { vertical-align: 0; }
-.set-log { margin: 6px 0 0; max-height: 160px; overflow: auto; font: var(--fs-xs) var(--font-mono, monospace); white-space: pre-wrap; word-break: break-word; }
 .set-input:focus { outline: none; box-shadow: 0 0 0 2px var(--action); }
 /* Settings › Memory (web/Memory.tsx) */
 .mem-search .set-input { width: 100%; }
