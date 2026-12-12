@@ -1,17 +1,14 @@
 // One scheduled job added to a task: the `schedule` tool of an agent (tools.ts) and the New task screen's Repeat
 // (POST /api/tasks with `repeat`, routes/tasks.ts) both go through `addJob`, so both keep the same rules.
 import { randomUUID } from 'node:crypto';
+import { isOneDateCron } from '../web/repeat.ts';
 import { type By, activity } from './activity.ts';
 import { nameJobs } from './runner.ts';
 import { nextCron, personZone, timeLabel, zoneOrNull } from './cronzone.ts';
 import { GATE_MIN_GAP, minGap } from './schedgate.ts';
 import { getTask, updateTask } from './store.ts';
 
-/** A cron that fires on one date only (a fixed day of the month in a fixed month): a one-off timer, not a recurring run. */
-export const isOneDateCron = (cron: string) => {
-  const f = cron.trim().split(/\s+/);
-  return f.length === 5 && /^\d+$/.test(f[2]) && /^\d+$/.test(f[3]);
-};
+export { isOneDateCron };
 
 export type CronCheck = { ok: true; cron: string; next: number } | { ok: false; why: 'invalid' | 'one-date' | 'often'; gap?: number };
 
