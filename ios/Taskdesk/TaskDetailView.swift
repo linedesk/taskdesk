@@ -153,15 +153,13 @@ struct TaskDetailView: View {
     /// An open merge, split, move or Mac card: the "Taskdesk suggests" bar.
     private var dockProposal: ChatEvent? { openAsks.last { $0.proposal != nil && $0.closed == nil && $0.deciding != true } }
     /// The open done card: the newest done card that no person message came after (other than a question only, mode
-    /// "wait", an Explain, or a question the agent only answered: `asks`) and whose next step was not chosen
-    /// (web/dock.ts `openDoneOf`).
+    /// "wait", an Explain, a question the agent only answered: `asks`, or a voice message in which nothing was said:
+    /// `DockRules.movesOn`) and whose next step was not chosen (web/dock.ts `openDoneOf`).
     private var dockDone: ChatEvent? {
         guard let i = events.lastIndex(where: { $0.kind == "done" }) else { return nil }
         let d = events[i]
         guard d.chosen == nil, !repliedCards.contains(d.id) else { return nil }
-        let after = events[(i + 1)...].contains { e in
-            e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait"
-        }
+        let after = events[(i + 1)...].contains { DockRules.movesOn($0) }
         return after ? nil : d
     }
     /// What the dock shows, in this order: questions, else a proposal, else the done card.
