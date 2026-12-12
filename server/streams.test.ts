@@ -179,6 +179,10 @@ test('Merge keeps both schedules, paused jobs and the original state file', asyn
   const file = stateFileOf(gone, daily.id);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'last report 42');
+  // The paused job went through an earlier merge, and its file is still in the old ~/.claude folder.
+  const legacy = path.join(path.dirname(file), '../../.claude/workflow-state', `${paused.stateTaskId}-${paused.id}.md`);
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, 'paused at 7');
   store.updateTask(into.id, { workflow: { jobs: [weekly] } });
   store.updateTask(gone.id, { workflow: { jobs: [daily, paused] } });
   s.proposeMerge(gone, into, 'same branch');
@@ -190,6 +194,7 @@ test('Merge keeps both schedules, paused jobs and the original state file', asyn
   assert.deepEqual(jobs, [weekly, { ...daily, stateTaskId: gone.id }, paused]);
   const moved = jobs[1];
   assert.equal(fs.readFileSync(stateFileOf(into, moved.id, moved.stateTaskId), 'utf8'), 'last report 42');
+  assert.equal(stateFileOf(into, jobs[2].id, jobs[2].stateTaskId), legacy);
 });
 
 test('Merge refuses a schedule conflict before answering the card or archiving the task', async () => {
