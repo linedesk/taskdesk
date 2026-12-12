@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { until } from './testuntil.ts';
 import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runner-'));
@@ -370,7 +371,7 @@ test('Send now works on non-Claude engines: stops the running step and delivers 
   try {
     const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-sendnow', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     const first = send(cx.id, 'first', 'continue');
-    for (let i = 0; i < 200 && !starts().length; i++) await new Promise((r) => setTimeout(r, 25));
+    await until('the first Codex turn started', () => starts().length);
     assert.equal(starts().length, 1);
     await send(cx.id, 'urgent message', 'continue', 'person', undefined, { person: 'sam' });
     const queuedEv = store.getEvents(cx.id).find((e) => e.kind === 'user' && e.text === 'urgent message');
@@ -406,7 +407,7 @@ test('answering a card while a non-Claude engine is still finishing its post-car
   try {
     const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-card', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     const first = send(cx.id, 'first', 'continue');
-    for (let i = 0; i < 200 && !starts().length; i++) await new Promise((r) => setTimeout(r, 25));
+    await until('the first Codex turn started', () => starts().length);
     assert.equal(starts().length, 1);
     // Simulate a card shown by the running turn before the agent finishes its closing step.
     const ask = store.addEvent(cx.id, { kind: 'ask', question: 'Coffee or tea?', options: [{ label: 'Coffee' }, { label: 'Tea' }], links: [], commands: [] });
