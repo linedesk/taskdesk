@@ -20,8 +20,8 @@ import { KitError, checkConnector, checkSecretItem, loginFinish, loginStart, set
 import { loopbackCallback, takeSignin } from '../oauthcallback.ts';
 import { lastLogins, markAppLogin, refreshLogins } from '../logins.ts';
 import { forgetPersonServers } from '../mcp.ts';
-import { noSigninHost, noteWebReturn, publicHost, signinRedirect } from './connectors.ts';
-import { signinReturnBase, signinReturnOrigin } from '../signinreturn.ts';
+import { noSigninHost, noteWebReturn, openAddress, publicHost, signinRedirect } from './connectors.ts';
+import { signinReturnOrigin, signinReturnStatus, startLink } from '../signinreturn.ts';
 import { googleTicket } from '../googlesignin.ts';
 import { setVaultClient, vaultClientsState } from '../vault.ts';
 
@@ -30,7 +30,13 @@ function me(ctx: Ctx): Person | null {
   return actingPerson(ctx) ?? null;
 }
 const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
-const page = async (p: Person, ctx: Ctx) => ({ available: true, ...(await refreshLogins(p, { notify: false })), vaultClients: { canEdit: isAdmin(ctx), ...vaultClientsState() } });
+const page = async (p: Person, ctx: Ctx) => ({
+  available: true,
+  ...(await refreshLogins(p, { notify: false })),
+  vaultClients: { canEdit: isAdmin(ctx), ...vaultClientsState() },
+  // The server's own sign-in address and whether anything outside the server reached it yet (signinreturn.ts).
+  signinAddress: signinReturnStatus(),
+});
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -60,21 +66,27 @@ export function register(router: Router) {
         // sign-in's own redirect (localhost) is out of reach for a phone.
         const row = (lastLogins(p.id) ?? (await refreshLogins(p, { notify: false }))).connectors.find((c) => c.name === name);
         if (row?.group === 'account' && row.canLogin && row.email) {
-          // The server's own sign-in address first (every device opens it), like signinRedirect.
-          const host = signinReturnBase() ? null : publicHost(req);
-          const base = signinReturnOrigin() ?? (host ? `https://${host}` : null);
-          if (!base) return json(res, 400, { error: noSigninHost() });
+          // The server's own sign-in address first (every device opens it), through its start link (bound to the
+          // browser); else the public name, where the person's identity binds it.
+          const own = signinReturnOrigin();
+          const host = own ? null : publicHost(req);
+          if (!own && !host) return json(res, 400, { error: noSigninHost() });
           const t = googleTicket(p.id, name, row.email);
+          const pagePath = `/oauth/google/${encodeURIComponent(name)}?t=${t}`;
+          const url = own ? startLink(`g:${t}`, pagePath) : `https://${host}${pagePath}`;
+          if (!url) return json(res, 503, { error: "The server's own sign-in address stopped just now. Try again." });
           if (body.app === true) markAppLogin(p.id, name);
           noteWebReturn(req, p.id, name, body.app === true);
-          return json(res, 200, { url: `${base}/oauth/google/${encodeURIComponent(name)}?t=${t}`, ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
+          return json(res, 200, { url, ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
         }
         const to = signinRedirect(req, p.id, name, body.redirect);
         if ('error' in to) return json(res, 400, to);
         const r = await loginStart(p, name, to.redirect);
+        const open = openAddress(to, r.url);
+        if (typeof open !== 'string') return json(res, 503, open);
         if (body.app === true) markAppLogin(p.id, name);
         noteWebReturn(req, p.id, name, body.app === true);
-        return json(res, 200, { ...r, ...(to.loopback ? { loopback: true } : {}), ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
+        return json(res, 200, { ...r, url: open, ...(to.loopback ? { loopback: true } : {}), ...(body.app === true ? { callbackScheme: 'taskdesk' } : {}) });
       }
       // The desktop app's loopback listener got the provider's answer: only for a sign-in started for this person and
       // connector (takeSignin, single use, 15 min); the kit then checks the state and its PKCE verifier again.

@@ -55,7 +55,7 @@ import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { forwardedHost } from '../identity.ts';
 import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
-import { signinReturnOrigin } from '../signinreturn.ts';
+import { signinReturnOrigin, startLink } from '../signinreturn.ts';
 
 const mp = () => isServer() && isMultiplayer();
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
@@ -391,8 +391,14 @@ export function register(router: Router) {
           return json(res, 403, { error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' });
         }
         // The server's own sign-in address (signinreturn.ts) works from every device, whatever page asked.
+        // Through its start link, which binds it to the browser that opens it (the callback there knows no person).
         const own = signinReturnOrigin();
-        if (own) return json(res, 200, { url: openRouterLogin(ctx.person, p.id, own) });
+        if (own) {
+          const authorize = openRouterLogin(ctx.person, p.id, own);
+          const state = new URL(new URL(authorize).searchParams.get('callback_url') ?? own).searchParams.get('state') ?? '';
+          const link = startLink(`or:${state}`, authorize, own);
+          return link ? json(res, 200, { url: link }) : json(res, 503, { error: "The server's own sign-in address stopped just now. Try again." });
+        }
         const origin = req.headers.origin;
         const host = forwardedHost(req)?.toLowerCase();
         if (!origin || !host || !allowedOrigin(origin) || new URL(origin).host !== host

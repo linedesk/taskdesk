@@ -605,6 +605,11 @@ export function Logins({
       )}
       {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
       {error && <Notice tone="danger" inline>{error}</Notice>}
+      {data?.signinAddress?.url && !data.signinAddress.reachedAt && (
+        <Notice inline tone="neutral">
+          {tr('Sign-ins come back to {url}, and nothing outside the server has reached it yet. If a sign-in ends on a page that does not load, open its port in the firewall in front of the server.', { url: data.signinAddress.url })}
+        </Notice>
+      )}
       {busy === 'search' && <div className="mrow muted">{tr('Searching all connectors…')}</div>}
       {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
         <div className="mgroup logins-needs" aria-label={tr('Needs you')}>

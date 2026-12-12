@@ -334,7 +334,10 @@ if [ "$SIGNIN_PORT" = off ]; then
   if systemd_up; then run systemctl disable --now "${SIGNIN_UNITS[@]}" >/dev/null 2>&1 || true; fi
   ok "off (TASKDESK_SIGNIN_PORT=off): connector sign-ins come back to a public name or the desktop app only"
 else
-  dry || install -d -m 0750 -o root -g taskdesk "$SIGNIN_DIR"
+  # headscale writes the copy (it owns the source), the setgid group taskdesk lets the service read it.
+  dry || install -d -m 2750 -o headscale -g taskdesk "$SIGNIN_DIR"
+  dry || install -d -m 0755 /usr/local/libexec
+  install_copy "$HERE/signin-cert-copy.sh" /usr/local/libexec/taskdesk-signin-cert 0755
   for u in service path timer; do
     sed "s/@HOST@/$MESH_HOST/g" "$ROOT/deploy/taskdesk-signin-cert.$u" | write_file "/etc/systemd/system/taskdesk-signin-cert.$u" 0644
   done

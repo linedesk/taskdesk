@@ -174,7 +174,7 @@ taskdesk add https://mcp.zoom.us/mcp/meeting/streamable --name zoom --client-id 
 
 The gateway then signs in with that app instead of registering one. In Taskdesk, Connect on such a service starts a task that does all of this for you.
 
-The redirect changes once when a server gets its own sign-in address (the Taskdesk network's public name on port 8444, docs/mesh.md "Sign-ins", replaces the public name it used before): add the new address to the app (keeping the old one does no harm), or the provider refuses the next sign-in with a redirect mismatch. A client the gateway registered by itself needs nothing: it keeps one client per redirect and registers a new one for the new address.
+The redirect changes once when a server gets its own sign-in address (the Taskdesk network's public name on port 8444, docs/mesh.md "Sign-ins", replaces the public name it used before): add the new address to the app (keep the old one: the desktop app still uses the public name, or its own loopback listener, when it offers one), or the provider refuses the next sign-in from a phone or browser with a redirect mismatch. A client the gateway registered by itself needs nothing: it keeps one client per redirect and registers a new one for the new address.
 
 ### Client metadata document
 

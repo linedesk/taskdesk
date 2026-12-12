@@ -16,7 +16,7 @@ import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
 import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
-import { markWebReturn, signinReturnBase, signinReturnProblem } from '../signinreturn.ts';
+import { markWebReturn, signinReturnBase, signinReturnProblem, startLink } from '../signinreturn.ts';
 import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
@@ -50,21 +50,27 @@ export const NO_SIGNIN_HOST = noSigninHost(null);
 
 /**
  * Where a connector's sign-in comes back to, first match wins:
- *  1. the server's own sign-in address on its Taskdesk network's public name (`own`, signinreturn.ts): it works from
- *     every device, so always when it listens;
+ *  1. the server's own sign-in address on its Taskdesk network's public name (`own`, signinreturn.ts), for every
+ *     start except the desktop app's that offers its own loopback listener (that way works as before; `own: true`
+ *     then: the start link binds it to the browser);
  *  2. https://<public name>/oauth/cb/… when the server has a name a browser can open;
  *  3. the desktop app's own loopback listener, when it offered one (`asked`); `loopback` then says so;
  *  4. else none (`problem` says why the first is missing).
- * An OAuth app of the person's own is registered with this address; the kit keeps its client per redirect, so a new
- * address registers a new client by itself.
+ * An OAuth app of the person's own is registered with these addresses (the own one, and the desktop app's or the
+ * public name's); the kit keeps its client per redirect, so a new address registers a new client by itself.
  */
 export function pickRedirect(
   o: { own: { host: string; port: number } | null; host: string | null; asked: unknown; problem: string | null },
   person: string,
   name: string,
-): { redirect: string; loopback: boolean } | { error: string } {
-  if (o.own || o.host) {
-    const r = o.own ? gatewayRedirect(o.own.host, person, name, o.own.port) : gatewayRedirect(o.host!, person, name);
+): { redirect: string; loopback: boolean; own?: true } | { error: string } {
+  const desktop = typeof o.asked === 'string' && !!o.asked && !!loopbackRedirect(o.asked);
+  if (o.own && !desktop) {
+    const r = gatewayRedirect(o.own.host, person, name, o.own.port);
+    return r ? { redirect: r, loopback: false, own: true } : { error: 'No such connector.' };
+  }
+  if (o.host) {
+    const r = gatewayRedirect(o.host, person, name);
     return r ? { redirect: r, loopback: false } : { error: 'No such connector.' };
   }
   if (typeof o.asked === 'string' && o.asked) {
@@ -74,9 +80,22 @@ export function pickRedirect(
   return { error: noSigninHost(o.problem) };
 }
 
-export function signinRedirect(req: http.IncomingMessage, person: string, name: string, asked: unknown): { redirect: string; loopback: boolean } | { error: string } {
-  const own = signinReturnBase();
-  return pickRedirect({ own, host: own ? null : publicHost(req), asked, problem: signinReturnProblem() }, person, name);
+export function signinRedirect(req: http.IncomingMessage, person: string, name: string, asked: unknown): { redirect: string; loopback: boolean; own?: true } | { error: string } {
+  return pickRedirect({ own: signinReturnBase(), host: publicHost(req), asked, problem: signinReturnProblem() }, person, name);
+}
+
+/** The address to open for a sign-in that comes back to the own address: its start link (signinreturn.ts startLink),
+ *  which binds it to the browser that opens it. Others: the provider's address as it is. */
+export function openAddress(to: { own?: true }, authorizeUrl: string): string | { error: string } {
+  if (!to.own) return authorizeUrl;
+  let state = '';
+  try {
+    state = new URL(authorizeUrl).searchParams.get('state') ?? '';
+  } catch {
+    state = '';
+  }
+  const link = state ? startLink(`cb:${state}`, authorizeUrl) : null;
+  return link ?? { error: "The server's own sign-in address stopped just now. Try again." };
 }
 
 /** A sign-in started on the web app at a public name: its end on the server's own sign-in address goes back there. */
@@ -123,7 +142,10 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       const r = signinRedirect(req, p.id, name, body.redirect);
       if ('error' in r) return json(res, 400, r);
       noteWebReturn(req, p.id, name, false);
-      return json(res, 200, { ...(await loginStart(p, name, r.redirect)), ...(r.loopback ? { loopback: true } : {}) });
+      const started = await loginStart(p, name, r.redirect);
+      const url = openAddress(r, started.url);
+      if (typeof url !== 'string') return json(res, 503, url);
+      return json(res, 200, { ...started, url, ...(r.loopback ? { loopback: true } : {}) });
     }
   } catch (e) {
     return fail(res, e);
