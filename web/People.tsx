@@ -91,7 +91,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
             <div className="mrow set-row muted">
               {tr("Send this code to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.", { name: shown.name })}
             </div>
-            <div className="mrow join-code">
+            <div className="mrow join-code one-line">
               <code className="mono" title={shown.code}>{shown.code}</code>
               <Button size="sm" onClick={() => void copy(shown.code!)}>
                 {tr("Copy")}
