@@ -20,6 +20,29 @@ test('dayRange: midnight to midnight in the zone, 23 and 25 hours on the summer-
   assert.deepEqual(dayRange('2026-12-11', 'UTC'), [Date.UTC(2026, 11, 11), Date.UTC(2026, 11, 12)]);
 });
 
+test('dayRange starts on the selected day when the zone skips midnight', () => {
+  const tz = 'America/Santiago';
+  const prev = dayRange('2026-09-05', tz);
+  const [start, end] = dayRange('2026-09-06', tz);
+  assert.equal(start, Date.UTC(2026, 8, 6, 4));
+  assert.equal(dayOf(start, tz), '2026-09-06');
+  assert.equal(prev[1], start);
+  assert.equal(end - start, 23 * 3600_000);
+  const lastNight = { start: start - 30 * 60_000, end: start - 15 * 60_000 };
+  assert.equal(onDay(lastNight, [start, end]), false);
+});
+
+
+test('dayRange keeps the first occurrence when a zone repeats midnight', () => {
+  const tz = 'Asia/Amman';
+  const day = '2021-10-29';
+  const [start, end] = dayRange(day, tz);
+  assert.equal(start, Date.UTC(2021, 9, 28, 21));
+  assert.equal(end - start, 25 * 3600_000);
+  assert.equal(dayRange('2021-10-28', tz)[1], start);
+  assert.equal(onDay({ start: start + 30 * 60_000, end: start + 45 * 60_000 }, [start, end]), true);
+});
+
 test('dayOf, shiftDay, parseDay, zoneOf', () => {
   // 23:30 UTC on the 10th is already the 11th in Berlin.
   assert.equal(dayOf(Date.UTC(2026, 11, 10, 23, 30), 'Europe/Berlin'), '2026-12-11');

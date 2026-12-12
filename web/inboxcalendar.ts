@@ -68,9 +68,27 @@ export function zoneOffset(at: number, tz: string): number {
 /** The instant of a wall-clock midnight in a zone (also on days that switch to or from summer time). */
 function midnight(y: number, m: number, d: number, tz: string): number {
   const guess = Date.UTC(y, m - 1, d);
-  let t = guess - zoneOffset(guess, tz);
-  t = guess - zoneOffset(t, tz);
-  return t;
+  const first = guess - zoneOffset(guess, tz);
+  const second = guess - zoneOffset(first, tz);
+  const atMidnight = zoneOffset(second, tz);
+  if (second + atMidnight === guess) {
+    // A rollback through midnight can give two exact matches. Use the first one for a day boundary.
+    const before = zoneOffset(second - 24 * 3600_000, tz);
+    const earlier = guess - before;
+    if (earlier < second && earlier + zoneOffset(earlier, tz) === guess) return earlier;
+    return second;
+  }
+
+  // A forward clock change can skip midnight. The two offsets then give instants on either side
+  // of the gap. Find the first instant with a wall clock on or after the requested day.
+  let lo = Math.min(first, second);
+  let hi = Math.max(first, second);
+  while (hi - lo > 1000) {
+    const mid = Math.floor((lo + hi) / 2000) * 1000;
+    if (mid + zoneOffset(mid, tz) < guess) lo = mid;
+    else hi = mid;
+  }
+  return hi;
 }
 
 /** "2026-12-11" in the zone at an instant. */
