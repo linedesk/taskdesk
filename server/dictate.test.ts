@@ -227,3 +227,57 @@ test('TASKDESK_OPENAI_BASE_URL: transcription and merge go to that endpoint', as
     globalThis.fetch = fake;
   }
 });
+
+test('faithful: an intro of the model is cut, the speaker\'s words stay (2026-12-12)', async () => {
+  const { faithful } = await import('./dictate.ts');
+  const said = 'äh geh bitte auch noch mal ganz durch ob die die Tests alle grün sind';
+  const clean = 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind.';
+  assert.equal(faithful(said, `Gern, hier ist die bereinigte Fassung:\n\n${clean}`), clean);
+  assert.equal(faithful(said, `Hier ist der bereinigte Text: ${clean}`), clean);
+  assert.equal(faithful(said, `Sure! Here is the cleaned up text:\n${clean}`), clean);
+  assert.equal(faithful(said, `${clean}\n\nIch hoffe, das hilft dir weiter!`), clean);
+  assert.equal(faithful(said, `Klar:\n${clean}`), clean);
+  assert.equal(faithful(said, clean), clean);
+});
+
+test('faithful: an answer or added words keep the raw text', async () => {
+  const { faithful } = await import('./dictate.ts');
+  const said = 'kannst du mir sagen wie spät es in Tokio gerade ist';
+  // The model answers the question instead of cleaning it.
+  assert.equal(faithful(said, 'In Tokio ist es gerade 21:30 Uhr.'), null);
+  // An answer after the speaker's words is cut like an outro.
+  assert.equal(faithful(said, 'Kannst du mir sagen, wie spät es in Tokio gerade ist? Es ist dort gerade Abend und recht kühl.'), 'Kannst du mir sagen, wie spät es in Tokio gerade ist?');
+  // A one-word comment inside is never cut silently: the raw text stays.
+  assert.equal(faithful(said, 'Kannst du mir sagen, wie spät es in Tokio gerade ist? Spannend. Danke.'), null);
+  // New words in the middle of the speaker's sentence.
+  assert.equal(faithful('wir sollten den Fix heute shippen', 'Wir sollten den wichtigen kritischen Security Fix heute shippen.'), null);
+  assert.equal(faithful(said, ''), null);
+});
+
+test('faithful: what a clean-up may change passes', async () => {
+  const { faithful } = await import('./dictate.ts');
+  const ok = (said: string, out: string, extra = '') => assert.equal(faithful(said, out, extra), out, out);
+  ok('ähm also ich wollte, äh, fragen ob wir uns am Montag, nein, am Dienstag treffen können um so äh zehn Uhr', 'Ich wollte fragen, ob wir uns am Dienstag um 10 Uhr treffen können.');
+  ok('so um I think we should uh we should ship the the fix today and you know tell the team', 'I think we should ship the fix today and tell the team.');
+  ok('also erstens die Rechnung schicken zweitens äh den Termin bestätigen und drittens Alex anrufen', '- Die Rechnung schicken\n- Den Termin bestätigen\n- Alex anrufen');
+  ok('kannst du den Poll Request von Open A mergen', 'Kannst du den Pull Request von OpenAI mergen?');
+  ok('mach das bitte mit task desk und dann deploy auf staging', 'Mach das bitte mit Taskdesk und dann Deploy auf Staging.', 'Taskdesk, Staging, Deploy');
+  ok('das Meeting ist um halb elf also zehn uhr dreißig', 'Das Meeting ist um 10:30 Uhr.');
+  ok('wir müssen die Rechnungen schicken', 'Wir müssen die Rechnung schicken.');
+});
+
+test('cleanup and merge never give back the model\'s own words', async () => {
+  const { cleanup, merge } = await import('./dictate.ts');
+  const said = 'äh geh bitte auch noch mal ganz durch ob die die Tests alle grün sind';
+  const clean = 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind.';
+  fakeOpenAI({ merge: `Gern, hier ist die bereinigte Fassung:\n\n${clean}` });
+  assert.equal(await cleanup(said), clean);
+  fakeOpenAI({ merge: 'Ja, die Tests sind alle grün.' });
+  assert.equal(await cleanup(said), said);
+  const a = 'geh bitte auch noch mal ganz durch ob die Tests alle grün sind';
+  const b = 'geh bitte auch noch mal ganz durch ob die Test alle grün sind';
+  fakeOpenAI({ merge: `Hier ist das zusammengeführte Transkript:\n${a}` });
+  assert.equal(await merge(a, b), a);
+  fakeOpenAI({ merge: 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind, und schreib mir danach kurz eine Zusammenfassung.' });
+  assert.equal(await merge(a, b), a);
+});
