@@ -1024,7 +1024,9 @@ struct WorkWave: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { ctx in
+        // 30 steps a second are smooth for a 1.6 s wave; the default (every frame, 120 on a ProMotion screen) redrew each
+        // working row's dots on the main thread as often as the list scrolls, for every working task at once.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { ctx in
             HStack(spacing: 3) {
                 ForEach(0..<3, id: \.self) { i in
                     let w = RowWave.level(at: ctx.date.timeIntervalSinceReferenceDate, dot: i)

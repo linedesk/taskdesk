@@ -33,8 +33,10 @@ final class Store: ObservableObject {
     /// True from opening the app until the list from the Mac is in: the list on screen may be old.
     @Published var updating = false
     /// When the last list came in from the server (nil before the first): while no new one comes in, the list
-    /// says how old it is (`staleSince`), so an old copy never looks current.
-    @Published private(set) var listAt: Date?
+    /// says how old it is (`staleSince`), so an old copy never looks current. Not @Published: it changes on every
+    /// 4-second poll, and each publish redraws every open screen (a chat with all its messages) for nothing. What
+    /// the views show from it changes only with `updating` or `offline`, which publish.
+    private(set) var listAt: Date?
 
     /// The time of the list on screen when it is old: no new list since the app opened (or the server is away) and the
     /// one shown is older than `staleAfter`. nil: the list is current, or there is none yet.
@@ -230,7 +232,7 @@ final class Store: ObservableObject {
     /// The badge: how many logins or keys are broken (the server's last state).
     func loadLogins() async {
         guard let api, multiplayer, let n = try? await api.loginsBroken() else { return }
-        brokenLogins = n
+        if brokenLogins != n { brokenLogins = n }
     }
 
     /// Who the phone acts as, and the people on a shared server.
@@ -373,10 +375,11 @@ final class Store: ObservableObject {
             if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
             await loadIssues()
             if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
-            error = nil
+            // Only real changes: a @Published value fires on every set, also the same value, and redraws every screen.
+            if error != nil { error = nil }
             if offline { offline = false }
             reportTimeZone(api)
-            withAnimation(.snappy) { updating = false }
+            if updating { withAnimation(.snappy) { updating = false } }
             listAt = Date()
             if let p = pairing, !p.isDemo { ListCache.touch() }
             ok = true
@@ -387,13 +390,14 @@ final class Store: ObservableObject {
             // Away after the request's whole wait (API.perform): the offline line says it once, calmly; no second
             // red line under it.
             if case APIError.offline = error {
-                self.error = nil
+                if self.error != nil { self.error = nil }
                 if !offline { offline = true }
             } else {
-                self.error = error.localizedDescription
+                let message = error.localizedDescription
+                if self.error != message { self.error = message }
             }
         }
-        loaded = true
+        if !loaded { loaded = true }
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoPair") != nil { return ok }
         #endif

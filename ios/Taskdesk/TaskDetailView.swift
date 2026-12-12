@@ -68,7 +68,9 @@ struct TaskDetailView: View {
     @State private var viewHeight: CGFloat = 700
     @State private var insetHeight: CGFloat = 0
     @State private var dockHeight: CGFloat = 0
-    @State private var cardTop: CGFloat = 0
+    /// Any part of the open card is in the visible chat (above the reply box). A Bool, not the card's position: the
+    /// position changed on every frame of a scroll and redrew the whole chat each frame (the chat stuttered).
+    @State private var cardInSight = true
     /// Bumped by the line above the reply box: the chat scrolls to the card's top.
     @State private var cardJump = 0
     /// While earlier messages load: the row that was at the top, so the chat stays on it.
@@ -350,6 +352,8 @@ struct TaskDetailView: View {
         // bar, above the keyboard) and never what the content asks for. Measured on the view itself it grew with a
         // full dock taller than the screen, and the dock then grew with it: a card that could not scroll and a reply
         // box pushed off the screen.
+        // The rows once per redraw (each pass goes over the whole chat), not once for each place that needs them.
+        let allRows = rows
         GeometryReader { geo in
         ScrollViewReader { proxy in
             ScrollView {
@@ -362,7 +366,7 @@ struct TaskDetailView: View {
                     }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
-                    if hiddenRows > 0 {
+                    if allRows.count > shown {
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 6)
                             .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
                                 spinnerNear = near
@@ -373,22 +377,25 @@ struct TaskDetailView: View {
                     let asked = askAnswers
                     let dones = doneAnswers
                     let picks = pickMessages
-                    ForEach(visibleRows) { r in
+                    let limit = cardLimit
+                    ForEach(allRows.suffix(shown)) { r in
                         switch r {
                         case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
                             // Answered and closed cards (and older done cards) fold to one line.
                             FoldedCard(event: e, answer: e.kind == "done" ? dones[e.id] : asked[e.id], open: unfolded.contains(e.id), owner: teammate?.name, answeredBy: answers[e.id]) {
                                 if unfolded.contains(e.id) { _ = unfolded.remove(e.id) } else { _ = unfolded.insert(e.id) }
                             }
+                            .equatable()
                         case let .event(e) where e.id.hasPrefix(VoiceOutbox.prefix):
                             // A voice message on its way; one that finally failed offers Retry and Delete (its WAV is kept).
                             let item = voiceOutbox.item(event: e.id)
                             EventView(event: e, sending: item?.failed == nil, notSent: item?.failed,
                                       retry: item.map { it in { voiceOutbox.retry(it.id, store: store) } },
                                       discard: item.map { it in { withAnimation { voiceOutbox.discard(it.id) } } })
+                            .equatable()
                         case let .event(e) where e.id.hasPrefix(Self.localPrefix):
                             // Same height as the sent message, so nothing moves when Taskdesk's copy replaces it.
-                            EventView(event: e, sending: true)
+                            EventView(event: e, sending: true).equatable()
                         case let .event(e): EventView(event: e, author: author(e), answeredBy: answers[e.id], owner: teammate?.name,
                                                       sendingNow: sendingNow.contains(e.id),
                                                       sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
@@ -398,6 +405,7 @@ struct TaskDetailView: View {
                                                       voiceRetry: { voiceAction("voice-retry", e) },
                                                       reply: quotable(e, picks: picks) ? { startQuote(e) } : nil,
                                                       showQuote: { q in showQuoted(q) })
+                            .equatable()
                         case let .tools(list): ToolGroup(tools: list)
                         }
                     }
@@ -415,14 +423,14 @@ struct TaskDetailView: View {
                         .accessibilityHint(tr("Shows the whole card"))
                         .id("card")
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
-                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { cardTop = $0 }
+                        .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).minY < limit }) { cardInSight = $0 }
                     } else if !dockIds.isEmpty {
                         dockContent
                             .disabled(store.offline)
                             .opacity(store.offline ? 0.55 : 1)
                             .id("card")
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
-                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { cardTop = $0 }
+                            .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).minY < limit }) { cardInSight = $0 }
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -434,7 +442,7 @@ struct TaskDetailView: View {
             .background(Palette.bg)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: isWorking) { _, _ in withAnimation { scrollToNewest(proxy) } }
-            .onChange(of: rows.count) { old, _ in
+            .onChange(of: allRows.count) { old, _ in
                 if old == 0 { scrollToNewest(proxy) } else { withAnimation { scrollToNewest(proxy) } }
             }
             // A new card: the chat shows it (its top when it is taller than the screen).
@@ -877,8 +885,8 @@ struct TaskDetailView: View {
         shown += Self.pageSize
     }
 
-    /// Any part of the card is in the visible chat (above the reply box).
-    private var cardInSight: Bool { cardTop < viewHeight - insetHeight - 4 }
+    /// Where the visible chat ends (above the reply box): the card is in sight while its top is above it.
+    private var cardLimit: CGFloat { viewHeight - insetHeight - 4 }
 
     /// The newest part of the chat: the card's top when the card is taller than the visible chat, else the end.
     private func scrollToNewest(_ proxy: ScrollViewProxy) {
@@ -1520,15 +1528,17 @@ struct TaskDetailView: View {
             // `-demoVoiceBubbles 1`: the voice bubble's states at the end of the chat (screenshots).
             if UserDefaults.standard.bool(forKey: "demoVoiceBubbles") { list += VoiceBubble.demoEvents }
             #endif
+            // Each poll sets only what changed, so an unchanged chat is not drawn again every 2.5 s.
+            let changed = list != events
             withAnimation(loaded ? nil : .easeOut(duration: 0.2)) {
-                if list != events { events = list }
-                loaded = true
+                if changed { events = list }
+                if !loaded { loaded = true }
                 settleOutbox()
             }
             voiceOutbox.settle(taskId: taskId, events: list)
             ChatCache.set(taskId, list, updatedAt: task?.updatedAt)
-            error = nil
-            loadError = nil
+            if error != nil { error = nil }
+            if loadError != nil { loadError = nil }
         } catch {
             // A load the view itself ended (it closed) is no failure.
             if error is CancellationError { return }
@@ -1550,7 +1560,8 @@ struct TaskDetailView: View {
     private func settleOutbox() {
         let n = replyCount
         let texts = Set(events.filter { $0.kind == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) })
-        outbox.removeAll { o in texts.contains(o.event.text ?? "") || (o.accepted && n > o.before) }
+        let gone: (Outgoing) -> Bool = { o in texts.contains(o.event.text ?? "") || (o.accepted && n > o.before) }
+        if outbox.contains(where: gone) { outbox.removeAll(where: gone) }
     }
 
     /// ✓ in the recording pill: the recording stops and its text comes into the box to edit (DictationJobs: it goes on
@@ -1912,6 +1923,21 @@ struct EventView: View {
 
     private var userFill: Color { event.by == "orchestrator" ? Palette.surfaceHover : Palette.bubble }
     private var userInk: Color { Palette.ink }
+}
+
+/// A message redraws only when what it shows changed (`.equatable()` in the chat). The chat view redraws on every key
+/// typed into the reply box, every poll and every scroll step that moves the card; its closures are new each time, so
+/// without this every message (Markdown, quotes, media) was laid out again each time: the chat stuttered while
+/// scrolling and typing. The closures act the same as long as the message is the same, so only whether there is one counts.
+extension EventView: Equatable {
+    static func == (a: EventView, b: EventView) -> Bool {
+        a.event == b.event && a.sending == b.sending && a.author == b.author && a.answeredBy == b.answeredBy
+            && a.owner == b.owner && a.sendingNow == b.sendingNow && a.voiceBusy == b.voiceBusy && a.notSent == b.notSent
+            && (a.sendNow == nil) == (b.sendNow == nil) && (a.cancelQueued == nil) == (b.cancelQueued == nil)
+            && (a.voiceCancel == nil) == (b.voiceCancel == nil) && (a.voiceRetry == nil) == (b.voiceRetry == nil)
+            && (a.retry == nil) == (b.retry == nil) && (a.discard == nil) == (b.discard == nil)
+            && (a.reply == nil) == (b.reply == nil) && (a.showQuote == nil) == (b.showQuote == nil)
+    }
 }
 
 /// Tool calls in a row as one quiet line ("4 steps · Edited SlotGrid.tsx"); tap to see each step.
