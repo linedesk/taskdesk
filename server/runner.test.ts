@@ -445,6 +445,8 @@ test('rewindPreview and rewind work on Antigravity (conversation rewind via sess
     assert.ok(evs.some((e) => e.id === m1.id), 'earlier message stays visible');
     assert.ok(!evs.some((e) => e.id === m2.id), 'rewound message is hidden');
     assert.equal(store.getTask(t.id)?.sessionId, null);
+    // The next turn starts a new session that hears the conversation before the rewound message.
+    assert.equal(store.getTask(t.id)?.lostSession, true);
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
   }
@@ -854,5 +856,20 @@ test('uploads are copied to the owner for Codex and Antigravity turns too', asyn
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
     if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
     else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
+  }
+});
+
+test('a workflow state file still in ~/.claude/workflow-state keeps being used; new ones go to ~/.taskdesk', async () => {
+  const { statePathOf } = await import('./runner.ts');
+  const t = store.createTask({ prompt: 'p', cwd: work, model: '' });
+  const home = os.homedir();
+  const legacy = path.join(home, '.claude', 'workflow-state', `${t.id}-j1.md`);
+  assert.equal(statePathOf(t, 'j1'), `~/.taskdesk/workflow-state/${t.id}-j1.md`);
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, 'state');
+  try {
+    assert.equal(statePathOf(t, 'j1'), `~/.claude/workflow-state/${t.id}-j1.md`);
+  } finally {
+    fs.rmSync(legacy, { force: true });
   }
 });

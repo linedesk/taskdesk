@@ -27,7 +27,7 @@ import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
-import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
@@ -1488,8 +1488,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (fresh) {
     // its own new session (or the one this run started)
   } else if (task.lostSession) {
-    // Claude Code could not resume the session (afterTurn, SESSION_LOST): a new session with the conversation so far.
-    message = `[Taskdesk: the earlier Claude Code session of this task could not be resumed. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    // The session could not be resumed (afterTurn, SESSION_LOST), or Taskdesk reset it (a rewind or a manual compaction
+    // on an engine without native checkpoints): a new session with the conversation so far (after a compaction its summary).
+    message = `[Taskdesk: the earlier session of this task could not be resumed. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
     task = { ...task, sessionId: null };
     updateTask(task.id, { lostSession: null });
   } else if (!removed && task.sessionId && ((task.sessionProvider ?? 'claude') !== provider.id || foreignSession(task.sessionId, engineOf(provider)))) {
@@ -2857,7 +2858,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     const after = Math.ceil(summary.length / 4);
     const row = addEvent(task.id, { kind: 'compact', before, after, trigger: 'manual', summary });
     run.compact = { before, after, manual: true, summary, row: row.id };
-    updateTask(task.id, { sessionId: null, reportedContext: undefined, contextUsed: after, contextUsedAt: Date.now() });
+    updateTask(task.id, { sessionId: null, lostSession: true, reportedContext: undefined, contextUsed: after, contextUsedAt: Date.now() });
     return;
   }
   if (compact && !task.sessionId) {
@@ -4494,7 +4495,7 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     const list = getEvents(taskId);
     const from = list.findIndex((e) => e.id === eventId);
     if (from >= 0) for (const later of list.slice(from)) patchEvent(taskId, later.id, { hidden: 'rewound' });
-    updateTask(taskId, { sessionId: null, sessionProvider: null, reportedContext: undefined, contextUsed: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
+    updateTask(taskId, { sessionId: null, sessionProvider: null, lostSession: true, reportedContext: undefined, contextUsed: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
     const first = ev.text.split('\n')[0].slice(0, 80);
     addEvent(taskId, { kind: 'status', text: `Rewound to before “${first}”; the code stays as it is.` });
     return { text: ev.text, files: null };
@@ -5555,8 +5556,8 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
-    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePathOf(t, job.id)}. Read it first and keep it current.\n\n` : '';
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePathOf(t, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }
@@ -5647,7 +5648,16 @@ const JOB_TITLE_SYSTEM = 'You name scheduled jobs. Answer with only a short name
 /** The absolute path of a job's state file (statePath) in the task owner's home. */
 export function stateFileOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
   const p = t.owner ? getPerson(t.owner) : null;
-  return statePath(t.id, jobId).replace(/^~/, p ? personHome(p) : os.homedir());
+  return statePathOf(t, jobId).replace(/^~/, p ? personHome(p) : os.homedir());
+}
+
+/** A job's state file as the agent sees it ("~/..."): the old `~/.claude/workflow-state` file while only that one
+ *  exists, else the provider-agnostic `~/.taskdesk/workflow-state` one. */
+export function statePathOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
+  const p = t.owner ? getPerson(t.owner) : null;
+  const home = p ? personHome(p) : os.homedir();
+  const now = statePath(t.id, jobId), old = legacyStatePath(t.id, jobId);
+  return !fs.existsSync(now.replace(/^~/, home)) && fs.existsSync(old.replace(/^~/, home)) ? old : now;
 }
 
 export async function nameJobs(taskId?: string): Promise<void> {

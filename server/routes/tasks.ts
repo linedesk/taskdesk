@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
@@ -1436,7 +1437,8 @@ export function register(router: Router) {
           // Its state file (statePath) moves with it, so the routine goes on where it was.
           // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
           const from = stateFileOf(task, job.id);
-          const to = stateFileOf(into, job.id);
+          // Same folder as now (the old ~/.claude one or ~/.taskdesk), so the folder exists and stateFileOf finds it.
+          const to = path.join(path.dirname(from), path.basename(stateFileOf(into, job.id)));
           const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
           try {
             if (owner) {
@@ -1653,7 +1655,7 @@ export function register(router: Router) {
           const p = getProvider(task.provider);
           const eng = engineOf(p);
           const sid = `'${task.sessionId.replace(/'/g, "'\\''")}'`;
-          const command = eng === 'claude' ? `claude --resume ${sid}` : eng === 'codex' ? `codex resume ${sid}` : eng === 'antigravity' ? `agy --resume ${sid}` : null;
+          const command = eng === 'claude' ? `claude --resume ${sid}` : eng === 'codex' ? `codex resume ${sid}` : eng === 'antigravity' ? `agy --conversation ${sid}` : null;
           if (!command) return json(res, 400, { error: `${p.name} has no interactive CLI to resume this session in. Open a regular terminal (T) instead.` });
           stop(task.id);
           const id = openTerminal({ cwd: task.cwd, taskId: task.id, command });
