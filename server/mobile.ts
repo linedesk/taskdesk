@@ -613,7 +613,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
-          return json(res, 200, slimEvents(getEvents(task.id)));
+          // gzipped with an ETag: the open chat polls every 2.5 s and mostly gets a 304 without a body.
+          return void jsonCached(req, res, slimEvents(getEvents(task.id)));
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
