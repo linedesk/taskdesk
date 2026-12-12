@@ -34,6 +34,47 @@ function check(label: string) {
 
 const cmds = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `cmd${i}`, description: `Command ${i}` }));
 
+test('a failed event log append preserves the reminder on restart and does not block other chats', async (t) => {
+  const a = store.createTask({ prompt: 'blocked chat', cwd: dir, model: 'm' });
+  const b = store.createTask({ prompt: 'writable chat', cwd: dir, model: 'm' });
+  const log = (id: string) => path.join(dir, 'data', 'events', `${id}.jsonl`);
+  const read = (id: string) => fs.readFileSync(log(id), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line).id);
+  const firstA = store.addEvent(a.id, { kind: 'slash', name: 'todos', text: 'first' });
+  const firstB = store.addEvent(b.id, { kind: 'slash', name: 'todos', text: 'first' });
+  const remindAt = Date.now() + 60_000;
+  store.updateTask(a.id, { remindAt });
+  assert.equal(store.flushTasks(), true);
+  const append = fs.appendFileSync;
+  const denied = t.mock.method(fs, 'appendFileSync', (...args: Parameters<typeof append>) => {
+    if (args[0] === log(a.id)) throw Object.assign(new Error('read-only event log'), { code: 'EPERM' });
+    append(...args);
+  });
+  try {
+    const secondA = store.addEvent(a.id, { kind: 'ask', question: 'Ready?', options: [], links: [], commands: [] });
+    assert.equal(store.getTask(a.id)?.remindAt, null);
+    const secondB = store.addEvent(b.id, { kind: 'slash', name: 'todos', text: 'second' });
+    assert.deepEqual(read(b.id), [firstB.id, secondB.id]);
+    assert.equal(store.flushTasks(), false);
+    assert.match(store.writeProblem() ?? '', /read-only event log/);
+    assert.deepEqual(read(a.id), [firstA.id]);
+    // A fresh module instance loads tasks and events from disk, like a service restart.
+    const reopened: typeof store = await import(new URL('./store.ts?restart', import.meta.url).href);
+    assert.equal(reopened.getTask(a.id)?.remindAt, remindAt);
+    assert.ok(!reopened.getTask(a.id)?.asking);
+    assert.deepEqual(reopened.getEvents(b.id).map((event) => event.id), [firstB.id, secondB.id]);
+    denied.mock.restore();
+    assert.equal(store.flushTasks(), true);
+    assert.equal(store.writeProblem(), null);
+    assert.deepEqual(read(a.id), [firstA.id, secondA.id]);
+    assert.deepEqual(read(b.id), [firstB.id, secondB.id]);
+  } finally {
+    denied.mock.restore();
+    store.deleteTask(a.id);
+    store.deleteTask(b.id);
+    store.flushTasks();
+  }
+});
+
 test('every public path of the store lands in tasks.json', async () => {
   const a = store.createTask({ prompt: 'first', cwd: dir, model: 'm' });
   const b = store.createTask({ prompt: 'second', cwd: dir, model: 'm', owner: 'alice', createdBy: { kind: 'person', person: 'alice' } as never });
