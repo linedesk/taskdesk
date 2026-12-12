@@ -113,7 +113,7 @@ export function planSync(local, remote, state = {}, localStones = {}, remoteSton
 }
 
 /** Runs one memory-io operation on the server, as `user` (sudo) or as the ssh user. Status 255: not reachable. */
-export function sshRemote(host, user, { live = null, run = spawnSync } = {}) {
+export function sshRemote(host, user, { live = null, run = spawnSync, config } = {}) {
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-io.mjs'), 'utf8')
   const main = `
 const [op, dir, backup] = process.argv.slice(1)
@@ -127,7 +127,7 @@ process.stdout.write(JSON.stringify(out))
     const cmd = `node --input-type=module -e ${sq(script)} ${sq(op)} ${sq(dir)} ${sq(backup)}`
     const full = user ? `sudo -n -u ${sq(user)} -H env PATH=/usr/local/bin:/usr/bin:/bin bash -c ${sq(`cd ~ && ${cmd}`)}` : cmd
     // Read at every call: the app's SSH forward gets a new port with every start of the app.
-    return run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...sshDest(host, live ?? readLive()), full], {
+    return run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...sshDest(host, live ?? readLive(), { config }), full], {
       input: input == null ? '' : JSON.stringify(input),
       encoding: 'utf8',
       maxBuffer: 1 << 28,

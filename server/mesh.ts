@@ -178,3 +178,23 @@ export async function removeDevice(ctx: Ctx, id: string): Promise<boolean> {
   await headscale(['nodes', 'delete', '--identifier', id]);
   return true;
 }
+
+/** A public SSH host key line we pass on: "<type> <base64>", nothing else (no comment, no options). */
+const HOST_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,3}$/;
+
+/**
+ * This server's public SSH host keys (/etc/ssh/ssh_host_*_key.pub; TASKDESK_SSH_HOSTKEY_DIR in tests), for the desktop
+ * app: it writes them into mesh-live.json and the kit pins them for the server's network name (kit/lib/meshlive.mjs), so
+ * ssh through the app's loopback forward never trusts a key on first use. Public keys, read over the network itself.
+ */
+export function sshHostKeys(dir = process.env.TASKDESK_SSH_HOSTKEY_DIR || '/etc/ssh'): string[] {
+  const out: string[] = [];
+  for (const kind of ['ed25519', 'ecdsa', 'rsa']) {
+    try {
+      const [type, b64] = fs.readFileSync(path.join(dir, `ssh_host_${kind}_key.pub`), 'utf8').trim().split(/\s+/);
+      const line = `${type} ${b64}`;
+      if (HOST_KEY.test(line)) out.push(line);
+    } catch {}
+  }
+  return out;
+}

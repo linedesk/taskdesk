@@ -2,7 +2,7 @@
 // scope. Keys are filled in only when Claude Code connects: HTTP servers get their headers from
 // `taskdesk headers <name>` (headersHelper), local servers are started by `taskdesk run <name>`.
 // So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
-import { proxyHeaders, readLive } from './meshlive.mjs'
+import { mayCall, proxyHeaders, readLive } from './meshlive.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -393,6 +393,8 @@ export function applyAll() {
  * changes with every start of the app).
  */
 export function gatewayHeaders(token, { url = serverMode(), live = readLive() } = {}) {
+  // The app's proxy address with no running app behind it: whatever listens there now must not get the key.
+  if (!mayCall(url, live)) throw new Error('taskdesk: the gateway is the desktop app\'s Taskdesk network; open the desktop app')
   return { Authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }
 }
 
@@ -403,7 +405,16 @@ export function gatewayHeaders(token, { url = serverMode(), live = readLive() } 
  * takes its bearer key.
  */
 export function printHeaders(name, { gateway = false } = {}) {
-  if (gateway || viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify(gatewayHeaders(getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3))))
+  if (gateway || viaGateway(loadConnectors()[name] ?? {})) {
+    const token = getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)
+    let headers
+    try {
+      headers = gatewayHeaders(token)
+    } catch (e) {
+      fail(e.message, 3)
+    }
+    return process.stdout.write(JSON.stringify(headers))
+  }
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
   const headers = {}
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`taskdesk: key ${n} missing`, 3))

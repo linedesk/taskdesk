@@ -225,3 +225,18 @@ test('a code root made for the person (mesh.sh --join) counts as their OK; the k
   assert.equal(await joinedWithOwnCode('alice', '2'), false);
   fs.rmSync(rootFile, { force: true });
 });
+
+test('sshHostKeys: the server\'s public host keys (type + key, no comment), nothing else', async () => {
+  const { sshHostKeys } = await import('./mesh.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-hostkeys-'));
+  try {
+    assert.deepEqual(sshHostKeys(dir), [], 'none there');
+    fs.writeFileSync(path.join(dir, 'ssh_host_ed25519_key.pub'), 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample root@td-alice\n');
+    fs.writeFileSync(path.join(dir, 'ssh_host_rsa_key.pub'), 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== root@td-alice\n');
+    fs.writeFileSync(path.join(dir, 'ssh_host_ecdsa_key.pub'), 'not a key at all\n');
+    fs.writeFileSync(path.join(dir, 'ssh_host_ed25519_key'), 'the private key, never read\n');
+    assert.deepEqual(sshHostKeys(dir), ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ==']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

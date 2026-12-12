@@ -64,3 +64,54 @@ test('proxyGateway passes the bearer key and the body on, streams the answer, ne
     down.close();
   }
 });
+
+test('/gateway/ end to end: the real Host check, only the caller\'s own gateway, the request passed on clean', async () => {
+  process.env.TASKDESK_DATA ??= (await import('node:fs')).mkdtempSync(`${(await import('node:os')).tmpdir()}/td-gwroute-`);
+  const { allowedHost } = await import('./routes/router.ts');
+  const { handleGateway } = await import('./gatewayroute.ts');
+  const seen: { url: string; headers: http.IncomingHttpHeaders }[] = [];
+  const gw = http.createServer((req, res) => {
+    seen.push({ url: req.url ?? '', headers: req.headers });
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+  });
+  await new Promise<void>((r) => gw.listen(0, '127.0.0.1', r));
+  const gwPort = (gw.address() as AddressInfo).port;
+  // Who is calling comes from the network identity in the real server (ctx.person); here a header stands in for it.
+  const web = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    handleGateway(req, res, url, String(req.headers['x-test-person'] ?? '') || null, { allowed: allowedHost, multi: true, portOf: (id) => (id === 'ann' ? gwPort : undefined), singlePort: 0 });
+  });
+  await new Promise<void>((r) => web.listen(0, '127.0.0.1', r));
+  const port = (web.address() as AddressInfo).port;
+  const call = (p: string, headers: Record<string, string>) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const rq = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers }, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      });
+      rq.on('error', reject);
+      rq.end('{"jsonrpc":"2.0"}');
+    });
+  try {
+    const own = await call('/gateway/u/ann/mcp/linear', { host: '127.0.0.1', 'x-test-person': 'ann', authorization: 'Bearer k', cookie: 's=1', 'x-taskdesk-net': 'secret', 'tailscale-user-login': 'x@example.com' });
+    assert.equal(own.status, 200);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, '/u/ann/mcp/linear');
+    assert.equal(seen[0].headers.authorization, 'Bearer k', 'the gateway checks its key itself');
+    assert.equal(seen[0].headers.cookie, undefined);
+    assert.equal(seen[0].headers['x-taskdesk-net'], undefined);
+    assert.equal(seen[0].headers['tailscale-user-login'], undefined);
+
+    const other = await call('/gateway/u/ann/mcp/linear', { host: '127.0.0.1', 'x-test-person': 'bob' });
+    assert.equal(other.status, 404, 'another person\'s id');
+    assert.deepEqual(JSON.parse(other.body), { error: 'not found' });
+    assert.equal((await call('/gateway/u/ann/connectors', { host: 'evil.example', 'x-test-person': 'ann' })).status, 404, 'a foreign Host (DNS rebinding)');
+    assert.equal((await call('/gateway/u/ann/connectors', { host: '127.0.0.1' })).status, 404, 'nobody known');
+    assert.equal((await call('/gateway/u/ann/../bob/connectors', { host: '127.0.0.1', 'x-test-person': 'ann' })).status, 404);
+    assert.equal(seen.length, 1, 'nothing else reached the gateway');
+  } finally {
+    await new Promise<void>((r) => web.close(() => r()));
+    await new Promise<void>((r) => gw.close(() => r()));
+  }
+});

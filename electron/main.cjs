@@ -869,6 +869,7 @@ function ensureMesh() {
       console.log(`[mesh] up: ${mesh.serverName(MESH.target)} as ${node.ip || '?'} on ${node.listen}${node.ssh ? ` (ssh ${node.ssh})` : ''}`);
       writeMeshLive();
       void ensureChromeRelay();
+      void fetchHostKeys();
       if (!meshHooked) {
         meshHooked = true;
         session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*', 'ws://127.0.0.1/*'] }, (d, cb) =>
@@ -884,10 +885,25 @@ function ensureMesh() {
   })();
   return meshStarting;
 }
+// The server's SSH host keys (GET /api/mesh/hostkeys over the network), for the kit to pin (kit/lib/meshlive.mjs).
+let hostKeys = [];
+async function fetchHostKeys() {
+  if (!meshNode) return;
+  try {
+    const r = await fetch(`${URL}/api/mesh/hostkeys`, { headers: { 'x-taskdesk': '1', ...meshHeaders() }, signal: AbortSignal.timeout(15_000) });
+    const j = r.ok ? await r.json() : null;
+    if (Array.isArray(j?.keys)) {
+      hostKeys = j.keys.filter((k) => typeof k === 'string' && /^[a-z0-9-]+ [A-Za-z0-9+/]+={0,3}$/.test(k)).slice(0, 5);
+      writeMeshLive();
+    }
+  } catch (err) {
+    console.log('[mesh] host keys', err.message);
+  }
+}
 function writeMeshLive() {
   if (!MESH || !meshNode) return;
   try {
-    mesh.writeLive(MESH_LIVE, { url: URL, secret: meshNode.secret, ssh: meshNode.ssh || '', name: mesh.serverName(MESH.target), chromePort: relayPort });
+    mesh.writeLive(MESH_LIVE, { url: URL, secret: meshNode.secret, ssh: meshNode.ssh || '', name: mesh.serverName(MESH.target), chromePort: relayPort, hostKeys });
   } catch (err) {
     console.log('[mesh] live file', err.message);
   }

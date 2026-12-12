@@ -59,3 +59,23 @@ export function proxyGateway(req: http.IncomingMessage, res: http.ServerResponse
   res.on('close', () => up.destroy());
   req.pipe(up);
 }
+
+/**
+ * The whole /gateway/… request as server/index.ts runs it: the Host check (DNS rebinding), the caller's own gateway only,
+ * else 404 (the same answer for another person's path, a wrong Host and no gateway: nothing tells who is on the server).
+ */
+export function handleGateway(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  person: string | null,
+  { allowed, multi, portOf, singlePort }: { allowed: (req: http.IncomingMessage) => boolean; multi: boolean; portOf: (id: string) => number | undefined; singlePort: number },
+) {
+  const target = allowed(req) ? gatewayTarget(url.pathname, url.search, { person, multi, portOf, singlePort }) : null;
+  if (!target) {
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not found' }));
+    return;
+  }
+  proxyGateway(req, res, target);
+}

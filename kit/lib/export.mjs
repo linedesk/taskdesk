@@ -17,7 +17,7 @@ import { DEFAULT_PORT, GATEWAY_FILE, LOGINS, loadLogins, validPerson, validPort 
 import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
 import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
-import { meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
+import { isProxyGateway, mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
 
@@ -262,17 +262,31 @@ export function pickPort({ asked, current, used = [] }) {
 }
 
 /**
- * The gateway's address: on the Taskdesk network (the host is the server's network name, the desktop app runs it) the
- * app's proxy, <proxy>/gateway (server/gatewayroute.ts forwards to the person's own gateway); else on the tailnet,
- * http://<MagicDNS name of the host>:<port> (asks the server's tailscale).
+ * The gateway's address. Tailscale first: http://<MagicDNS name of the host>:<port> (asks the server's tailscale), which
+ * works without the desktop app. For the server's name on the Taskdesk network (the desktop app runs it) only when this
+ * computer is on that tailnet too (its own `tailscale status` lists the server), else the app's proxy, <proxy>/gateway
+ * (server/gatewayroute.ts forwards to the person's own gateway).
  */
-export function gatewayUrl(host, port = DEFAULT_PORT, { live = readLive(), run = spawnSync } = {}) {
+export function gatewayUrl(host, port = DEFAULT_PORT, { live = readLive(), run = spawnSync, config } = {}) {
   if (/^https?:\/\//.test(host)) return host.replace(/\/$/, '')
-  if (onMesh(host, live)) return meshGatewayBase(live)
-  const r = run('ssh', ['-o', 'ConnectTimeout=15', ...sshDest(host, live), 'tailscale status --json'], { encoding: 'utf8' })
-  const name = r.status === 0 ? JSON.parse(r.stdout).Self?.DNSName?.replace(/\.$/, '') : null
-  if (!name) throw new Error(`Could not read the Tailscale name of ${host} (tailscale status on the server). On the Taskdesk network, use the server's name the desktop app shows (Settings › Places › Taskdesk network) while the app runs.`)
-  return `http://${name}:${port}`
+  const mesh = onMesh(host, live)
+  const json = r => {
+    try {
+      return r.status === 0 ? JSON.parse(r.stdout) : null
+    } catch {
+      return null
+    }
+  }
+  const self = json(run('ssh', ['-o', 'ConnectTimeout=15', ...sshDest(host, live, { config }), 'tailscale status --json'], { encoding: 'utf8' }))?.Self?.DNSName
+  const name = self ? self.replace(/\.$/, '') : null
+  if (name && mesh) {
+    // Reachable over Tailscale from here too? Only then the tailnet name (else the app's proxy is the only way).
+    const here = json(run('tailscale', ['status', '--json'], { encoding: 'utf8' }))
+    const peer = here?.BackendState === 'Running' && Object.values(here.Peer ?? {}).some(p => p?.DNSName === self)
+    if (peer) return `http://${name}:${port}`
+  } else if (name) return `http://${name}:${port}`
+  if (mesh) return meshGatewayBase(live)
+  throw new Error(`Could not read the Tailscale name of ${host} (tailscale status on the server). On the Taskdesk network, use the server's name the desktop app shows (Settings › Places › Taskdesk network) while the app runs.`)
 }
 
 /** This Mac's person on the server: --person, else the login name. */
@@ -298,13 +312,17 @@ function adoptExtras() {
 export async function useServer(target, { person = defaultPerson(), port, say = console.log, f = fetch } = {}) {
   // Without --port: the port this Mac used for that server before, else 7391.
   const before = serverMode()
-  const base = gatewayUrl(target, port ?? (before ? Number(new URL(before).port) || DEFAULT_PORT : DEFAULT_PORT))
+  // (A gateway on the desktop app's proxy says nothing about the gateway's own port.)
+  const base = gatewayUrl(target, port ?? (before && !isProxyGateway(before) ? Number(new URL(before).port) || DEFAULT_PORT : DEFAULT_PORT))
   const url = /\/u\/[^/]+$/.test(base) ? base : `${base}/u/${person}`
   const token = getSecret(GATEWAY_TOKEN)
   if (!token) throw new Error(`No ${GATEWAY_TOKEN} on this Mac: run taskdesk export-to <host> first.`)
   let names
+  const live = readLive()
+  // The key goes to the app's proxy address only while the app that owns it runs.
+  if (!mayCall(url, live)) throw new Error(`The gateway at ${url} is the desktop app's Taskdesk network: open the desktop app and try again.`)
   try {
-    const r = await f(`${url}/connectors`, { headers: { authorization: `Bearer ${token}`, ...proxyHeaders(url, readLive()) }, signal: AbortSignal.timeout(15_000) })
+    const r = await f(`${url}/connectors`, { headers: { authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }, signal: AbortSignal.timeout(15_000) })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     names = (await r.json()).connectors
   } catch (e) {
