@@ -53,6 +53,14 @@ jobs:
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
           echo "Testing $STABLE ($baseline) → $BETA ($candidate)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Make the runner's Node available to the systemd units
+        run: |
+          # The installer finds Node on PATH, but both services start /usr/bin/node.
+          if [[ ! -e /usr/bin/node ]]; then
+            sudo ln -s "$(command -v node)" /usr/bin/node
+          fi
+          ls -l /usr/bin/node
+          /usr/bin/node --version
       - name: Install the single-user baseline with automatic updates disabled
         run: |
           sudo env TASKDESK_AUTO_UPDATE=0 TASKDESK_MULTIPLAYER=0 SKIP_DOCKER=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
@@ -62,3 +70,8 @@ jobs:
           BASELINE: ${{ steps.refs.outputs.baseline }}
           CANDIDATE: ${{ steps.refs.outputs.candidate }}
         run: sudo node scripts/smoke-server-upgrade.mjs --disposable-vm "$BASELINE" "$CANDIDATE"
+      - name: Show service status on failure
+        if: failure()
+        run: |
+          sudo systemctl show taskdesk -p ActiveState -p SubState -p Result -p ExecMainStatus
+          sudo journalctl -u taskdesk -n 50 --no-pager -o cat | grep -E '^(Error|TypeError|SyntaxError|ReferenceError|RangeError|Node.js|taskdesk.service:|Failed to)' || true
