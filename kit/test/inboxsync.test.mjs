@@ -35,6 +35,18 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
 })
 
+test('Gmail shows and forwards the message body when a text file is attached', () => {
+  const m = msg('m1', 'Jane <jane@example.com>', '')
+  m.payload = { ...m.payload, mimeType: 'multipart/mixed', parts: [
+    { mimeType: 'text/html', body: { data: enc('<p>Here is the agenda</p>') } },
+    { mimeType: 'text/plain', filename: 'notes.txt', body: { data: enc('Old attachment notes') } },
+  ] }
+  const [message] = s.gmailThread({ id: 't1', messages: [m] }, 'me@example.com').messages
+  assert.equal(message.text, 'Here is the agenda')
+  assert.deepEqual(message.files, ['notes.txt'])
+  assert.equal(s.forwardBlock(m).split('\n\n').at(-1), 'Here is the agenda')
+})
+
 test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
   const th = { id: 't1', messages: [msg('m1', 'Jane <jane@example.com>', 'Can we talk price?'), msg('m2', 'Me <me@example.com>', 'Sure', ['SENT']), msg('m3', 'Jane <jane@example.com>', 'Great, Friday?')] }
   const t = s.gmailThread(th, 'me@example.com')
@@ -316,6 +328,7 @@ test('sendReply forward: the original attachments go along (the kept ones), thro
     { mimeType: 'application/pdf', filename: 'Vertrag.pdf', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A1', size: 9 } },
     { mimeType: 'image/png', filename: 'Grüße.png', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A2', size: 4 } },
     { mimeType: 'video/mp4', filename: 'huge.mp4', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A3', size: big } },
+    { mimeType: 'text/plain', filename: 'notes.txt', body: { data: b('Attachment notes'), size: 16 } },
   ] } }
   const sent = []
   const fetched = []
@@ -330,7 +343,7 @@ test('sendReply forward: the original attachments go along (the kept ones), thro
     return new Response('{}', { status: 404 })
   }
   const r = await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: 'FYI', mode: 'forward', to: 'boss@example.com' }, { fetcher, dir })
-  assert.deepEqual([r.ok, r.files, r.skipped], [true, 2, ['huge.mp4']])
+  assert.deepEqual([r.ok, r.files, r.skipped], [true, 3, ['huge.mp4']])
   assert.deepEqual(fetched, ['A1', 'A2'])
   const [p, q, type, body] = sent[0]
   assert.match(p, /^\/upload\/gmail\/v1\/users\/me\/messages\/send$/)
@@ -341,6 +354,8 @@ test('sendReply forward: the original attachments go along (the kept ones), thro
   assert.match(body, /Content-Disposition: attachment; filename="Vertrag.pdf"/)
   assert.match(body, /filename\*=UTF-8''Gr%C3%BC%C3%9Fe\.png/)
   assert.ok(body.includes(Buffer.from('%PDF-1.4').toString('base64')))
+  assert.match(body, /Content-Disposition: attachment; filename="notes.txt"/)
+  assert.ok(body.includes(Buffer.from('Attachment notes').toString('base64')))
   // Only the kept ones: the person took the PDF out.
   fetched.length = 0
   sent.length = 0
