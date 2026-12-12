@@ -54,14 +54,23 @@ const PARTS: Record<string, [number, number]> = {
 };
 
 const lookup = (table: [RegExp, number][], word: string) => table.find(([re]) => re.test(word))?.[1];
+const timePrefix = /^(at|um|in the) /;
 
-/** "9", "9:30", "9.30", "9am", "3 pm", "15:00", "15 uhr", "morning", "noon". Null when it is not a time. */
+/** "9", "9:30", "9.30", "9am", "3 pm", "15:00", "15 uhr", "morning", "noon", "evening at 8". Null when it is not a time. */
 function parseTime(t: string): [number, number] | null {
-  t = t.replace(/^(at|um|in the) /, '').trim();
-  if (PARTS[t]) return PARTS[t];
+  t = t.replace(timePrefix, '').trim();
+  const part = t.match(/^(\S+) (.+)$/);
+  let inferPm = false;
+  if (part && Object.hasOwn(PARTS, part[1])) {
+    inferPm = PARTS[part[1]][0] > 12;
+    t = part[2].replace(timePrefix, '');
+  }
+  if (Object.hasOwn(PARTS, t)) return PARTS[t];
   const m = t.match(/^(\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a|p|uhr|h)?$/);
   if (!m) return null;
   let h = Number(m[1]);
+  // "evening at 8:30" means 20:30. A suffix or a leading zero makes the clock explicit.
+  if (inferPm && !m[3] && !m[1].startsWith('0') && h < 12) h += 12;
   const min = Number(m[2] ?? 0);
   const ap = m[3]?.[0];
   if (ap === 'p' && h < 12) h += 12;
@@ -69,14 +78,14 @@ function parseTime(t: string): [number, number] | null {
   return h < 24 && min < 60 ? [h, min] : null;
 }
 
-/** A day at the start of `s` and what is left after it. `time` is the day's own default time (tonight = 18:00). */
-function parseDay(s: string, now: Date): { day: Date; rest: string; time?: [number, number]; calendar?: boolean; year?: boolean } | null {
+/** The named calendar day and the complete time phrase to read on that day. */
+function parseDay(s: string, now: Date): { day: Date; rest: string; calendar?: boolean; year?: boolean } | null {
   const words = s.split(' ');
   const take = (n: number) => words.slice(n).join(' ');
   const [w0, w1 = '', w2 = ''] = words;
   if (w0 === 'today' || w0 === 'heute') return { day: now, rest: take(1) };
-  if (w0 === 'this' && PARTS[w1]) return { day: now, rest: w1 };
-  if (w0 === 'tonight') return { day: now, rest: take(1), time: [18, 0] };
+  if (w0 === 'this' && Object.hasOwn(PARTS, w1)) return { day: now, rest: take(1) };
+  if (w0 === 'tonight') return { day: now, rest: s };
   if (/^(tomorrow|tmrw|tmr|tom|morgen)$/.test(w0)) return { day: addDays(now, 1), rest: take(1) };
   if (w0 === 'übermorgen' || (w0 === 'day' && w1 === 'after' && w2 === 'tomorrow')) return { day: addDays(now, 2), rest: take(w0 === 'day' ? 3 : 1) };
   const isNext = w0 === 'next' || w0 === 'this' || w0 === 'nächsten' || w0 === 'nächste';
@@ -148,7 +157,7 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
 
   const day = parseDay(s, now);
   if (day) {
-    const t = day.rest ? parseTime(day.rest) : (day.time ?? [9, 0]);
+    const t = day.rest ? parseTime(day.rest) : PARTS.morning;
     if (!t) return null;
     let d = at(day.day, ...t);
     // A date without a year that has passed means next year ("24.12." in January is fine either way).
@@ -252,8 +261,18 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
   const m = s.match(/^(.*?) ?(\d{1,2})$/);
   if (m && m[1] && Number(m[2]) <= 12) {
     const words = m[1].split(' ');
-    const days = vocabulary(now).filter((v) => !/ (morning|afternoon|evening)$/.test(v) && matches(words, v));
-    for (const d of days.length ? days : []) timeVariants(d, Number(m[2])).forEach(([l, t]) => add(l, t));
+    for (const name of vocabulary(now).filter((v) => matches(words, v))) {
+      const day = parseDay(name.toLowerCase(), now);
+      if (!day) continue;
+      if (day.rest) {
+        // "toni 8" uses tonight's clock rule. Only complete a part the person started ("tom eve", not "tom").
+        if (words.length < name.split(' ').length) continue;
+        const label = `${name} ${m[2]}`;
+        add(label, parseWhen(label, nowMs));
+      } else {
+        timeVariants(name, Number(m[2])).forEach(([label, time]) => add(label, time));
+      }
+    }
   }
 
   // 3. Phrases that start like the text: "tom" → Tomorrow, Tomorrow morning, …

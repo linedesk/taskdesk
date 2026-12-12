@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseWhen, suggestWhen } from './when.ts';
+import { parseWhen, remindAtOf, suggestWhen } from './when.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -82,6 +82,7 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('tomorrow morning', NOW), d(2026, 11, 21));
   assert.equal(parseWhen('tomorrow evening', NOW), d(2026, 11, 21, 18));
   assert.equal(parseWhen('tonight', NOW), d(2026, 11, 20, 18));
+  assert.equal(parseWhen('tonight at 8pm', NOW), d(2026, 11, 20, 20));
   assert.equal(parseWhen('this evening', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('evening', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('morning', NOW), d(2026, 11, 21, 9));
@@ -93,6 +94,75 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('next month', NOW), d(2026, 12, 1));
   assert.equal(parseWhen('day after tomorrow', NOW), d(2026, 11, 22));
   assert.equal(parseWhen('übermorgen 10', NOW), d(2026, 11, 22, 10));
+});
+
+test('parts of today use the time that follows them', () => {
+  assert.equal(parseWhen('this evening at 8pm', NOW), d(2026, 11, 20, 20));
+  assert.equal(parseWhen('this afternoon at 3:30pm', NOW), d(2026, 11, 20, 15, 30));
+  assert.equal(parseWhen('this morning at 10am', d(2026, 11, 20, 9, 30)), d(2026, 11, 20, 10));
+  assert.equal(parseWhen('this afternoon at 1pm', d(2026, 11, 20, 13, 30)), null);
+  assert.equal(parseWhen('this evening at 25:00', NOW), null);
+});
+
+test('a part of the day and an explicit time: the time wins over the part', () => {
+  // "tomorrow evening at 8pm" and "mon evening at 8" did nothing before (parseWhen returned null).
+  assert.equal(parseWhen('tomorrow evening at 8pm', NOW), d(2026, 11, 21, 20));
+  assert.equal(parseWhen('tomorrow evening at 8', NOW), d(2026, 11, 21, 20));
+  assert.equal(parseWhen('tomorrow evening at 8:30', NOW), d(2026, 11, 21, 20, 30));
+  assert.equal(parseWhen('tomorrow morning at 7', NOW), d(2026, 11, 21, 7));
+  assert.equal(parseWhen('tomorrow afternoon at 3', NOW), d(2026, 11, 21, 15));
+  assert.equal(parseWhen('tomorrow night at 9', NOW), d(2026, 11, 21, 21));
+  assert.equal(parseWhen('mon evening at 8', NOW), d(2026, 11, 23, 20));
+  assert.equal(parseWhen('evening at 8', NOW), d(2026, 11, 20, 20));
+  assert.equal(parseWhen('abend um 8', NOW), d(2026, 11, 20, 20));
+  // A time without a part keeps today's reading: "3" is 03:00, "evening at 3am" stays AM.
+  assert.equal(parseWhen('tomorrow 3', NOW), d(2026, 11, 21, 3));
+  assert.equal(parseWhen('tomorrow evening at 3am', NOW), d(2026, 11, 21, 3));
+});
+
+test('the picker and reminder cards read the same evening clock on each kind of day', () => {
+  const early = d(2026, 11, 20, 7);
+  const cases: [string, number][] = [
+    ['this evening at 8', d(2026, 11, 20, 20)],
+    ['tonight at 8', d(2026, 11, 20, 20)],
+    ['tonight 8', d(2026, 11, 20, 20)],
+    ['tonight 08', d(2026, 11, 20, 8)],
+    ['this afternoon at 3', d(2026, 11, 20, 15)],
+    ['evening at 8', d(2026, 11, 20, 20)],
+    ['tomorrow evening at 8', d(2026, 11, 21, 20)],
+    ['mon evening at 7:30', d(2026, 11, 23, 19, 30)],
+    ['2 days evening at 8', d(2026, 11, 22, 20)],
+    ['dec 24 evening at 8', d(2026, 12, 24, 20)],
+    ['this evening at 8am', d(2026, 11, 20, 8)],
+    ['this evening at 08:00', d(2026, 11, 20, 8)],
+    ['tomorrow evening at 08:30', d(2026, 11, 21, 8, 30)],
+    ['morgen abend um 8', d(2026, 11, 21, 20)],
+  ];
+  for (const [phrase, expected] of cases) {
+    assert.deepEqual(suggestWhen(phrase, early).map((row) => row.at), [expected], phrase);
+    assert.equal(remindAtOf(phrase, early), expected, phrase);
+  }
+  const late = d(2026, 11, 20, 21);
+  assert.equal(parseWhen('tonight at 8', late), null);
+  assert.deepEqual(suggestWhen('tonight 8', late), []);
+  assert.deepEqual(suggestWhen('tonight 08', NOW), []);
+  assert.equal(parseWhen('evening at 8', late), d(2026, 11, 21, 20));
+  for (const phrase of ['this evening at 08:00', 'this evening at 8:60', 'tomorrow evening at 8 oops']) {
+    assert.deepEqual(suggestWhen(phrase, NOW), [], phrase);
+    assert.equal(remindAtOf(phrase, NOW), null, phrase);
+  }
+});
+
+test('a completed day part constrains the clock suggestions while a weekday alone permits AM and PM', () => {
+  const early = d(2026, 11, 20, 7);
+  for (const [input, label, expected] of [
+    ['toni 8', 'Tonight 8', d(2026, 11, 20, 20)],
+    ['tom eve 8', 'Tomorrow evening 8', d(2026, 11, 21, 20)],
+  ] as const) {
+    assert.deepEqual(suggestWhen(input, early), [{ label, at: expected }], input);
+    assert.equal(remindAtOf(label, early), expected, label);
+  }
+  assert.deepEqual(suggestWhen('fri 8', early).map((row) => row.at), [d(2026, 11, 27, 8), d(2026, 11, 27, 20)]);
 });
 
 test('times and dates', () => {
@@ -125,6 +195,8 @@ test('autocomplete: short forms complete, unclear input lists every reading', ()
   assert.deepEqual(labels('next'), ['Next week', 'Next month']);
   assert.deepEqual(labels('next fr'), ['Next Friday']);
   assert.deepEqual(labels('3pm'), ['3 PM']);
+  assert.deepEqual(suggestWhen('this evening at 8pm', NOW), [{ label: 'This evening at 8 PM', at: d(2026, 11, 20, 20) }]);
+  assert.deepEqual(suggestWhen('this evening at 25:00', NOW), []);
   assert.deepEqual(labels('dec 24'), ['Dec 24']);
   assert.deepEqual(labels('banana'), []);
 });
