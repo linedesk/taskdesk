@@ -9,6 +9,8 @@ paths:
   - "ios/Taskdesk/TaskdeskApp.swift"
   - "ios/Taskdesk/Issues.swift"
   - "ios/Taskdesk/Todos.swift"
+  - "ios/Taskdesk/API.swift"
+  - "server/mobile.ts"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/Markdown.kt"
 ---
 
@@ -22,3 +24,5 @@ Smooth scrolling and typing in the phone apps. The iPhone chat is a plain `VStac
 - The task list (iPhone): the Store's derived lists (`needsInput`, `working`, `workflows`, `reminders`, `archived`, `pinnedTasks`, `listed`, `todos`, `doneTodos`, `todoEntries`, `task(id)`) are cached in `Store.Lists`, cleared when `tasks`, `me`, `who`, `people` or `ownTodos` change and made again when older than `listsFresh` (30 s: priorities and a Bot's wake-up depend on the clock). `publish()` sets `tasks` only when the list really changed. `TaskRow` and `IssueRow` are `.equatable()` (IssueRow gets its values from the Store when it is made and does not observe it); `TodoRules.label` keeps its `DateFormatter`s. A new field a row shows goes into its `==`.
 - No jumps in the list: Needs you is one section in one place whether or not something works, the Tasks section under Pinned has an optional head instead of two forms, and the status (old copy, offline, error, "Updating…" after 1 s) is a bar above the tab bar (`statusBar`, a bottom safe area inset), not a row. Animations sit on the overlay they belong to (the heads-up banner, the flash bar, the columns for `beside`), not on the whole app.
 - The app's root (`TaskdeskApp`) holds the Store without observing it; `RootView` follows only whether the app is paired, and the link action is made once (`RootLinks`). The tab tick plays only for taps in the tab bar.
+- The reply box's text is a `DraftBox` (a class held in `@State`, not observed by the chat); only `DraftObserving` around `composerContent` observes it, so a keystroke redraws the reply box, not the chat. Nothing outside `composerContent` may read `draft` in the body.
+- The chat's poll sends its ETag (`API.events(_:etag:)`, `eventsEtag`); the events route (web `routes/tasks.ts` and the phone listener `mobile.ts`) answers through `jsonCached` (gzip, 304 when unchanged), so an unchanged chat is neither downloaded nor decoded. A local change to `events` the server does not have yet (Cancel of a queued reply) clears `eventsEtag`, so the next load brings the whole chat.
