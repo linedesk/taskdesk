@@ -3,6 +3,7 @@
 // `taskdesk headers <name>` (headersHelper), local servers are started by `taskdesk run <name>`.
 // So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
 import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { directory, dirTrust, recipes, resolve } from './catalog.mjs'
@@ -136,6 +137,28 @@ function ensureSecrets(c, help = {}) {
 }
 
 /**
+ * The label of an `--account`: its slug ("Acme Inc" → acme-inc), or for a name with no Latin letter or digit
+ * ("Работа") `account-` and a short hash of it, so it never falls back to the plain connector and stays the same.
+ */
+export function accountLabel(account) {
+  const t = String(account ?? '').normalize('NFC').trim().toLowerCase()
+  return slug(String(account ?? '')) || (t ? `account-${crypto.createHash('sha1').update(t).digest('hex').slice(0, 8)}` : null)
+}
+
+/** The account as typed, compared without case and punctuation but with its letters ("Müller" is not "Muller"). */
+const accountKey = s => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
+
+/**
+ * Why `c` must not replace `had`, the connector already saved under the same name, or null when it is the same
+ * login (adding it again updates it). Connectors saved before `accountName` was kept are matched by email only.
+ */
+function otherAccount(had, c) {
+  if (had.email && c.email && had.email.toLowerCase() !== c.email.toLowerCase()) return had.email
+  if (had.accountName && c.accountName && accountKey(had.accountName) !== accountKey(c.accountName)) return `"${had.accountName}"`
+  return null
+}
+
+/**
  * Adds a connector by recipe id, directory name, or URL (`--name` for a URL).
  * Recipes connect with a key; directory entries and plain URLs log in with OAuth in Claude Code.
  */
@@ -143,7 +166,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   const log = msg => quiet || console.log(msg)
   // A second (third, …) login to the same service: its own instance "<service>-<account>",
   // with its own keys (NAME_ACCOUNT) and, for OAuth, its own login in Claude Code.
-  const label = account ? slug(account) : null
+  const label = accountLabel(account)
   const named = base => wanted ?? (label ? `${base}-${label}` : base)
   let name
   let c
@@ -220,7 +243,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   }
   // Recipes and URLs: what login the server asks for, so the hint below is the right one.
   if (c.type !== 'stdio' && !secretsOf(c).length) c.login = await loginMethod(c.url)
-  if (label) c.account = label
+  if (label) Object.assign(c, { account: label, accountName: String(account).trim() })
   if (email) c.email = email
   // An OAuth app of your own (the service does not let apps register): its id here, its secret by key name.
   if (clientId) {
@@ -230,6 +253,9 @@ export async function addConnector(input, { name: wanted, account, email, client
   }
   for (const k of ['env', 'headers']) if (c[k] && !Object.keys(c[k]).length) delete c[k]
   const connectors = loadConnectors()
+  // Two accounts whose names give the same label ("Müller", "Muller"): never replace the other one's connector.
+  const other = connectors[name] && otherAccount(connectors[name], c)
+  if (other) throw new Error(`${name} is already there for another account (${other}). Give this one another name: taskdesk add ${input} --account <another name>. To replace it, remove it first: taskdesk remove ${name}`)
   connectors[name] = c
   save(connectors)
   if (!noPrompt && !ensureSecrets(c, help)) {
