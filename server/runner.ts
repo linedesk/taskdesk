@@ -73,7 +73,7 @@ import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, t
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
-import { MAC, MIRROR, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
+import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
@@ -181,7 +181,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   const away = isRemote(place) || isMacPlace(place);
   const ok = (p: Provider) => {
     if (p.id === except || providerLimits.limited(person, p.id)) return false;
-    if (away && elsewhereProblem(p, place.name, '')) return false;
+    if (away && elsewhereProblem(p, place.name, '', isRemote(place))) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -1014,6 +1014,17 @@ Your folder ${cwd} is this machine's copy of ${localCwd} on the Mac: a separate 
 `;
 }
 
+/** The same for an agent of another engine (Antigravity, an ACP agent) on an SSH place: it has that machine's own
+ *  sign-in and git login there, only its Taskdesk tools and connectors come from here. */
+function agentPlaceNote(place: Place, localCwd: string, cwd: string, agent: string) {
+  const hub = isServer() ? hubName() : 'the computer Taskdesk runs on';
+  return `
+## This place
+You run on ${place.name} (\`ssh ${place.ssh}\`), not on ${hub}. Your Taskdesk tools and connectors are the same (they run on ${hub}). ${agent} here uses this machine's own sign-in, and \`git\` and \`gh\` use this machine's own logins.
+Your folder ${cwd} is this machine's copy of ${localCwd} on ${hub}: a separate checkout, so share work through git (commit, push, PR). Paths you put into \`media\` are copied to ${hub} for the card.
+`;
+}
+
 /** A conversation's session in the Inbox: its note (prompts.ts inboxThreadNote) with its channel's writing style. */
 function inboxAppend(task: Task): string {
   if (task.incognito || task.channel !== 'inbox') return '';
@@ -1554,7 +1565,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       if (no) throw new Error(no);
     }
     // Claude Code providers with an address on the internet run on other places too (portableSession).
-    const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, isServer() ? hubName() : 'This Mac') : null;
+    const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, isServer() ? hubName() : 'This Mac', isRemote(place)) : null;
     if (elsewhere) throw new Error(elsewhere);
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
@@ -2499,7 +2510,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       // The same provider ran on Claude Code before (the setting changed): the new session hears the conversation.
       if (task.sessionId) message = `[Taskdesk: this task now runs on Taskdesk's own agent loop. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
       if (run.fresh) saveSession(task.id, { sessionId });
-      else updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
+      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: task.place, reportedContext: undefined });
     }
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
@@ -2587,7 +2598,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       return;
     }
     const newSession = getTask(taskId)?.sessionId !== e.thread_id;
-    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(newSession && { reportedContext: undefined }) });
+    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, sessionPlace: getTask(taskId)?.place, ...(newSession && { reportedContext: undefined }) });
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
@@ -2745,6 +2756,20 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
   };
 }
 
+/**
+ * An ACP turn on an SSH place: the task's folder there (cloned when missing, prepareFolder), the forward's socket, and
+ * how to start the agent there: agy, or the agent's own command (its `bin`, as on a computer), with the provider's key.
+ * Never under the relay (the turn ends with the service, and the next one resumes the agent's session there).
+ */
+async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
+  const log = (text: string) => addEvent(task.id, { kind: 'status', text });
+  const [cwd, sock] = await Promise.all([prepareFolder(place, task.cwd, log), agentSocket(place, task.id)]);
+  const key = agentKeyEnv(provider, task.owner ?? null) ?? {};
+  const spec = flavor.spec;
+  const cmd = spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
+  return { cwd, sock, spawn: () => remoteAgent(place, { cwd, sock, port: PORT, ...cmd }) as unknown as AcpProc };
+}
+
 /** The chat side of an ACP turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
 function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>, outcome?: TurnOutcome) {
   return new Updates({
@@ -2890,7 +2915,12 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     : undefined;
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
   const names = await engineServers(task, run);
-  let child = flavor.process(task, run);
+  // Another place (an SSH machine): the agent runs there in the task's folder, its tools come back through SSH.
+  const place = placeOf(task);
+  const away = isRemote(place) ? await remoteAcp(task, place, flavor, provider) : null;
+  const cwd = away?.cwd ?? task.cwd;
+  const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
+  let child = start();
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);
@@ -2910,15 +2940,18 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       // stop it, wait, and start once more.
       if (!(isMultiplayer() && run.unit && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
-      child = flavor.process(task, run);
+      child = start();
       acp = acpClient(child, updates, flavor.name, () => loading);
       initRes = await init();
     }
     const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
-    const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
-    const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task), agentDevices(task), flavor.words) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
+    // On another place: `node` there, and the address goes through its socket (always with the task's token).
+    const node = away ? 'node' : process.execPath;
+    const tok = away ? mcpTokenFor(task.id) : token;
+    const bridge = (n: string) => bridgeServer(node, engineUrl(task.id, n), tok, n, away?.sock);
+    const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, `http://127.0.0.1:${PORT}/mcp/${task.id}`, tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
+    const append = agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
     // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session.
     const meta = spec ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
     let sess: AcpSession = {};
@@ -2927,7 +2960,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     if (task.sessionId && (task.sessionProvider ?? '') === provider.id && way) {
       try {
         loading = way === 'load';
-        sess = (await acp.request<AcpSession>(`session/${way}`, { sessionId: task.sessionId, cwd: task.cwd, mcpServers, ...meta })) ?? {};
+        sess = (await acp.request<AcpSession>(`session/${way}`, { sessionId: task.sessionId, cwd, mcpServers, ...meta })) ?? {};
         sessionId = task.sessionId;
         resumed = true;
       } catch (e) {
@@ -2942,11 +2975,11 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       message = `[Taskdesk: ${flavor.name} cannot go back to an earlier session, so this is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     }
     if (!resumed) {
-      sess = await acp.request<AcpSession>('session/new', { cwd: task.cwd, mcpServers, ...meta });
+      sess = await acp.request<AcpSession>('session/new', { cwd, mcpServers, ...meta });
       sessionId = sess.sessionId ?? null;
       if (!sessionId) throw new Error(`${flavor.name} started no session.`);
       if (run.fresh) saveSession(task.id, { sessionId });
-      else updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
+      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: task.place, reportedContext: undefined });
       if (spec) message = withInstructions(append, message);
     }
     const sid = sessionId!;
